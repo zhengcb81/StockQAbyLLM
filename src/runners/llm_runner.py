@@ -20,6 +20,12 @@ from pathlib import Path
 from sqlite3 import Error as SQLiteError
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, TypedDict, cast
 
+if __name__ == "__main__":
+    from src.command_app import run_public_command
+
+    sys.exit(run_public_command("src.runners.llm_runner", __file__))
+
+
 from src.cli.batch_processor import (
     calculate_questions_to_process,
     load_existing_answers,
@@ -49,7 +55,6 @@ from src.utils.logger import (
     current_execution_references,
     get_logger,
     log_caught_failure,
-    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -3749,8 +3754,3 @@ def main() -> int:
         override=args.override,
         config_format=args.config_format,
     )
-
-
-if __name__ == "__main__":
-    exit_code = native_cli_exit(main)
-    sys.exit(exit_code)

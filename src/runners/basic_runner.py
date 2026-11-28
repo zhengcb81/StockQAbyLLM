@@ -9,6 +9,12 @@ import logging
 import sys
 from typing import Optional
 
+if __name__ == "__main__":
+    from src.command_app import run_public_command
+
+    sys.exit(run_public_command("src.runners.basic_runner", __file__))
+
+
 from src.config.config_manager import ConfigManager
 from src.core.exceptions import StockQAError
 from src.core.qa_engine import QAEngine
@@ -18,7 +24,6 @@ from src.utils.logger import (
     ObservedArgumentParser,
     get_logger,
     log_caught_failure,
-    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -126,8 +131,3 @@ def main() -> int:
 
     runner = BasicRunner(verbose=args.verbose)
     return runner.run(args.config, args.output)
-
-
-if __name__ == "__main__":
-    exit_code = native_cli_exit(main)
-    sys.exit(exit_code)

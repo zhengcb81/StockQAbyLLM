@@ -209,7 +209,7 @@ def record_execution_failure(
     logger, error, *, stage, references=None, refusal_code=None, explains_invocation=True
 ):
     """A defective observer cannot replace the business outcome or its cleanup."""
-    _begin_cli(include_control=True)
+    _begin_cli(include_control=True, failed=True)
     context = _FAILURE_CONTEXT.get()
     identity = context
     try:
@@ -349,12 +349,12 @@ def observe_arguments(parser, argv=None):
         _tracking_incomplete()
 
 
-def _begin_cli(*, include_control=False):
+def _begin_cli(*, include_control=False, failed=False):
     context = _FAILURE_CONTEXT.get()
     if (
         not context.get("is_cli")
         or context.get("record_lifecycle")
-        or context.get("help_requested")
+        or (context.get("help_requested") and not failed)
         or context.get("feedback_control")
         and not include_control
     ):
@@ -374,10 +374,10 @@ class ObservedArgumentParser(argparse.ArgumentParser):
         super().error(redact_diagnostic_content(message))
 
 
-def observed_command(function=None, *, feedback_control=False):
+def observed_command(function=None, *, feedback_control=False, entry_file=None):
     """Pair CLI exits and early argument failure with the invocation they belong to."""
     if function is None:
-        return partial(observed_command, feedback_control=feedback_control)
+        return partial(observed_command, feedback_control=feedback_control, entry_file=entry_file)
 
     @wraps(function)
     def observed(*args, **kwargs):
@@ -385,7 +385,7 @@ def observed_command(function=None, *, feedback_control=False):
             return function(*args, **kwargs)
         token = configure_failure_diagnostics(output=None)
         context = _FAILURE_CONTEXT.get()
-        context["entry"] = Path(function.__code__.co_filename).name
+        context["entry"] = Path(entry_file or function.__code__.co_filename).name
         context["is_cli"] = True
         context["feedback_control"] = feedback_control
         argv = kwargs.get("argv", args[0] if args else None)

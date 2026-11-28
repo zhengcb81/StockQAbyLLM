@@ -33,7 +33,7 @@ ENTRYPOINTS = (
 )
 
 
-def invoke(root, command, *, body=b"", reference=None, projection=None):
+def invoke(root, command, *, body=None, reference=None, projection=None):
     scope = set(
         "PATH PATHEXT SYSTEMROOT WINDIR COMSPEC SYSTEMDRIVE HOME USERPROFILE LOCALAPPDATA "
         "APPDATA PROGRAMDATA TEMP TMP TMPDIR LANG LC_ALL".split()
@@ -51,10 +51,11 @@ def invoke(root, command, *, body=b"", reference=None, projection=None):
         env["RESEARCH_FEEDBACK_OUT"] = str(projection)
     if reference:
         env["RESEARCH_FEEDBACK_RUN_ID"], env["RESEARCH_FEEDBACK_ATTEMPT_ID"] = reference
+    stdin = {"stdin": subprocess.DEVNULL} if body is None else {"input": body}
     return subprocess.run(
         [sys.executable, "-B", "-X", "utf8", *map(str, command)],
         cwd=root,
-        input=body,
+        **stdin,
         capture_output=True,
         env=env,
         timeout=25,
@@ -78,6 +79,44 @@ def history(root, run="s6-stockqa-original-run", attempt="original-attempt"):
             attempt,
         ],
     )
+
+
+@pytest.mark.parametrize(
+    "entry", [(str(ROOT / "main_with_llm.py"),), ("-m", "src.runners.llm_runner")]
+)
+def test_missing_installed_llm_dependency_is_an_original_cli_failure(tmp_path, entry):
+    healthy = invoke(tmp_path, [*entry, "--help"])
+    assert healthy.returncode == 0 and b"usage:" in healthy.stdout
+    assert not any(path.stat().st_size for path in (tmp_path / "logs").glob("*.log"))
+    private = "tvly-s6syntheticstartup987"
+    missing = invoke(tmp_path, ["-S", *entry, "--help", "--company", private])
+    assert missing.returncode == 1 and not missing.stdout
+    recovered = history(tmp_path)
+    assert recovered.returncode == 0 and not recovered.stderr
+    report = json.loads(recovered.stdout)
+    assert report["invocation_status"] == "failed"
+    assert report["cost_state"] == "not_applicable"
+    assert [event["stage"] for event in report["phases"]] == ["cli.started", "cli.exited"]
+    assert report["phases"][-1]["exit_code"] == 1
+    entry_name = "llm_runner.py" if entry[-1] == "src.runners.llm_runner" else "main_with_llm.py"
+    assert report["phases"][0]["entry"] == report["phases"][1]["entry"] == entry_name
+    (failure,) = report["failures"]
+    assert failure["observation"]["run_id"] == "s6-stockqa-original-run"
+    assert failure["observation"]["attempt_id"] == "original-attempt"
+    assert failure["diagnostic"]["stage"] == "cli.initialize"
+    (cause,) = failure["diagnostic"]["chain"]
+    assert cause["type"] == "ModuleNotFoundError"
+    assert any(frame["file"] == "async_llm_provider.py" for frame in cause["frames"])
+    assert b"Traceback" not in missing.stderr
+    assert private.encode() not in missing.stderr + recovered.stdout
+    assert history(tmp_path).stdout == recovered.stdout
+
+
+def test_basic_runner_help_does_not_load_optional_llm_dependencies(tmp_path):
+    reply = invoke(tmp_path, ["-S", "-m", "src.runners.basic_runner", "--help"])
+    assert reply.returncode == 0 and b"usage:" in reply.stdout
+    assert not reply.stderr
+    assert not any(path.stat().st_size for path in (tmp_path / "logs").glob("*.log"))
 
 
 @pytest.mark.parametrize("entry", ENTRYPOINTS)

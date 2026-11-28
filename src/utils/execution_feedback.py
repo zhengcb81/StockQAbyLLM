@@ -315,6 +315,7 @@ def publish(diagnostic, context, env, project, *, fallback=None):
             row["refusal_code"] = refusal
     local_only = diagnostic["stage"].startswith("owner.local.") or diagnostic["stage"] in {
         "cli.arguments",
+        "cli.initialize",
         "inspect.request",
         "question.claim",
         "question.original_terminal",

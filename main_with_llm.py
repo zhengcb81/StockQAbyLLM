@@ -14,6 +14,12 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List
 
+if __name__ == "__main__":
+    from src.command_app import run_public_command
+
+    sys.exit(run_public_command("main_with_llm", __file__))
+
+
 # 添加 src 到 Python 路径
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
@@ -31,7 +37,6 @@ from src.utils.logger import (
     ObservedArgumentParser,
     get_logger,
     log_caught_failure,
-    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -465,8 +470,3 @@ def main():
         record_execution_failure(None, e, stage="cli.run")
         log_caught_failure(logger, e, logging.ERROR, "运行失败: %s", type(e).__name__)
         return 1
-
-
-if __name__ == "__main__":
-    exit_code = native_cli_exit(main)
-    sys.exit(exit_code)
