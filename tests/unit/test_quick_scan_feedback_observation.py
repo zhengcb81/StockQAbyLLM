@@ -645,6 +645,8 @@ def _invoke(ledger, policy_file, request_file, env_extra):
             str(request_file),
         ],
         cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         capture_output=True,
         text=True,
         encoding="utf-8",

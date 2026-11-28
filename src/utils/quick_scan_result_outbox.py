@@ -78,7 +78,7 @@ def canonical_sha256(value: object) -> str:
     return hashlib.sha256(canonical_bytes(value)).hexdigest()
 
 
-def strict_json_loads(text: str) -> Any:
+def strict_json_loads(text: str | bytes | bytearray) -> Any:
     """RFC 8259 strict load: unique keys at EVERY level, finite numbers only.
 
     Shares the duplicate-key hook with the response parser (one shared capability,

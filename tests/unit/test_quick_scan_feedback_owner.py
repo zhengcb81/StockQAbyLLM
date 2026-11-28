@@ -96,6 +96,8 @@ def fixture(root):
             "RESEARCH_FEEDBACK_ATTEMPT_ID": "wrapper-attempt",
             "STOCKQA_FEEDBACK_STATE": str(state),
         },
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         capture_output=True,
         check=True,
         timeout=30,
@@ -156,6 +158,7 @@ def _run(ledger, state, kind, action=None, *suffix, lost=False, observation_dir=
         ],
         cwd=ROOT,
         input=b"" if action is None else json.dumps(action).encode(),
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         capture_output=True,
         check=False,
         timeout=30,
@@ -406,6 +409,96 @@ def test_reconcile_knows_the_exact_native_paid_cost_without_changing_it(tmp_path
         assert {path.name: path.read_bytes() for path in directory.iterdir()} == files_before_query
     assert {path.name: path.read_bytes() for path in observed.iterdir()} == original_bindings
     assert store.path.read_bytes() == baseline
+
+    marker = next(
+        path
+        for path in ready_only.glob("*.ready")
+        if json.loads(path.with_suffix(".jsonl").read_bytes()) == published
+    )
+    marker_bytes = marker.read_bytes()
+    body = marker.with_suffix(".jsonl").read_bytes()
+    bom = b"\xef\xbb\xbf"
+    sibling = (json.dumps({**published, "check_id": "retained-legacy-extra"}) + "\n").encode()
+    conflict = (json.dumps({**published, "actual": "contradictory-legacy-value"}) + "\n").encode()
+    malformed = (json.dumps({**published, "issue_key": 12}) + "\n").encode()
+    variants = {
+        "legacy-lf": (body, marker_bytes),
+        "legacy-multiple": (body + sibling, marker_bytes),
+        "body-malformed-optional": (malformed, marker_bytes),
+        "body-late-corrupt": (body + b"{\n", marker_bytes),
+        "body-conflict": (body + conflict, marker_bytes),
+        "body-conflicting-refusal": (
+            body + (json.dumps({**published, "refusal_code": "fixture_refusal"}) + "\n").encode(),
+            marker_bytes,
+        ),
+        "legacy-bom-marker": (body, bom + marker_bytes),
+        "body-no-lf": (body.rstrip(b"\n"), marker_bytes),
+        "body-bom": (bom + body, marker_bytes),
+        "body-duplicate": (b'{"owner":"other-synthetic",' + body[1:], marker_bytes),
+        "marker-duplicate": (body, b'{"owner":"other-synthetic",' + marker_bytes[1:]),
+        "host-marker": (body, b'{"host_process":null,' + marker_bytes[1:]),
+    }
+    actual = {}
+    for variant, (encoded_body, encoded_marker) in variants.items():
+        directory = tmp_path / variant
+        directory.mkdir()
+        receipt = {
+            "bindings.sqlite": (ready_only / "bindings.sqlite").read_bytes(),
+            marker.name: encoded_marker,
+            marker.with_suffix(".jsonl").name: encoded_body,
+        }
+        for name, encoded in receipt.items():
+            (directory / name).write_bytes(encoded)
+        results = [
+            _apply(None, state, "reconcile", {"observation": published}, observation_dir=directory)
+            for _ in range(2)
+        ]
+        assert results[0] == results[1]
+        actual[variant] = results[0]["cost_state"]
+        assert {path.name: path.read_bytes() for path in directory.iterdir()} == receipt
+    assert not state.exists() and store.path.read_bytes() == baseline
+    assert actual == {
+        variant: "known" if variant.startswith("legacy-") else "unknown" for variant in variants
+    }
+
+    raw_alias = ("sk-stockqa-paid-run-synthetic", "tvly-stockqa-paid-attempt-synthetic")
+    private_labels = tmp_path / "private-shaped-ids"
+    inspected = _invoke(
+        store.path,
+        policy_file,
+        request_file,
+        {
+            "RESEARCH_FEEDBACK_DIR": str(private_labels),
+            "RESEARCH_FEEDBACK_RUN_ID": raw_alias[0],
+            "RESEARCH_FEEDBACK_ATTEMPT_ID": raw_alias[1],
+        },
+    )
+    assert inspected.returncode == 0 and json.loads(inspected.stdout)["API_requests"] == 0
+    raw = {**published, "run_id": raw_alias[0], "attempt_id": raw_alias[1]}
+    safe = {
+        **published,
+        **dict(
+            zip(
+                ("run_id", "attempt_id"),
+                ("ref-" + hashlib.sha256(label.encode()).hexdigest() for label in raw_alias),
+            )
+        ),
+    }
+    files = {path.name: path.read_bytes() for path in private_labels.iterdir()}
+    assert all(label.encode() not in content for label in raw_alias for content in files.values())
+    for observation in (raw, safe):
+        assert (
+            _apply(
+                None,
+                state,
+                "reconcile",
+                {"observation": observation},
+                observation_dir=private_labels,
+            )
+            == expect
+        )
+    assert files == {path.name: path.read_bytes() for path in private_labels.iterdir()}
+    assert not state.exists() and store.path.read_bytes() == baseline
 
 
 if __name__ == "__main__":

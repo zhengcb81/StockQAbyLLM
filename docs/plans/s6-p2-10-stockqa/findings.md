@@ -8,3 +8,11 @@
 - 冻结 Windows 独立迁移探针以公开 75da3590 实际生产旧失败。新 F4 CLI 用原号和安全号均返回一条相同证据，错 attempt 没有结果，5 份旧文件逐字节不变，派发数为 0。
 
 证据路径为 C:/Temp/s6a/qa-p2-proof/native，包含 red.stdout.log、at11-final.stdout.log、released-history.stdout.log、parser-guard-native.stdout.log、owner-proof-native.stdout.log。
+
+## 独审发现的版本 9577 缺口
+
+- 真实 argparse 的选项值校验会用 repr 显示输入。实际 CRLF 与转义 CRLF 共享认证尾部扫描，直接命令与 F4 命令的空格或混合折行均脱敏。仍返回原 code 2、空 stdout、原选择项及冷读拒绝原因。
+- 原始 StockQA 没有写入 hosted binding 时，旧 ready 文件只能凭完整 marker 与真正的 UTF-8 JSONL 原包绑定费用账。保留正常历史 marker 及有 BOM 的 marker。含重复键、未结束末行、错误 body BOM 或外来监督标记的材料没有原身份证明。已有正式绑定直接读，真实账文件和既有证据字节保持。
+- 新付费观察事件及绑定表共用同一安全坐标投影。原号和安全号能定位同一个已结算作业，错误配对无法获知该作业的费用。没有重新请求或修改原账。
+
+对应 Windows 原生 RED 见 C:/Temp/s6a/qa-p2-proof/repr-repair 的 repr-red.stdout.log 和 legacy-paid-real-red.stdout.log。独审真实旧行为的前置收据在 C:/Temp/s6a/qa-p2-independent-9577。

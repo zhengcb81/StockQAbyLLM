@@ -27,19 +27,25 @@ _LOG_NAME = re.compile(r"stock_qa_\d{8}\.log(?:\.1)?")
 _CREDENTIAL_VALUE = r"""(?:"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s,;"'&]+)"""
 FOLDED_AUTH_VALUE = re.compile(r"[A-Za-z0-9._~+/\-]+=*")
 _AUTH_HEADER = r"""(?im)(\b(?:proxy[-_])?authorization["']?[ \t]*[:=][ \t]*)"""
+# argparse and exception rendering may put the same header in a quoted
+# repr. Recognize the fold in-place so independent diagnostics keep their
+# original spacing and escaped representation.
+_AUTH_NEWLINE = r"(?:\r?\n|(?:\\r)?\\n)"
+_AUTH_INDENT = r"(?:[ \t]|\\t)"
+_AUTH_END = rf"""(?=[ \t]*(?:\r?$|{_AUTH_NEWLINE}|["']))"""
+_AUTH_FOLD = rf"(?:[ \t]*{_AUTH_NEWLINE}{_AUTH_INDENT}+{FOLDED_AUTH_VALUE.pattern}{_AUTH_END})"
 _REDACTION_PATTERNS = (
     (
         re.compile(
-            _AUTH_HEADER
-            + rf"(?:bearer|basic)[ \t]+{FOLDED_AUTH_VALUE.pattern}"
-            + rf"(?:[ \t]*\r?\n[ \t]+{FOLDED_AUTH_VALUE.pattern}(?=[ \t]*\r?$))+"
+            _AUTH_HEADER + rf"(?:bearer|basic)[ \t]+{FOLDED_AUTH_VALUE.pattern}" + rf"{_AUTH_FOLD}+"
         ),
         r"\1***",
     ),
     (
         re.compile(
             _AUTH_HEADER
-            + rf"(?:(?:bearer|basic)[ \t]*\r?\n[ \t]*{FOLDED_AUTH_VALUE.pattern}(?=[ \t]*\r?$)"
+            + rf"(?:(?:bearer|basic)[ \t]*{_AUTH_NEWLINE}{_AUTH_INDENT}*{FOLDED_AUTH_VALUE.pattern}"
+            + rf"{_AUTH_END}{_AUTH_FOLD}*"
             + rf"|(?:(?:bearer|basic)[ \t]+)?{_CREDENTIAL_VALUE})"
         ),
         r"\1***",
@@ -162,8 +168,21 @@ def observation_read_dirs(env, *, observation_dir: Path | None = None) -> tuple[
     return tuple(dict.fromkeys((inbox(env), DEFAULT_INBOX)))
 
 
+def public_observation(row: dict[str, str]) -> dict[str, str]:
+    """Project a feedback row before it crosses any diagnostic writer boundary."""
+    return {
+        key: (
+            public_coordinate(value)
+            if key in {"run_id", "attempt_id"}
+            else redact_diagnostic_content(value)
+        )
+        for key, value in row.items()
+    }
+
+
 def publish_native(directory, row, *, token=None, receipt=None):
     """Commit evidence before the marker that lets a consumer ingest the row."""
+    row = public_observation(row)
     token = token or uuid4().hex
     for destination in dict.fromkeys((directory, DEFAULT_INBOX)):
         try:
@@ -196,15 +215,7 @@ def write_observations(path, rows):
         for key, value in row.items():
             if not isinstance(key, str) or not isinstance(value, str):
                 raise ValueError("feedback observation fields must be strings")
-        public = {
-            key: (
-                public_coordinate(value)
-                if key in {"run_id", "attempt_id"}
-                else redact_diagnostic_content(value)
-            )
-            for key, value in row.items()
-        }
-        payload.append(json.dumps(public, ensure_ascii=False) + "\n")
+        payload.append(json.dumps(public_observation(row), ensure_ascii=False) + "\n")
     if not payload:
         return
     target = Path(path)

@@ -227,3 +227,30 @@ def test_actual_argparse_redacts_reflected_folded_credential_and_keeps_reason(tm
     assert check.returncode == 0 and not check.stderr
     (failure,) = json.loads(check.stdout)["failures"]
     assert failure["observation"]["refusal_code"] == "invalid_cli_arguments"
+
+
+@pytest.mark.parametrize("indentation", ["\t", "  ", "\t "], ids=["tab", "spaces", "mixed"])
+@pytest.mark.parametrize("owner_command", [False, True], ids=["main-mode", "f4-command"])
+def test_native_choice_error_redacts_repr_escaped_authentication_fold(
+    tmp_path, indentation, owner_command
+):
+    injected = (
+        "Authorization: Bearer s6-synthetic-choice-first\r\n"
+        + indentation
+        + "s6-synthetic-choice-next\r\n  s6-synthetic-choice-last"
+    )
+    prefix = OWNER if owner_command else [str(ROOT / "main.py"), "--mode"]
+    result = invoke(tmp_path, [*prefix, injected])
+    assert result.returncode == 2 and not result.stdout
+    choices = (b"runtime-history",) if owner_command else (b"basic", b"llm")
+    assert b"invalid choice" in result.stderr and b"choose from" in result.stderr
+    assert all(choice in result.stderr for choice in choices)
+    journal = b"".join(path.read_bytes() for path in (tmp_path / "logs").glob("*.log"))
+    assert b"s6-synthetic-choice-first" not in result.stderr + journal
+    assert b"s6-synthetic-choice-next" not in result.stderr + journal
+    assert b"s6-synthetic-choice-last" not in result.stderr + journal
+    assert len(list((tmp_path / "inbox").glob("*.ready"))) == (0 if owner_command else 1)
+    result = history(tmp_path)
+    assert result.returncode == 0 and not result.stderr
+    (failure,) = json.loads(result.stdout)["failures"]
+    assert failure["observation"]["refusal_code"] == "invalid_cli_arguments"
