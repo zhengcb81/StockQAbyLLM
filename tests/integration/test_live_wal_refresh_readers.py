@@ -41,14 +41,14 @@ def test_wal_snapshot_excludes_uncommitted_and_later_commits(tmp_path):
         writer.execute("BEGIN IMMEDIATE")
         writer.execute("UPDATE work_item SET updated_at=2")
         view = ReadOnlyWorkView(ledger.path)
-        with closing(view._connect()) as reader:
+        with closing(view.connect()) as reader:
             reader.execute("BEGIN")
             assert reader.execute("SELECT updated_at FROM work_item").fetchone()[0] == 1
             writer.commit()
             assert reader.execute("SELECT updated_at FROM work_item").fetchone()[0] == 1
             with pytest.raises(sqlite3.OperationalError):
                 reader.execute("UPDATE work_item SET updated_at=3")
-        with closing(view._connect()) as reader:
+        with closing(view.connect()) as reader:
             assert reader.execute("SELECT updated_at FROM work_item").fetchone()[0] == 2
 
 

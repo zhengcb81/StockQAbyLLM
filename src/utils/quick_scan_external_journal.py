@@ -15,6 +15,7 @@ from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
+from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.utils.quick_scan_prepaid_quota import (
     accounted,
     projection,
@@ -491,7 +492,7 @@ def _receipt(value: Any, context: dict, budget_attempt_id: str) -> dict:
     return result
 
 
-def read_record(connection: "sqlite3.Connection", row: "sqlite3.Row") -> dict:
+def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     context = strict_search_json(row["context_json"])
     if _canonical(context) != row["context_json"] or _digest(context) != row["context_sha256"]:
         raise ValueError("external operation context hash mismatch")
@@ -599,7 +600,7 @@ def read_record(connection: "sqlite3.Connection", row: "sqlite3.Row") -> dict:
     return record
 
 
-def validate_tables(connection: "sqlite3.Connection") -> None:
+def validate_tables(connection: SQLiteReadConnection) -> None:
     for row in connection.execute("SELECT * FROM quick_scan_external_operation"):
         read_record(connection, row)
     for row in connection.execute(
@@ -1063,7 +1064,7 @@ _USE_KEYS = frozenset(
 )
 
 
-def read_use(connection: "sqlite3.Connection", row: "sqlite3.Row") -> dict:
+def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     """Read immutable intent, derive proof only from the existing actual response."""
     from src.providers.model_resolution import model_resolution_allowed
     from src.utils.quick_scan_work_store import QuickScanWorkStore

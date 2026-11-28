@@ -13,6 +13,7 @@ import json
 import math
 import re
 import sqlite3
+import stat
 import threading
 import time
 import uuid
@@ -60,6 +61,7 @@ from src.interfaces.quick_scan_work_values import validate_safe_identifier as _s
 from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
 from src.interfaces.quick_scan_work_values import validate_timestamp as _timestamp
 from src.interfaces.quick_scan_work_values import validate_transport_text as _safe_text
+from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.utils.quick_scan_attempt_receipts import resolution_record, response_record
 from src.utils.quick_scan_external_journal import DDL_V9_ADDITIONS as _DDL_V9_ADDITIONS
 from src.utils.quick_scan_external_journal import (
@@ -794,334 +796,313 @@ def _unmapped_run_scan_pairs(context: dict, refs) -> set:
     return pairs - set(refs)
 
 
-class QuickScanWorkStore:
-    # Existing-ledger adapters can bypass the initializer to avoid schema writes.
-    _create = False
+class _ReadOnlyCursor:
+    __slots__ = ("__cursor", "__connection")
 
-    """SQLite ledger for per-question work, answer checkpoints, and attempts."""
+    def __init__(self, cursor, connection):
+        self.__cursor = cursor
+        self.__connection = connection
+
+    def execute(self, sql, parameters=()):
+        self.__connection._execute(self.__cursor.execute, sql, parameters)
+        return self
+
+    def executemany(self, sql, parameters):
+        raise sqlite3.OperationalError("read-only view does not allow executemany")
+
+    def executescript(self, sql):
+        raise sqlite3.OperationalError("read-only view does not allow executescript")
+
+    def fetchone(self):
+        return self.__cursor.fetchone()
+
+    def fetchmany(self, size=None):
+        return self.__cursor.fetchmany() if size is None else self.__cursor.fetchmany(size)
+
+    def fetchall(self):
+        return self.__cursor.fetchall()
+
+    @property
+    def description(self):
+        return self.__cursor.description
+
+    @property
+    def rowcount(self):
+        return self.__cursor.rowcount
+
+    @property
+    def lastrowid(self):
+        return self.__cursor.lastrowid
+
+    def close(self):
+        self.__cursor.close()
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self.__cursor)
+
+
+def _assert_read_only_sql(sql, *, owns_transaction):
+    if not isinstance(sql, str):
+        raise sqlite3.OperationalError("read-only view requires a SQL query")
+    statement = sql.lstrip()
+    while statement.startswith("--"):
+        _, separator, statement = statement.partition("\n")
+        if not separator:
+            statement = ""
+            break
+        statement = statement.lstrip()
+    keyword = statement.split(None, 1)[0].upper() if statement else ""
+    if statement.strip().rstrip(";").upper() in {
+        "BEGIN",
+        "BEGIN TRANSACTION",
+        "COMMIT",
+        "COMMIT TRANSACTION",
+        "END",
+        "ROLLBACK",
+        "ROLLBACK TRANSACTION",
+    }:
+        if not owns_transaction:
+            raise sqlite3.OperationalError("read-only view does not own this transaction")
+        return
+    if keyword in {"SELECT", "WITH", "EXPLAIN"}:
+        return
+    if keyword == "PRAGMA":
+        pragma = statement[6:].strip().split("=", 1)[0].strip().split("(", 1)[0].strip().lower()
+        readonly_pragmas = {
+            "application_id",
+            "compile_options",
+            "database_list",
+            "foreign_key_check",
+            "foreign_key_list",
+            "foreign_keys",
+            "freelist_count",
+            "index_info",
+            "index_list",
+            "index_xinfo",
+            "integrity_check",
+            "journal_mode",
+            "max_page_count",
+            "page_count",
+            "quick_check",
+            "query_only",
+            "schema_version",
+            "table_info",
+            "table_list",
+            "table_xinfo",
+            "user_version",
+        }
+        has_assignment = "=" in statement
+        has_arguments = "(" in statement
+        if (
+            pragma in readonly_pragmas
+            and not has_assignment
+            and (
+                not has_arguments
+                or pragma
+                in {
+                    "foreign_key_list",
+                    "index_info",
+                    "index_list",
+                    "index_xinfo",
+                    "table_info",
+                    "table_xinfo",
+                }
+            )
+        ):
+            return
+    raise sqlite3.OperationalError("read-only view does not allow this SQL operation")
+
+
+class _Borrowed:
+    __slots__ = (
+        "__connection",
+        "__query_only_before",
+        "__closed",
+        "__owns_connection",
+        "__writer_loan",
+    )
 
     def __init__(
-        self, path: Path, *, clock: Callable[[], float] = time.time, create: bool = True
+        self,
+        connection: sqlite3.Connection,
+        *,
+        owns_connection: bool = False,
+        writer_loan: bool = False,
     ) -> None:
-        self.path = Path(path)
-        self.clock = clock
-        self._create = create
-        self._transaction_state = threading.local()
-        if create:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._connect()) as connection:
-            if not create and connection.execute("PRAGMA user_version").fetchone()[0] == 0:
-                raise WorkConflictError("original_work_ledger_not_initialized")
-            self._initialize(connection)
+        self.__connection = connection
+        self.__query_only_before = int(connection.execute("PRAGMA query_only").fetchone()[0])
+        self.__closed = False
+        self.__owns_connection = owns_connection
+        self.__writer_loan = writer_loan
+        if self.__query_only_before == 0:
+            connection.execute("PRAGMA query_only=ON")
 
-    def _connect(self) -> sqlite3.Connection:
-        target = str(self.path) if self._create else self.path.absolute().as_uri() + "?mode=rw"
-        connection = sqlite3.connect(
-            target, uri=not self._create, timeout=120, isolation_level=None
+    def _execute(self, execute, sql, parameters):
+        if self.__closed:
+            raise sqlite3.ProgrammingError("read-only view connection is closed")
+        _assert_read_only_sql(sql, owns_transaction=self.__owns_connection)
+        writer_enabled = (
+            self.__writer_loan and not self.__connection.execute("PRAGMA query_only").fetchone()[0]
         )
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA busy_timeout=120000")
-        connection.execute("PRAGMA foreign_keys=ON")
-        # A returned SendPermit must survive a power/process crash before POST.
-        connection.execute("PRAGMA synchronous=FULL")
-        return connection
-
-    @classmethod
-    def _validate_current_snapshot(cls, connection: sqlite3.Connection) -> bool:
-        """Validate a current database without reserving its sole writer slot.
-
-        Read the version and layout in one snapshot. Operations validate their
-        current records; explicit audits and migrations still check history.
-        Migrations acquire the writer lock and re-read the version. Always
-        restore the connection state when validation rejects the layout.
-        """
-        if connection.in_transaction:
-            raise sqlite3.OperationalError("cannot start a transaction within a transaction")
-        query_only = connection.execute("PRAGMA query_only").fetchone()[0]
-        connection.execute("PRAGMA query_only=ON")
+        if writer_enabled:
+            self.__connection.execute("PRAGMA query_only=ON")
         try:
-            connection.execute("BEGIN")
-            if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-                return False
-            cls._validate_schema(connection, schema_version=SCHEMA_VERSION, audit_records=False)
-            return True
+            return execute(sql, parameters)
         finally:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-            connection.execute(f"PRAGMA query_only={int(query_only)}")
+            if writer_enabled:
+                self.__connection.execute("PRAGMA query_only=OFF")
 
-    @classmethod
-    def _initialize(cls, connection: sqlite3.Connection) -> None:
-        if connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
-            if cls._validate_current_snapshot(connection):
-                return
-        connection.execute("BEGIN IMMEDIATE")
+    def execute(self, sql, parameters=()):
+        return _ReadOnlyCursor(self._execute(self.__connection.execute, sql, parameters), self)
+
+    def cursor(self):
+        if self.__closed:
+            raise sqlite3.ProgrammingError("read-only view connection is closed")
+        return _ReadOnlyCursor(self.__connection.cursor(), self)
+
+    def executemany(self, sql, parameters):
+        raise sqlite3.OperationalError("read-only view does not allow executemany")
+
+    def executescript(self, sql):
+        raise sqlite3.OperationalError("read-only view does not allow executescript")
+
+    @property
+    def in_transaction(self):
+        return self.__connection.in_transaction
+
+    def close(self):
+        if self.__closed:
+            return
+        if self.__query_only_before == 0:
+            self.__connection.execute("PRAGMA query_only=OFF")
+        self.__closed = True
+        if self.__owns_connection:
+            self.__connection.close()
+
+    def _read_owner_connection(self) -> sqlite3.Connection:
+        if self.__closed:
+            raise sqlite3.ProgrammingError("read-only view connection is closed")
+        return self.__connection
+
+    def __enter__(self):
+        if self.__closed:
+            raise sqlite3.ProgrammingError("read-only view connection is closed")
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close()
+
+
+READ_ONLY_SCHEMA_VERSIONS = frozenset({18, 22, 23, 24, 25, SCHEMA_VERSION})
+
+
+class ReadOnlySQLiteEngine:
+    """Own a native read snapshot or use the original owner's transaction on loan."""
+
+    def __init__(self, path: Path) -> None:
+        raw_path = Path(path)
+        sidecars = tuple(
+            raw_path.with_name(raw_path.name + suffix) for suffix in ("-wal", "-shm", "-journal")
+        )
+        for entry in (raw_path, *raw_path.parents, *sidecars):
+            try:
+                meta = entry.lstat()
+            except FileNotFoundError:
+                continue
+            if entry.is_symlink() or getattr(meta, "st_file_attributes", 0) & getattr(
+                stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
+            ):
+                raise ValueError("refresh_executor_store_unavailable")
+        self.path = raw_path.resolve()
+        self.__connection: sqlite3.Connection | None = None
+        self.__writer_loan = False
+        if not self.path.is_file() or any(p.exists() and not p.is_file() for p in sidecars):
+            raise ValueError("refresh_executor_store_unavailable")
+
+    def borrow_transaction(self, connection: sqlite3.Connection | SQLiteReadConnection) -> None:
+        """Read the current owner's pending state within its existing transaction."""
+        if isinstance(connection, _Borrowed):
+            connection = connection._read_owner_connection()
+        if not isinstance(connection, sqlite3.Connection):
+            raise TypeError("read-only SQLite connection port required")
+        self.__connection = connection
+        self.__writer_loan = True
+
+    @staticmethod
+    def __validate(connection: sqlite3.Connection) -> None:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version not in READ_ONLY_SCHEMA_VERSIONS:
+            raise ValueError("refresh_executor_schema_unavailable")
+        WorkLedgerReadQueries.validate_schema(
+            connection, schema_version=version, audit_records=False
+        )
+
+    def __open(self) -> sqlite3.Connection:
+        # mode=ro can see committed WAL state. immutable=1 would lose that state.
+        connection = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=5)
         try:
-            version = connection.execute("PRAGMA user_version").fetchone()[0]
-            objects = cls._schema_objects(connection)
-            if version == 0:
-                if objects:
-                    raise ValueError("quick-scan work database has an unknown schema")
-                for statement in _DDL:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            elif version == 1:
-                cls._validate_schema(connection, schema_version=1)
-                inconsistent = connection.execute(
-                    "SELECT COUNT(*) FROM work_item WHERE status IN ('result_ready','delivered')"
-                ).fetchone()[0]
-                if inconsistent:
-                    raise ValueError("schema v1 contains completed work without answer checkpoints")
-                for statement in _DDL_V2_ADDITIONS:
-                    connection.execute(statement)
-                for statement in _DDL_V3_ADDITIONS:
-                    connection.execute(statement)
-                cls._apply_v4_migration(connection)
-                cls._apply_v5_migration(connection)
-                cls._apply_v6_migration(connection)
-                cls._apply_v7_migration(connection)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            elif version == 2:
-                cls._validate_schema(connection, schema_version=2)
-                for statement in _DDL_V3_ADDITIONS:
-                    connection.execute(statement)
-                cls._apply_v4_migration(connection)
-                cls._apply_v5_migration(connection)
-                cls._apply_v6_migration(connection)
-                cls._apply_v7_migration(connection)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            elif version == 3:
-                cls._validate_schema(connection, schema_version=3)
-                cls._apply_v4_migration(connection)
-                cls._apply_v5_migration(connection)
-                cls._apply_v6_migration(connection)
-                cls._apply_v7_migration(connection)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            elif version == 4:
-                cls._validate_schema(connection, schema_version=4)
-                cls._apply_v5_migration(connection)
-                cls._apply_v6_migration(connection)
-                cls._apply_v7_migration(connection)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            elif version == 5:
-                cls._validate_schema(connection, schema_version=5)
-                cls._apply_v6_migration(connection)
-                cls._apply_v7_migration(connection)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            elif version == 6:
-                cls._validate_schema(connection, schema_version=6)
-                cls._apply_v7_migration(connection)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            elif version == 7:
-                cls._validate_schema(connection, schema_version=7)
-            elif version == 8:
-                cls._validate_schema(connection, schema_version=8)
-            elif version == 9:
-                cls._validate_schema(connection, schema_version=9)
-            elif version == 10:
-                cls._validate_schema(connection, schema_version=10)
-            elif version == 11:
-                cls._validate_schema(connection, schema_version=11)
-            elif version == 12:
-                cls._validate_schema(connection, schema_version=12)
-            elif version == 13:
-                cls._validate_schema(connection, schema_version=13)
-            elif version == 14:
-                cls._validate_schema(connection, schema_version=14)
-            elif version == 15:
-                cls._validate_schema(connection, schema_version=15)
-            elif version == 16:
-                cls._validate_schema(connection, schema_version=16)
-            elif version == 17:
-                cls._validate_schema(connection, schema_version=17)
-            elif version == 18:
-                cls._validate_schema(connection, schema_version=18)
-            elif version == 19:
-                cls._validate_schema(connection, schema_version=19)
-            elif version == 20:
-                cls._validate_schema(connection, schema_version=20)
-            elif version == 21:
-                cls._validate_schema(connection, schema_version=21)
-            elif version == 22:
-                cls._validate_schema(connection, schema_version=22)
-            elif version == 23:
-                cls._validate_schema(connection, schema_version=23)
-            elif version == 24:
-                cls._validate_schema(connection, schema_version=24)
-            elif version == 25:
-                cls._validate_schema(connection, schema_version=25)
-            elif version == 26:
-                cls._validate_schema(connection, schema_version=26)
-            elif version != SCHEMA_VERSION:
-                raise ValueError("unsupported quick-scan work database schema version")
-            if 1 <= version < 8:
-                for statement in _DDL_V8_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 9:
-                for statement in _DDL_V9_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 10:
-                for statement in _DDL_V10_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 11:
-                cls._apply_v11_migration(connection)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 12:
-                for statement in _DDL_V12_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 13:
-                for statement in _DDL_V13_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 14:
-                for statement in _DDL_V14_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 15:
-                for statement in _DDL_V15_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 16:
-                for statement in _DDL_V16_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 17:
-                for statement in _DDL_V17_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 18:
-                for statement in _DDL_V18_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 19:
-                for statement in _DDL_V19_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 20:
-                for statement in _DDL_V20_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 21:
-                connection.execute("DROP TRIGGER quick_scan_mcp_search_insert_guard")
-                for statement in _DDL_V21_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 22:
-                for statement in _DDL_V22_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 23:
-                for statement in _DDL_V23_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 24:
-                for statement in _DDL_V24_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 25:
-                cls._apply_v25_migration(connection)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 26:
-                for statement in _DDL_V26_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            if 1 <= version < 27:
-                for statement in _DDL_V27_ADDITIONS:
-                    connection.execute(statement)
-                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
-            cls._validate_schema(connection, schema_version=SCHEMA_VERSION)
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA query_only=ON")
+            return connection
+        except BaseException:
+            connection.close()
             raise
 
-    @staticmethod
-    def _apply_v25_migration(connection: sqlite3.Connection) -> None:
-        """Expand only the checkpoint version constraint; old row/JSON bytes survive."""
-        connection.execute(
-            "CREATE TEMP TABLE checkpoint_v25_original AS SELECT * FROM answer_checkpoint"
-        )
-        connection.execute("DROP TABLE answer_checkpoint")
-        connection.execute(_DDL_CHECKPOINT_V25)
-        connection.execute("INSERT INTO answer_checkpoint SELECT * FROM checkpoint_v25_original")
-        for statement in _DDL_V2_ADDITIONS[1:]:
-            connection.execute(statement)
-        connection.execute("DROP TABLE checkpoint_v25_original")
+    def connect(self) -> _Borrowed:
+        if self.__connection is not None:
+            return _Borrowed(self.__connection, writer_loan=self.__writer_loan)
+        connection = self.__open()
+        try:
+            self.__validate(connection)
+            return _Borrowed(connection, owns_connection=True)
+        except BaseException:
+            connection.close()
+            raise
+
+    @contextmanager
+    def snapshot(self) -> Iterator[SQLiteReadConnection]:
+        if self.__connection is not None:
+            raise ValueError("refresh_inspection_transaction_already_active")
+        with closing(self.__open()) as connection:
+            connection.execute("BEGIN")
+            self.__validate(connection)
+            self.__connection = connection
+            try:
+                with closing(self.connect()) as reader:
+                    yield reader
+            finally:
+                self.__connection = None
+                connection.rollback()
+
+
+class WorkLedgerReadQueries:
+    """Work, budget and receipt queries over a connection capability.
+
+    Both adapters use the same query code and schema. Only QuickScanWorkStore
+    retains initialization, migrations, mutation and writer transactions.
+    """
+
+    def __init__(self, open_query_connection: Callable[[], sqlite3.Connection | _Borrowed]) -> None:
+        self.__open_query_connection = open_query_connection
+
+    _response_record = staticmethod(response_record)
+    _resolution_record = staticmethod(resolution_record)
 
     @staticmethod
-    def _apply_v11_migration(connection: sqlite3.Connection) -> None:
-        """Expand checkpoint versions atomically, preserving every old row byte."""
-        connection.execute(
-            "CREATE TEMP TABLE checkpoint_v11_original AS SELECT * FROM answer_checkpoint"
-        )
-        connection.execute("DROP TABLE answer_checkpoint")
-        connection.execute(_DDL_CHECKPOINT_V11)
-        connection.execute("INSERT INTO answer_checkpoint SELECT * FROM checkpoint_v11_original")
-        for statement in _DDL_V2_ADDITIONS[1:]:
-            connection.execute(statement)
-        connection.execute("DROP TABLE checkpoint_v11_original")
-
-    @staticmethod
-    def _apply_v4_migration(connection: sqlite3.Connection) -> None:
-        for statement in _DDL_V4_ADDITIONS:
-            connection.execute(statement)
-        # Pre-v4 settlements did not retain the terminal outcome. Preserve their
-        # ledger rows while explicitly marking that missing historical fact.
-        connection.execute(
-            "INSERT INTO quick_scan_budget_terminal "
-            "(budget_attempt_id,terminal_outcome,settled_at) "
-            "SELECT budget_attempt_id,'legacy_unverified',reconciled_at "
-            "FROM quick_scan_budget_attempt WHERE status='settled'"
-        )
-
-    @staticmethod
-    def _apply_v5_migration(connection: sqlite3.Connection) -> None:
-        for statement in _DDL_V5_ADDITIONS:
-            connection.execute(statement)
-
-    @staticmethod
-    def _apply_v6_migration(connection: sqlite3.Connection) -> None:
-        for statement in _DDL_V6_ADDITIONS:
-            connection.execute(statement)
-        # Historical sealed packages become revision 1 of their own chain —
-        # their bytes, hashes and ACKs are untouched, only catalogued.
-        connection.execute(
-            "INSERT INTO quick_scan_delivery_revision "
-            "(revision_id,work_item_id,revision,package_json,package_sha256,"
-            "package_bytes_sha256,package_id,item_id,observation_id,payload_sha256,"
-            "delivery_key,supersedes_revision,supersedes_package_id,created_at) "
-            "SELECT 'REVISION_' || work_item_id || '_1',work_item_id,1,package_json,"
-            "package_sha256,package_bytes_sha256,package_id,item_id,observation_id,"
-            "payload_sha256,delivery_key,NULL,NULL,created_at "
-            "FROM quick_scan_result_delivery WHERE package_json IS NOT NULL"
-        )
-
-    @staticmethod
-    def _schema_objects(connection: sqlite3.Connection) -> dict[tuple[str, str], str]:
+    def _schema_objects(connection: SQLiteReadConnection) -> dict[tuple[str, str], str]:
         rows = connection.execute(
             "SELECT type,name,sql FROM sqlite_master "
             "WHERE name NOT LIKE 'sqlite_%' AND type IN ('table','index','view','trigger')"
         ).fetchall()
         return {(row["type"], row["name"]): row["sql"] for row in rows}
 
-    @staticmethod
-    def _apply_v7_migration(connection: sqlite3.Connection) -> None:
-        """Add an empty target ledger; historical ACKs provide no target evidence."""
-        try:
-            for statement in _DDL_V7_ADDITIONS:
-                connection.execute(statement)
-        except sqlite3.Error as error:
-            # _initialize rolls back this entire upgrade, including user_version.
-            raise ValueError("quick-scan consumer binding migration failed") from error
-
     @classmethod
     def _validate_schema(
         cls,
-        connection: sqlite3.Connection,
+        connection: SQLiteReadConnection,
         *,
         schema_version: int = SCHEMA_VERSION,
         audit_records: bool = True,
@@ -1501,7 +1482,7 @@ class QuickScanWorkStore:
                 cls._checkpoint_record(connection, row, validate_status=True)
 
     @classmethod
-    def _validate_v6_side_tables(cls, connection: sqlite3.Connection) -> None:
+    def _validate_v6_side_tables(cls, connection: SQLiteReadConnection) -> None:
         """Re-check the immutable side tables and the delivery revision head."""
         from .quick_scan_result_outbox import (
             canonical_sha256,
@@ -1574,6 +1555,1227 @@ class QuickScanWorkStore:
         if canonical != encoded or hashlib.sha256(encoded.encode("utf-8")).hexdigest() != expected:
             raise ValueError(f"stored {label} hash mismatch")
 
+    @staticmethod
+    def _item(connection: SQLiteReadConnection, work_item_id: str) -> sqlite3.Row:
+        row: Optional[sqlite3.Row] = connection.execute(
+            "SELECT * FROM work_item WHERE work_item_id=?", (work_item_id,)
+        ).fetchone()
+        if row is None:
+            raise KeyError("unknown work item")
+        return row
+
+    @classmethod
+    def _response_for_checkpoint(
+        cls, connection: SQLiteReadConnection, attempt: sqlite3.Row, receipt_sha256: str
+    ) -> dict:
+        from src.providers.model_resolution import model_resolution_allowed
+
+        final_attempt = connection.execute(
+            "SELECT attempt_id FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
+            (attempt["work_item_id"],),
+        ).fetchone()
+        if final_attempt is None or final_attempt["attempt_id"] != attempt["attempt_id"]:
+            raise WorkConflictError("checkpoint requires the final attempt")
+        row = connection.execute(
+            "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
+            (attempt["attempt_id"],),
+        ).fetchone()
+        if row is None:
+            raise WorkConflictError("checkpoint requires the durable response")
+        response = cls._response_record(connection, row)
+        if response["receipt_sha256"] != receipt_sha256 or not model_resolution_allowed(
+            response["provider"],
+            response["protocol"],
+            attempt["model_requested"],
+            response["model_resolved"],
+            response["model_resolution"],
+        ):
+            raise WorkConflictError("checkpoint durable response model binding mismatch")
+        return response
+
+    def get_attempt_response(self, attempt_id: str) -> Optional[dict]:
+        with closing(self.__open_query_connection()) as connection:
+            return self._attempt_response(connection, attempt_id)
+
+    @classmethod
+    def _attempt_response(cls, connection: SQLiteReadConnection, attempt_id: str) -> dict | None:
+        row = connection.execute(
+            "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
+            (attempt_id,),
+        ).fetchone()
+        return None if row is None else cls._response_record(connection, row)
+
+    def get_research_visible_output(self, reference: str) -> Optional[dict]:
+        """Verify a visible-only original by native physical or SDK attempt ref.
+
+        Absence is unavailable, never permission to resend. A corrupt or
+        ambiguous record raises instead of returning replay-safe content.
+        """
+        from src.utils.quick_scan_research_output import (
+            api_research_output_read as read,
+        )
+
+        with closing(self.__open_query_connection()) as connection:
+            return read(self, connection, reference)
+
+    def get_quick_scan_budget_status(
+        self, policy_id: str, *, include_isolation: bool = False
+    ) -> dict:
+        _safe(policy_id, "policy_id")
+        with closing(self.__open_query_connection()) as connection:
+            # ReadOnlyWorkView lends the original inspect snapshot. Starting a
+            # second transaction breaks the public owner admission path.
+            if not connection.in_transaction:
+                connection.execute("BEGIN")
+            policy = connection.execute(
+                "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
+            ).fetchone()
+            if policy is None:
+                raise KeyError("unknown budget policy")
+            totals = connection.execute(
+                "SELECT COALESCE(SUM(CASE WHEN status='settled' THEN actual_cost_micros ELSE 0 END),0) "
+                "AS spent,COALESCE(SUM(CASE WHEN status!='settled' THEN reserved_cost_micros ELSE 0 END),0) "
+                "AS reserved,COALESCE(SUM(request_counted),0) AS requests,"
+                "COALESCE(SUM(in_flight),0) AS in_flight,"
+                "SUM(CASE WHEN status IN ('response_unpriced','failure_unpriced','outcome_uncertain') "
+                "THEN 1 ELSE 0 END) AS unreconciled "
+                "FROM quick_scan_budget_attempt WHERE policy_id=?",
+                (policy_id,),
+            ).fetchone()
+            result = {
+                "policy_id": policy["policy_id"],
+                "policy_version": policy["policy_version"],
+                "currency": policy["currency"],
+                "max_cost_micros": policy["max_cost_micros"],
+                "max_requests": policy["max_requests"],
+                "spent_micros": totals["spent"],
+                "reserved_micros": totals["reserved"],
+                "requests": totals["requests"],
+                "in_flight": totals["in_flight"],
+                "unreconciled_attempts": totals["unreconciled"] or 0,
+            }
+
+            # The public read-only inspector explicitly supports historical
+            # v18. Its verified schema predates quota/seal metadata. Missing
+            # those capabilities does not settle or release any unknown fee.
+            legacy_v18 = connection.execute("PRAGMA user_version").fetchone()[0] == 18
+            if legacy_v18:
+                self._validate_schema(connection, schema_version=18)
+                quota = 0
+                quota_accounts = []
+            else:
+                quota = connection.execute(
+                    "SELECT COUNT(*) FROM quick_scan_quota_proof p JOIN quick_scan_budget_attempt b USING(budget_attempt_id) WHERE b.policy_id=? AND b.status='response_unpriced'",
+                    (policy_id,),
+                ).fetchone()[0]
+                quota_accounts = [
+                    dict(row)
+                    for row in connection.execute(
+                        "SELECT r.account_group,SUM(COALESCE(p.actual_quota_micros,0)) AS used_quota_micros,SUM(CASE WHEN p.budget_attempt_id IS NULL THEN r.reserved_quota_micros ELSE 0 END) AS held_quota_micros FROM quick_scan_quota_reservation r JOIN quick_scan_budget_attempt b USING(budget_attempt_id) LEFT JOIN quick_scan_quota_proof p USING(budget_attempt_id) WHERE b.policy_id=? GROUP BY r.account_group",
+                        (policy_id,),
+                    )
+                ]
+            result["quota_accounted_attempts"] = quota
+            result["blocking_unreconciled_attempts"] = result["unreconciled_attempts"] - quota
+            result["cash_actual_complete"] = result["unreconciled_attempts"] == 0
+            result["quota_accounts"] = quota_accounts
+            if include_isolation:
+                if legacy_v18:
+                    raise ValueError("budget_isolation_unavailable_for_legacy_schema")
+                sealed = connection.execute(
+                    "SELECT COUNT(*) FROM quick_scan_budget_attempt b "
+                    "JOIN quick_scan_uncertain_seal s USING(budget_attempt_id) "
+                    "WHERE b.policy_id=? AND b.status='outcome_uncertain' "
+                    "AND b.in_flight=1 AND b.actual_cost_micros IS NULL",
+                    (policy_id,),
+                ).fetchone()[0]
+                result.update(
+                    sealed_unknown_attempts=sealed,
+                    effective_in_flight=result["in_flight"] - sealed,
+                    blocking_unreconciled_attempts=result["unreconciled_attempts"] - sealed - quota,
+                )
+            return result
+
+    @staticmethod
+    def _external_checkpoint_projection(
+        connection: SQLiteReadConnection,
+        attempt_id: str,
+        supplied: Optional[dict],
+        *,
+        original_receipt: dict | None = None,
+    ) -> Optional[dict]:
+        """Read owner proof, never accept a caller's self-signed replacement."""
+        from src.utils.quick_scan_external_journal import read_use
+
+        row = None
+        if connection.execute("PRAGMA user_version").fetchone()[0] >= 10:
+            row = connection.execute(
+                "SELECT * FROM quick_scan_external_use_intent WHERE attempt_id=?",
+                (attempt_id,),
+            ).fetchone()
+        if row is None:
+            if supplied is not None:
+                raise WorkConflictError("external proof has no actual context-use intent")
+            return None
+        use = read_use(connection, row)
+        proof = use["proof"]
+        if (
+            proof is None
+            or proof.get("schema") != "stockqa.external_context_use/1.1.0"
+            or supplied != proof
+        ):
+            raise WorkConflictError("checkpoint requires the actual external context-use proof")
+        if original_receipt is None:
+            original = WorkLedgerReadQueries._attempt_response(connection, attempt_id)
+            if original is None:
+                raise WorkConflictError("external proof has no durable response")
+            original_receipt = original["receipt"]
+        urls = _canonical_source_urls(
+            list(original_receipt.get("source_urls") or []) + proof["source_urls"]
+        )
+        return {
+            "proof": proof,
+            "source_urls": urls,
+            "search_receipt_id": proof["use_id"],
+        }
+
+    @staticmethod
+    def _checkpoint_record(
+        connection: SQLiteReadConnection,
+        row: sqlite3.Row,
+        *,
+        validate_status: bool = True,
+    ) -> dict:
+        try:
+            payload = json.loads(row["payload_json"])
+        except (TypeError, json.JSONDecodeError) as source_error:
+            raise ValueError("answer checkpoint payload is invalid") from source_error
+        expected_hash = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
+                "utf-8"
+            )
+        ).hexdigest()
+        if expected_hash != row["payload_sha256"]:
+            raise ValueError("answer checkpoint hash mismatch")
+        if row["checkpoint_schema_version"] == 3:
+            from typing import Any, cast
+
+            from .quick_scan_saved_research_publication import validate_checkpoint
+
+            return cast(
+                "dict[Any, Any]",
+                validate_checkpoint(connection, row, payload, validate_status=validate_status),
+            )
+        if (
+            not isinstance(payload, dict)
+            or payload.get("checkpoint_schema") != "quick-scan-answer"
+            or type(payload.get("checkpoint_schema_version")) is not int
+            or payload.get("checkpoint_schema_version") not in {1, 2}
+            or row["checkpoint_schema_version"] != payload.get("checkpoint_schema_version")
+            or payload.get("checkpointed_at") != row["checkpointed_at"]
+            or payload.get("attempt_id") != row["attempt_id"]
+            or payload.get("work_item_id") != row["work_item_id"]
+        ):
+            raise ValueError("answer checkpoint binding mismatch")
+        item = connection.execute(
+            "SELECT * FROM work_item WHERE work_item_id=?", (row["work_item_id"],)
+        ).fetchone()
+        attempt = connection.execute(
+            "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=?",
+            (row["attempt_id"], row["work_item_id"]),
+        ).fetchone()
+        if item is None or attempt is None:
+            raise ValueError("answer checkpoint references missing work")
+        expected_work = {
+            key: item[key]
+            for key in (
+                "entity_id",
+                "question_id",
+                "generation",
+                "scope",
+                "scope_id",
+                "identity_revision",
+                "source_binding_version",
+                "identity_state",
+                "source_binding_ref",
+                "source_binding_refs_json",
+                "identity_snapshot_sha256",
+                "question_fingerprint",
+                "routing_fingerprint",
+            )
+        }
+        if payload.get("work") != expected_work or item["identity_state"] != "verified":
+            raise ValueError("answer checkpoint identity/question binding mismatch")
+        answer = payload.get("answer")
+        answer_status = answer.get("status") if isinstance(answer, dict) else None
+        if (
+            not isinstance(answer, dict)
+            or set(answer) != {"entity_id", "question_id", "status", "score", "description"}
+            or answer.get("entity_id") != item["entity_id"]
+            or answer.get("question_id") != item["question_id"]
+            or not isinstance(answer.get("description"), str)
+            or not answer["description"].strip()
+            or len(answer["description"]) > QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS
+            or not isinstance(answer_status, str)
+            or answer_status not in REUSABLE_ANSWER_STATUSES
+            or (
+                answer_status == "scored"
+                and (type(answer.get("score")) is not int or not 1 <= answer["score"] <= 10)
+            )
+            or (answer_status != "scored" and answer.get("score") is not None)
+        ):
+            raise ValueError("answer checkpoint answer contract mismatch")
+        provenance = payload.get("provenance")
+        actual_provider = (
+            provenance.get("actual_provider") if isinstance(provenance, dict) else None
+        )
+        if (
+            not isinstance(provenance, dict)
+            or provenance.get("route_id") != attempt["route_id"]
+            or provenance.get("route_provider") != attempt["provider"]
+            or provenance.get("model_requested") != attempt["model_requested"]
+            or provenance.get("work_prompt_sha256") != attempt["prompt_sha256"]
+            or provenance.get("receipt_sha256") != attempt["receipt_sha256"]
+            or provenance.get("attempt_lease_epoch") != attempt["lease_epoch"]
+            or not isinstance(actual_provider, str)
+            or (
+                actual_provider not in {"openai", "minimax", "mimo"}
+                and not (
+                    actual_provider == "deepseek" and payload["checkpoint_schema_version"] == 2
+                )
+            )
+            or provenance.get("search_status") != "executed"
+            or provenance.get("response_status") != "completed"
+            or provenance.get("http_status_code") != attempt["http_status_code"]
+            or attempt["phase"] != "response_available"
+            or attempt["http_status_code"] is None
+            or not 200 <= attempt["http_status_code"] < 300
+        ):
+            raise ValueError("answer checkpoint attempt binding mismatch")
+        if provenance.get("model_resolution_binding") == "durable-response-v1":
+            response = WorkLedgerReadQueries._response_for_checkpoint(
+                connection, attempt, provenance["receipt_sha256"]
+            )
+            original = response["receipt"]
+            expected = {
+                "actual_provider": original.get("provider"),
+                "actual_model": original.get("actual_model"),
+                "request_id": original.get("request_id"),
+                "response_id": original.get("response_id"),
+                "provider_attempt_id": original.get("attempt_id"),
+                "provider_prompt_sha256": original.get("prompt_sha256"),
+                "search_receipt_id": original.get("search_receipt_id"),
+                "search_status": original.get("search_status"),
+                "response_status": original.get("response_status"),
+                "http_status_code": original.get("http_status_code"),
+                "source_urls": original.get("source_urls"),
+                "response_completed_at": original.get("completed_at"),
+            }
+            if payload["checkpoint_schema_version"] == 2:
+                projection = WorkLedgerReadQueries._external_checkpoint_projection(
+                    connection,
+                    attempt["attempt_id"],
+                    provenance.get("external_context_use"),
+                )
+                if (
+                    projection is None
+                    or provenance.get("search_binding") != "external-context-use-v1_1"
+                ):
+                    raise ValueError("external checkpoint has no actual owner proof")
+                expected.update(
+                    search_status="executed",
+                    search_receipt_id=projection["search_receipt_id"],
+                    source_urls=projection["source_urls"],
+                    native_search_status=original.get("search_status"),
+                    native_search_receipt_id=original.get("search_receipt_id"),
+                    native_source_urls=original.get("source_urls"),
+                )
+            else:
+                WorkLedgerReadQueries._external_checkpoint_projection(
+                    connection, attempt["attempt_id"], None
+                )
+            if (
+                provenance.get("actual_model") != response["model_resolved"]
+                or provenance.get("response_sha256") != response["response_sha256"]
+                or provenance.get("response_id") != response["response_id"]
+                or provenance.get("provider_attempt_id") != response["provider_attempt_id"]
+                or any(provenance.get(key) != value for key, value in expected.items())
+            ):
+                raise ValueError("answer checkpoint durable response binding mismatch")
+        else:
+            frozen = None
+            if connection.execute("PRAGMA user_version").fetchone()[0] >= 8:
+                frozen = connection.execute(
+                    "SELECT 1 FROM quick_scan_attempt_resolution WHERE attempt_id=?",
+                    (attempt["attempt_id"],),
+                ).fetchone()
+            if (
+                payload["checkpoint_schema_version"] != 1
+                or frozen is not None
+                or provenance.get("model_resolution_binding") is not None
+                or provenance.get("actual_model") != attempt["model_requested"]
+            ):
+                raise ValueError("historical checkpoint exact model binding mismatch")
+        from .quick_scan_provided_context import (
+            api_provided_context_read_sources as read_sources,
+        )
+
+        provided = (
+            read_sources(
+                connection,
+                work_item_id=row["work_item_id"],
+                attempt_id=row["attempt_id"],
+                receipt=response["receipt"],
+            )
+            if provenance.get("model_resolution_binding") == "durable-response-v1"
+            else []
+        )
+        if provenance.get("provided_context_sources", []) != provided:
+            raise ValueError(
+                "checkpoint provided-context summary differs from original sent context"
+            )
+        try:
+            _sha256(provenance.get("receipt_sha256"), "checkpoint receipt hash")
+            _sha256(provenance.get("provider_prompt_sha256"), "provider prompt hash")
+            _safe_text(
+                provenance.get("provider_attempt_id"),
+                "provider attempt id",
+                maximum=300,
+            )
+            _timestamp(provenance.get("response_completed_at"), "response completion timestamp")
+            _canonical_source_urls(provenance.get("source_urls"))
+        except ValueError as error:
+            raise ValueError("answer checkpoint provenance is invalid") from error
+        if validate_status and item["status"] not in {"result_ready", "delivered"}:
+            raise ValueError("answer checkpoint work status mismatch")
+        return {
+            "checkpoint_id": row["checkpoint_id"],
+            "work_item_id": row["work_item_id"],
+            "attempt_id": row["attempt_id"],
+            "checkpoint_schema_version": row["checkpoint_schema_version"],
+            "payload_sha256": row["payload_sha256"],
+            "checkpointed_at": row["checkpointed_at"],
+            "payload": payload,
+        }
+
+    def get_answer_checkpoint(
+        self, work_item_id: str, *, allow_research: bool = False, for_recovery: bool = False
+    ) -> Optional[dict]:
+        """Read the original checkpoint through the same validation for both callers.
+
+        Recovery retains the failed row's identity for the authoritative cold result.
+        Direct readers continue to receive the store's original validation error.
+        """
+        _safe(work_item_id, "work_item_id")
+        with closing(self.__open_query_connection()) as connection:
+            self._item(connection, work_item_id)
+            row = connection.execute(
+                "SELECT c.*,w.*,a.attempt_id AS bound_attempt_id "
+                "FROM answer_checkpoint c JOIN work_item w ON w.work_item_id=c.work_item_id "
+                "LEFT JOIN attempt a ON a.attempt_id=c.attempt_id WHERE c.work_item_id=?",
+                (work_item_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            if row["checkpoint_schema_version"] == 3 and not allow_research:
+                raise WorkConflictError("research_only_checkpoint_does_not_satisfy_verified_search")
+            try:
+                return self._checkpoint_record(connection, row)
+            except (ValueError, KeyError, sqlite3.Error) as error:
+                if not for_recovery:
+                    raise
+                raise NativeCheckpointReadError(work_item_id, row["attempt_id"]) from error
+
+    def get_subject_dispatch_receipt(self, attempt_id: str) -> Optional[dict]:
+        from .quick_scan_subject_journal import receipt_record
+
+        with closing(self.__open_query_connection()) as connection:
+            row = connection.execute(
+                "SELECT * FROM quick_scan_subject_send_receipt WHERE attempt_id=?",
+                (attempt_id,),
+            ).fetchone()
+            return None if row is None else receipt_record(connection, row)
+
+    def get_observation_context(self, work_item_id: str) -> Optional[dict]:
+        """The frozen context this task was bound to, or None if it predates v6."""
+        _safe(work_item_id, "work_item_id")
+        with closing(self.__open_query_connection()) as connection:
+            row = connection.execute(
+                "SELECT c.context_json,c.context_sha256 FROM quick_scan_work_context w "
+                "JOIN quick_scan_observation_context c USING (context_sha256) "
+                "WHERE w.work_item_id=?",
+                (work_item_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            return {
+                "context": json.loads(row["context_json"]),
+                "context_sha256": row["context_sha256"],
+            }
+
+    @classmethod
+    def _consumer_binding_body(
+        cls,
+        delivery: sqlite3.Row,
+        revision: sqlite3.Row,
+        consumer: dict,
+        source_ref: str,
+        bound_at: float,
+    ) -> dict:
+        return {
+            "schema": "quick-scan-delivery-consumer-binding",
+            "schema_version": 1,
+            "delivery_id": delivery["delivery_id"],
+            "work_item_id": delivery["work_item_id"],
+            "revision_id": revision["revision_id"],
+            "revision": revision["revision"],
+            **{
+                key: revision[key]
+                for key in (
+                    "package_id",
+                    "package_sha256",
+                    "package_bytes_sha256",
+                    "item_id",
+                    "observation_id",
+                    "payload_sha256",
+                    "delivery_key",
+                )
+            },
+            "consumer": consumer,
+            "source_ref": source_ref,
+            "bound_at": bound_at,
+        }
+
+    @classmethod
+    def _consumer_binding_record(cls, connection: SQLiteReadConnection, row: sqlite3.Row) -> dict:
+        from .quick_scan_result_outbox import (
+            canonical_bytes,
+            canonical_sha256,
+            strict_json_loads,
+            validate_delivery_consumer,
+        )
+
+        try:
+            delivery = connection.execute(
+                "SELECT * FROM quick_scan_result_delivery WHERE delivery_id=?",
+                (row["delivery_id"],),
+            ).fetchone()
+            revision = connection.execute(
+                "SELECT * FROM quick_scan_delivery_revision WHERE revision_id=?",
+                (row["revision_id"],),
+            ).fetchone()
+            if (
+                delivery is None
+                or revision is None
+                or delivery["work_item_id"] != row["work_item_id"]
+                or revision["work_item_id"] != row["work_item_id"]
+                or revision["revision"] != row["revision"]
+                or revision["package_id"] != row["package_id"]
+            ):
+                raise ValueError("consumer binding revision mismatch")
+            consumer = validate_delivery_consumer(
+                {
+                    "component": row["component"],
+                    "namespace": row["namespace"],
+                    "store_id": row["store_id"],
+                }
+            )
+            source_ref = _safe_text(row["source_ref"], "consumer binding source_ref", maximum=1000)
+            if (
+                source_ref != row["source_ref"]
+                or type(row["bound_at"]) not in (int, float)
+                or not math.isfinite(row["bound_at"])
+            ):
+                raise ValueError("consumer binding provenance mismatch")
+            binding = strict_json_loads(row["binding_json"])
+            expected = cls._consumer_binding_body(
+                delivery, revision, consumer, source_ref, row["bound_at"]
+            )
+            if (
+                binding != expected
+                or canonical_bytes(binding).decode("utf-8") != row["binding_json"]
+                or canonical_sha256(binding) != row["binding_sha256"]
+            ):
+                raise ValueError("consumer binding content/hash mismatch")
+            return {**binding, "binding_sha256": row["binding_sha256"]}
+        except (TypeError, ValueError, KeyError) as error:
+            raise ValueError("quick-scan consumer binding is corrupt") from error
+
+    @classmethod
+    def _consumer_binding_for_delivery(
+        cls,
+        connection: SQLiteReadConnection,
+        delivery: sqlite3.Row,
+        *,
+        required: bool = False,
+    ) -> Optional[dict]:
+        binding = connection.execute(
+            "SELECT b.* FROM quick_scan_delivery_consumer_binding b "
+            "JOIN quick_scan_delivery_revision r ON r.revision_id=b.revision_id "
+            "WHERE b.delivery_id=? AND r.package_id=? "
+            "AND r.revision=(SELECT MAX(revision) FROM quick_scan_delivery_revision WHERE work_item_id=?)",
+            (delivery["delivery_id"], delivery["package_id"], delivery["work_item_id"]),
+        ).fetchone()
+        if binding is None:
+            if required:
+                raise WorkConflictError("result delivery consumer target binding is missing")
+            return None
+        result = cls._consumer_binding_record(connection, binding)
+        if any(
+            result[key] != delivery[key]
+            for key in (
+                "package_id",
+                "package_sha256",
+                "package_bytes_sha256",
+                "item_id",
+                "observation_id",
+                "payload_sha256",
+                "delivery_key",
+            )
+        ):
+            raise WorkConflictError("result delivery consumer binding head mismatch")
+        return result
+
+    @classmethod
+    def _result_delivery_record(
+        cls,
+        row: sqlite3.Row,
+        *,
+        connection: SQLiteReadConnection | None = None,
+    ) -> dict:
+        from .quick_scan_result_outbox import (
+            canonical_bytes,
+            canonical_sha256,
+            delivery_key,
+            validate_exchange_package,
+            validate_import_ack,
+        )
+
+        result = dict(row)
+        binding = (
+            None if connection is None else cls._consumer_binding_for_delivery(connection, row)
+        )
+        result["consumer_binding"] = binding
+        if result["package_json"] is not None:
+            try:
+                package = json.loads(result["package_json"])
+                canonical = canonical_bytes(package)
+                validated = validate_exchange_package(package)
+            except (TypeError, ValueError, json.JSONDecodeError) as error:
+                raise ValueError("quick-scan delivery package is invalid") from error
+            item = validated["items"][0]
+            if (
+                canonical.decode("utf-8") != result["package_json"]
+                or hashlib.sha256(canonical).hexdigest() != result["package_bytes_sha256"]
+                or validated["package_sha256"] != result["package_sha256"]
+                or validated["package_id"] != result["package_id"]
+                or item["item_id"] != result["item_id"]
+                or item["observation_id"] != result["observation_id"]
+                or item["payload_sha256"] != result["payload_sha256"]
+                or delivery_key(result["package_id"], result["item_id"], result["payload_sha256"])
+                != result["delivery_key"]
+            ):
+                raise ValueError("quick-scan delivery package binding is corrupt")
+            result["package"] = validated
+            result["package_bytes"] = canonical
+        else:
+            result["package"] = None
+            result["package_bytes"] = None
+        if result["state"] == "blocked":
+            from .quick_scan_result_outbox import (
+                api_result_outbox_safe_token as _SAFE_TOKEN,
+            )
+
+            if not isinstance(result["block_code"], str) or not _SAFE_TOKEN.fullmatch(
+                result["block_code"]
+            ):
+                raise ValueError("quick-scan delivery block reason is invalid")
+        if result["ack_json"] is not None:
+            try:
+                ack = json.loads(result["ack_json"])
+                if canonical_bytes(ack).decode("utf-8") != result["ack_json"]:
+                    raise ValueError("ACK serialization is not canonical")
+                if canonical_sha256(ack) != result["ack_sha256"]:
+                    raise ValueError("ACK hash mismatch")
+                validate_import_ack(
+                    ack,
+                    result,
+                    expected_consumer=None if binding is None else binding["consumer"],
+                )
+                expected_state = (
+                    "delivered"
+                    if ack["status"] in {"accepted", "already_present"}
+                    else ack["status"]
+                )
+                if (
+                    expected_state != result["state"]
+                    or ack["consumer"]["store_id"] != result["consumer_store_id"]
+                ):
+                    raise ValueError("ACK outcome does not match delivery terminal state")
+            except (TypeError, ValueError, json.JSONDecodeError) as error:
+                raise ValueError("quick-scan delivery ACK is invalid") from error
+            result["ack"] = ack
+        else:
+            result["ack"] = None
+        return result
+
+    @staticmethod
+    def _delivery_row(connection: SQLiteReadConnection, work_item_id: str) -> Optional[sqlite3.Row]:
+        row: Optional[sqlite3.Row] = connection.execute(
+            "SELECT * FROM quick_scan_result_delivery WHERE work_item_id=?",
+            (work_item_id,),
+        ).fetchone()
+        return row
+
+    def _assert_complete_observation_binding(
+        self,
+        connection: SQLiteReadConnection,
+        *,
+        work_item_id: str,
+        item: dict,
+        checkpoint: dict,
+        package: dict,
+    ) -> None:
+        """A package that CLAIMS to be a complete Observation must equal a rebuild.
+
+        Envelope and checkpoint bindings alone never prove the full body: a
+        NEW complete write must have its durable inputs — the immutable
+        context side table, the durable standard answer, the original
+        successful attempt's send intent AND the frozen run/scan mapping —
+        and the package is re-derived from them byte-for-byte. Missing durable
+        data is a refusal (QR4B), never a skip: only historical compact score
+        observations keep the legacy checkpoint binding. Any single forged
+        claim, typed metric, metadata field or started_at, and any unmapped
+        run/scan (QR2B), is refused inside the same transaction — a failed
+        check writes no revision and leaves the head untouched.
+        """
+        from .quick_scan_delivery_seal import (
+            api_delivery_seal_send_intent_iso as _send_intent_iso,
+        )
+        from .quick_scan_observation_context import (
+            bind_context_to_work_item,
+            build_observation,
+            frozen_question_contract,
+        )
+        from .quick_scan_result_outbox import canonical_sha256
+
+        observation = package["items"][0]["observation"]
+        compact = set(observation) == _COMPACT_OBSERVATION_FIELDS
+        if compact and (
+            observation["answer"]["response_kind"] != "score" or observation["answer"].get("items")
+        ):
+            raise WorkConflictError("fact delivery requires the complete original")
+        context_row = connection.execute(
+            "SELECT c.context_json FROM quick_scan_work_context w "
+            "JOIN quick_scan_observation_context c USING (context_sha256) "
+            "WHERE w.work_item_id=?",
+            (work_item_id,),
+        ).fetchone()
+        answer_row = connection.execute(
+            "SELECT answer_json FROM quick_scan_standard_answer WHERE work_item_id=?",
+            (work_item_id,),
+        ).fetchone()
+        context_document = json.loads(context_row["context_json"]) if context_row else None
+        standard_answer = json.loads(answer_row["answer_json"]) if answer_row else None
+        if compact:
+            question_context = (
+                context_document["questions"].get(item["question_id"], {})
+                if context_document
+                else {}
+            )
+            if (
+                frozen_question_contract(question_context).get("response_kind") == "fact"
+                or (standard_answer or {}).get("response_kind") == "fact"
+            ):
+                raise WorkConflictError("fact delivery requires the complete original")
+            return
+        if context_document is None or standard_answer is None:
+            # QR4B: a new complete write without durable complete inputs is
+            # refused outright — it can never be re-derived or verified.
+            raise WorkConflictError(
+                "complete observation write requires the durable context and standard answer"
+            )
+        refs = {
+            (row["run_id"], row["scan_id"])
+            for row in connection.execute(
+                "SELECT run_id,scan_id FROM work_run_ref WHERE work_item_id=?",
+                (work_item_id,),
+            )
+        }
+        if _unmapped_run_scan_pairs(context_document, refs):
+            # QR2B: prepare/supersede share the seal-time run/scan gate.
+            raise WorkConflictError(
+                "complete observation run/scan is not mapped to this work's attempts"
+            )
+        attempt_row = connection.execute(
+            "SELECT send_intent_at FROM attempt WHERE attempt_id=? AND work_item_id=?",
+            (checkpoint["attempt_id"], work_item_id),
+        ).fetchone()
+        started_at = (
+            _send_intent_iso(
+                attempt_row["send_intent_at"],
+                preserve_precision=context_document["schema"]
+                == "stockqa.quick_scan_observation_context/2.0.0",
+            )
+            if attempt_row is not None
+            else None
+        )
+        if started_at is None:
+            raise WorkConflictError("complete observation requires the original successful attempt")
+        bound = bind_context_to_work_item(
+            context_document,
+            work_item=item,
+            question_id=item["question_id"],
+        )
+        response = None
+        if bound["metadata"]["schema_version"] == "1.2.0":
+            # Same transaction, actual owner record; an adapter-supplied hash is not proof.
+            actual_attempt = connection.execute(
+                "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=?",
+                (checkpoint["attempt_id"], work_item_id),
+            ).fetchone()
+            if actual_attempt is None:
+                raise WorkConflictError("complete vendor observation has no actual attempt")
+            response = self._response_for_checkpoint(
+                connection,
+                actual_attempt,
+                checkpoint["payload"]["provenance"]["receipt_sha256"],
+            )
+        expected = build_observation(
+            checkpoint["payload"],
+            context=bound,
+            standard_answer=standard_answer,
+            started_at=started_at,
+            durable_response=response,
+            answer_source_urls=list(
+                dict.fromkeys(
+                    list(checkpoint["payload"]["provenance"].get("source_urls") or [])
+                    + [
+                        r["source_url"]
+                        for r in checkpoint["payload"]["provenance"].get(
+                            "provided_context_sources", []
+                        )
+                    ]
+                )
+            ),
+        )
+        if canonical_sha256(expected) != canonical_sha256(observation):
+            raise WorkConflictError(
+                "complete observation differs from the durable body/context/original attempt"
+            )
+
+    def get_result_delivery(self, work_item_id: str) -> Optional[dict]:
+        _safe(work_item_id, "work_item_id")
+        with closing(self.__open_query_connection()) as connection:
+            row = self._delivery_row(connection, work_item_id)
+            return None if row is None else self._result_delivery_record(row, connection=connection)
+
+    def get_item(self, work_item_id: str) -> dict:
+        with closing(self.__open_query_connection()) as connection:
+            return dict(self._item(connection, work_item_id))
+
+    def get_owner_refresh_binding(self, work_item_id: str) -> Optional[dict]:
+        from src.utils.quick_scan_owner_refresh_journal import (
+            api_owner_refresh_journal_read as read,
+        )
+
+        with closing(self.__open_query_connection()) as connection:
+            return read(connection, work_item_id)
+
+    def owner_refresh_projection(
+        self,
+        *,
+        entity_id: str,
+        question_ids: Sequence[str],
+        scope_bindings: dict[str, dict[str, str]],
+        include_owner_decisions: bool = False,
+    ) -> dict[str, dict]:
+        """Self-owned complete projection; never trust a caller's generation map."""
+        _safe(entity_id, "entity_id")
+        if type(include_owner_decisions) is not bool:
+            raise ValueError("owner_refresh_projection_invalid")
+        if (
+            not question_ids
+            or len(question_ids) > 500
+            or len(set(question_ids)) != len(question_ids)
+        ):
+            raise ValueError("owner_refresh_projection_invalid")
+        result = {}
+        with closing(self.__open_query_connection()) as connection:
+            for qid in question_ids:
+                _safe(qid, "question_id")
+                binding = scope_bindings[qid]
+                rows = connection.execute(
+                    "SELECT * FROM work_item WHERE entity_id=? AND question_id=? AND scope=? AND scope_id=? ORDER BY generation DESC,created_at DESC,work_item_id",
+                    (entity_id, qid, binding["scope"], binding["scope_id"]),
+                ).fetchall()
+
+                from .quick_scan_owner_refresh_journal import (
+                    api_owner_refresh_journal_checkpoint_successor as checkpoint_successor,
+                )
+
+                unresolved = [
+                    row
+                    for row in rows
+                    if row["status"] in {"pending", "leased", "uncertain", "result_ready"}
+                    and checkpoint_successor(connection, row) is None
+                ]
+                row = (unresolved or rows or [None])[0]
+                if row is not None:
+                    result[qid] = {
+                        "work_item_id": row["work_item_id"],
+                        "generation": row["generation"],
+                        "status": row["status"],
+                    }
+                    if (
+                        include_owner_decisions
+                        and connection.execute("PRAGMA user_version").fetchone()[0] >= 19
+                    ):
+                        from src.utils.quick_scan_known_outcome_journal import (
+                            projection,
+                        )
+
+                        decision = projection(self, connection, row["work_item_id"])
+                        if decision is not None:
+                            result[qid].update(
+                                next_retry_at=decision["next_retry_at"],
+                                retry_decision_id=decision["decision_id"],
+                                retry_purpose=decision["request"]["purpose"],
+                                target_generation=decision["request"]["target_generation"],
+                                delivery_required=decision["request"]["requires_prior_delivery"]
+                                and row["status"] == "result_ready",
+                                comparison_controls=decision["request"]["comparison_controls"],
+                            )
+        return result
+
+    # Public query contracts also used by the original write owner.
+    validate_schema = _validate_schema
+    item_in_transaction = _item
+    response_record = _response_record
+    response_for_checkpoint = _response_for_checkpoint
+    checkpoint_record = _checkpoint_record
+
+
+class QuickScanWorkStore(WorkLedgerReadQueries):
+    # Existing-ledger adapters can bypass the initializer to avoid schema writes.
+    _create = False
+
+    """SQLite ledger for per-question work, answer checkpoints, and attempts."""
+
+    def __init__(
+        self, path: Path, *, clock: Callable[[], float] = time.time, create: bool = True
+    ) -> None:
+        self._configure(path, clock=clock, create=create)
+        if create:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self._connect()) as connection:
+            if not create and connection.execute("PRAGMA user_version").fetchone()[0] == 0:
+                raise WorkConflictError("original_work_ledger_not_initialized")
+            self._initialize(connection)
+
+    def _configure(self, path: Path, *, clock: Callable[[], float], create: bool) -> None:
+        super().__init__(lambda: self._connect())
+        self.path = Path(path)
+        self.clock = clock
+        self._create = create
+        self._transaction_state = threading.local()
+
+    def _connect(self) -> sqlite3.Connection:
+        target = str(self.path) if self._create else self.path.absolute().as_uri() + "?mode=rw"
+        connection = sqlite3.connect(
+            target, uri=not self._create, timeout=120, isolation_level=None
+        )
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA busy_timeout=120000")
+        connection.execute("PRAGMA foreign_keys=ON")
+        # A returned SendPermit must survive a power/process crash before POST.
+        connection.execute("PRAGMA synchronous=FULL")
+        return connection
+
+    @classmethod
+    def _validate_current_snapshot(cls, connection: sqlite3.Connection) -> bool:
+        """Validate a current database without reserving its sole writer slot.
+
+        Read the version and layout in one snapshot. Operations validate their
+        current records; explicit audits and migrations still check history.
+        Migrations acquire the writer lock and re-read the version. Always
+        restore the connection state when validation rejects the layout.
+        """
+        if connection.in_transaction:
+            raise sqlite3.OperationalError("cannot start a transaction within a transaction")
+        query_only = connection.execute("PRAGMA query_only").fetchone()[0]
+        connection.execute("PRAGMA query_only=ON")
+        try:
+            connection.execute("BEGIN")
+            if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                return False
+            cls._validate_schema(connection, schema_version=SCHEMA_VERSION, audit_records=False)
+            return True
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+            connection.execute(f"PRAGMA query_only={int(query_only)}")
+
+    @classmethod
+    def _initialize(cls, connection: sqlite3.Connection) -> None:
+        if connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
+            if cls._validate_current_snapshot(connection):
+                return
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            objects = cls._schema_objects(connection)
+            if version == 0:
+                if objects:
+                    raise ValueError("quick-scan work database has an unknown schema")
+                for statement in _DDL:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            elif version == 1:
+                cls._validate_schema(connection, schema_version=1)
+                inconsistent = connection.execute(
+                    "SELECT COUNT(*) FROM work_item WHERE status IN ('result_ready','delivered')"
+                ).fetchone()[0]
+                if inconsistent:
+                    raise ValueError("schema v1 contains completed work without answer checkpoints")
+                for statement in _DDL_V2_ADDITIONS:
+                    connection.execute(statement)
+                for statement in _DDL_V3_ADDITIONS:
+                    connection.execute(statement)
+                cls._apply_v4_migration(connection)
+                cls._apply_v5_migration(connection)
+                cls._apply_v6_migration(connection)
+                cls._apply_v7_migration(connection)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            elif version == 2:
+                cls._validate_schema(connection, schema_version=2)
+                for statement in _DDL_V3_ADDITIONS:
+                    connection.execute(statement)
+                cls._apply_v4_migration(connection)
+                cls._apply_v5_migration(connection)
+                cls._apply_v6_migration(connection)
+                cls._apply_v7_migration(connection)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            elif version == 3:
+                cls._validate_schema(connection, schema_version=3)
+                cls._apply_v4_migration(connection)
+                cls._apply_v5_migration(connection)
+                cls._apply_v6_migration(connection)
+                cls._apply_v7_migration(connection)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            elif version == 4:
+                cls._validate_schema(connection, schema_version=4)
+                cls._apply_v5_migration(connection)
+                cls._apply_v6_migration(connection)
+                cls._apply_v7_migration(connection)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            elif version == 5:
+                cls._validate_schema(connection, schema_version=5)
+                cls._apply_v6_migration(connection)
+                cls._apply_v7_migration(connection)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            elif version == 6:
+                cls._validate_schema(connection, schema_version=6)
+                cls._apply_v7_migration(connection)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            elif version == 7:
+                cls._validate_schema(connection, schema_version=7)
+            elif version == 8:
+                cls._validate_schema(connection, schema_version=8)
+            elif version == 9:
+                cls._validate_schema(connection, schema_version=9)
+            elif version == 10:
+                cls._validate_schema(connection, schema_version=10)
+            elif version == 11:
+                cls._validate_schema(connection, schema_version=11)
+            elif version == 12:
+                cls._validate_schema(connection, schema_version=12)
+            elif version == 13:
+                cls._validate_schema(connection, schema_version=13)
+            elif version == 14:
+                cls._validate_schema(connection, schema_version=14)
+            elif version == 15:
+                cls._validate_schema(connection, schema_version=15)
+            elif version == 16:
+                cls._validate_schema(connection, schema_version=16)
+            elif version == 17:
+                cls._validate_schema(connection, schema_version=17)
+            elif version == 18:
+                cls._validate_schema(connection, schema_version=18)
+            elif version == 19:
+                cls._validate_schema(connection, schema_version=19)
+            elif version == 20:
+                cls._validate_schema(connection, schema_version=20)
+            elif version == 21:
+                cls._validate_schema(connection, schema_version=21)
+            elif version == 22:
+                cls._validate_schema(connection, schema_version=22)
+            elif version == 23:
+                cls._validate_schema(connection, schema_version=23)
+            elif version == 24:
+                cls._validate_schema(connection, schema_version=24)
+            elif version == 25:
+                cls._validate_schema(connection, schema_version=25)
+            elif version == 26:
+                cls._validate_schema(connection, schema_version=26)
+            elif version != SCHEMA_VERSION:
+                raise ValueError("unsupported quick-scan work database schema version")
+            if 1 <= version < 8:
+                for statement in _DDL_V8_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 9:
+                for statement in _DDL_V9_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 10:
+                for statement in _DDL_V10_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 11:
+                cls._apply_v11_migration(connection)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 12:
+                for statement in _DDL_V12_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 13:
+                for statement in _DDL_V13_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 14:
+                for statement in _DDL_V14_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 15:
+                for statement in _DDL_V15_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 16:
+                for statement in _DDL_V16_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 17:
+                for statement in _DDL_V17_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 18:
+                for statement in _DDL_V18_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 19:
+                for statement in _DDL_V19_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 20:
+                for statement in _DDL_V20_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 21:
+                connection.execute("DROP TRIGGER quick_scan_mcp_search_insert_guard")
+                for statement in _DDL_V21_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 22:
+                for statement in _DDL_V22_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 23:
+                for statement in _DDL_V23_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 24:
+                for statement in _DDL_V24_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 25:
+                cls._apply_v25_migration(connection)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 26:
+                for statement in _DDL_V26_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            if 1 <= version < 27:
+                for statement in _DDL_V27_ADDITIONS:
+                    connection.execute(statement)
+                connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            cls._validate_schema(connection, schema_version=SCHEMA_VERSION)
+            connection.execute("COMMIT")
+        except Exception:
+            connection.execute("ROLLBACK")
+            raise
+
+    @staticmethod
+    def _apply_v25_migration(connection: sqlite3.Connection) -> None:
+        """Expand only the checkpoint version constraint; old row/JSON bytes survive."""
+        connection.execute(
+            "CREATE TEMP TABLE checkpoint_v25_original AS SELECT * FROM answer_checkpoint"
+        )
+        connection.execute("DROP TABLE answer_checkpoint")
+        connection.execute(_DDL_CHECKPOINT_V25)
+        connection.execute("INSERT INTO answer_checkpoint SELECT * FROM checkpoint_v25_original")
+        for statement in _DDL_V2_ADDITIONS[1:]:
+            connection.execute(statement)
+        connection.execute("DROP TABLE checkpoint_v25_original")
+
+    @staticmethod
+    def _apply_v11_migration(connection: sqlite3.Connection) -> None:
+        """Expand checkpoint versions atomically, preserving every old row byte."""
+        connection.execute(
+            "CREATE TEMP TABLE checkpoint_v11_original AS SELECT * FROM answer_checkpoint"
+        )
+        connection.execute("DROP TABLE answer_checkpoint")
+        connection.execute(_DDL_CHECKPOINT_V11)
+        connection.execute("INSERT INTO answer_checkpoint SELECT * FROM checkpoint_v11_original")
+        for statement in _DDL_V2_ADDITIONS[1:]:
+            connection.execute(statement)
+        connection.execute("DROP TABLE checkpoint_v11_original")
+
+    @staticmethod
+    def _apply_v4_migration(connection: sqlite3.Connection) -> None:
+        for statement in _DDL_V4_ADDITIONS:
+            connection.execute(statement)
+        # Pre-v4 settlements did not retain the terminal outcome. Preserve their
+        # ledger rows while explicitly marking that missing historical fact.
+        connection.execute(
+            "INSERT INTO quick_scan_budget_terminal "
+            "(budget_attempt_id,terminal_outcome,settled_at) "
+            "SELECT budget_attempt_id,'legacy_unverified',reconciled_at "
+            "FROM quick_scan_budget_attempt WHERE status='settled'"
+        )
+
+    @staticmethod
+    def _apply_v5_migration(connection: sqlite3.Connection) -> None:
+        for statement in _DDL_V5_ADDITIONS:
+            connection.execute(statement)
+
+    @staticmethod
+    def _apply_v6_migration(connection: sqlite3.Connection) -> None:
+        for statement in _DDL_V6_ADDITIONS:
+            connection.execute(statement)
+        # Historical sealed packages become revision 1 of their own chain —
+        # their bytes, hashes and ACKs are untouched, only catalogued.
+        connection.execute(
+            "INSERT INTO quick_scan_delivery_revision "
+            "(revision_id,work_item_id,revision,package_json,package_sha256,"
+            "package_bytes_sha256,package_id,item_id,observation_id,payload_sha256,"
+            "delivery_key,supersedes_revision,supersedes_package_id,created_at) "
+            "SELECT 'REVISION_' || work_item_id || '_1',work_item_id,1,package_json,"
+            "package_sha256,package_bytes_sha256,package_id,item_id,observation_id,"
+            "payload_sha256,delivery_key,NULL,NULL,created_at "
+            "FROM quick_scan_result_delivery WHERE package_json IS NOT NULL"
+        )
+
+    @staticmethod
+    def _apply_v7_migration(connection: sqlite3.Connection) -> None:
+        """Add an empty target ledger; historical ACKs provide no target evidence."""
+        try:
+            for statement in _DDL_V7_ADDITIONS:
+                connection.execute(statement)
+        except sqlite3.Error as error:
+            # _initialize rolls back this entire upgrade, including user_version.
+            raise ValueError("quick-scan consumer binding migration failed") from error
+
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
         # Pack operations call the released logical/budget methods atomically.
@@ -1625,15 +2827,6 @@ class QuickScanWorkStore:
         )
 
     @staticmethod
-    def _item(connection: sqlite3.Connection, work_item_id: str) -> sqlite3.Row:
-        row: Optional[sqlite3.Row] = connection.execute(
-            "SELECT * FROM work_item WHERE work_item_id=?", (work_item_id,)
-        ).fetchone()
-        if row is None:
-            raise KeyError("unknown work item")
-        return row
-
-    @staticmethod
     def _assert_lease(row: sqlite3.Row | dict, lease: Lease, now: float) -> None:
         if (
             row["status"] != "leased"
@@ -1643,8 +2836,6 @@ class QuickScanWorkStore:
             or now >= row["lease_expires_at"]
         ):
             raise LeaseFencedError("quick-scan work lease is stale")
-
-    _resolution_record = staticmethod(resolution_record)
 
     @staticmethod
     def _freeze_resolution_tx(
@@ -1677,8 +2868,6 @@ class QuickScanWorkStore:
                 now,
             ),
         )
-
-    _response_record = staticmethod(response_record)
 
     @staticmethod
     def _persist_native_events_tx(
@@ -1782,47 +2971,6 @@ class QuickScanWorkStore:
         cls._persist_native_events_tx(connection, attempt_id, receipt, new_response=True)
         cls._response_record(connection, row)
 
-    @classmethod
-    def _response_for_checkpoint(
-        cls, connection: sqlite3.Connection, attempt: sqlite3.Row, receipt_sha256: str
-    ) -> dict:
-        from src.providers.model_resolution import model_resolution_allowed
-
-        final_attempt = connection.execute(
-            "SELECT attempt_id FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
-            (attempt["work_item_id"],),
-        ).fetchone()
-        if final_attempt is None or final_attempt["attempt_id"] != attempt["attempt_id"]:
-            raise WorkConflictError("checkpoint requires the final attempt")
-        row = connection.execute(
-            "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
-            (attempt["attempt_id"],),
-        ).fetchone()
-        if row is None:
-            raise WorkConflictError("checkpoint requires the durable response")
-        response = cls._response_record(connection, row)
-        if response["receipt_sha256"] != receipt_sha256 or not model_resolution_allowed(
-            response["provider"],
-            response["protocol"],
-            attempt["model_requested"],
-            response["model_resolved"],
-            response["model_resolution"],
-        ):
-            raise WorkConflictError("checkpoint durable response model binding mismatch")
-        return response
-
-    def get_attempt_response(self, attempt_id: str) -> Optional[dict]:
-        with closing(self._connect()) as connection:
-            return self._attempt_response(connection, attempt_id)
-
-    @classmethod
-    def _attempt_response(cls, connection: sqlite3.Connection, attempt_id: str) -> dict | None:
-        row = connection.execute(
-            "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
-            (attempt_id,),
-        ).fetchone()
-        return None if row is None else cls._response_record(connection, row)
-
     def read_external_checkpoint_search(
         self, attempt_id: str, original_receipt: dict, proof: dict
     ) -> dict | None:
@@ -1883,19 +3031,6 @@ class QuickScanWorkStore:
                 raise ResearchOutputProjectionError(
                     "could not project received research"
                 ) from error
-
-    def get_research_visible_output(self, reference: str) -> Optional[dict]:
-        """Verify a visible-only original by native physical or SDK attempt ref.
-
-        Absence is unavailable, never permission to resend. A corrupt or
-        ambiguous record raises instead of returning replay-safe content.
-        """
-        from src.utils.quick_scan_research_output import (
-            api_research_output_read as read,
-        )
-
-        with closing(self._connect()) as connection:
-            return read(self, connection, reference)
 
     def configure_quick_scan_budget(self, policy: dict) -> dict:
         """Persist a secret-free budget/dispatch snapshot without resetting spend."""
@@ -2609,84 +3744,6 @@ class QuickScanWorkStore:
         from src.utils.quick_scan_uncertain_seal import seal_uncertain
 
         return seal_uncertain(self, budget_attempt_id, source_task=source_task, audit=audit)
-
-    def get_quick_scan_budget_status(
-        self, policy_id: str, *, include_isolation: bool = False
-    ) -> dict:
-        _safe(policy_id, "policy_id")
-        with closing(self._connect()) as connection:
-            # ReadOnlyWorkView lends the original inspect snapshot. Starting a
-            # second transaction breaks the public owner admission path.
-            if not connection.in_transaction:
-                connection.execute("BEGIN")
-            policy = connection.execute(
-                "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
-            ).fetchone()
-            if policy is None:
-                raise KeyError("unknown budget policy")
-            totals = connection.execute(
-                "SELECT COALESCE(SUM(CASE WHEN status='settled' THEN actual_cost_micros ELSE 0 END),0) "
-                "AS spent,COALESCE(SUM(CASE WHEN status!='settled' THEN reserved_cost_micros ELSE 0 END),0) "
-                "AS reserved,COALESCE(SUM(request_counted),0) AS requests,"
-                "COALESCE(SUM(in_flight),0) AS in_flight,"
-                "SUM(CASE WHEN status IN ('response_unpriced','failure_unpriced','outcome_uncertain') "
-                "THEN 1 ELSE 0 END) AS unreconciled "
-                "FROM quick_scan_budget_attempt WHERE policy_id=?",
-                (policy_id,),
-            ).fetchone()
-            result = {
-                "policy_id": policy["policy_id"],
-                "policy_version": policy["policy_version"],
-                "currency": policy["currency"],
-                "max_cost_micros": policy["max_cost_micros"],
-                "max_requests": policy["max_requests"],
-                "spent_micros": totals["spent"],
-                "reserved_micros": totals["reserved"],
-                "requests": totals["requests"],
-                "in_flight": totals["in_flight"],
-                "unreconciled_attempts": totals["unreconciled"] or 0,
-            }
-
-            # The public read-only inspector explicitly supports historical
-            # v18. Its verified schema predates quota/seal metadata. Missing
-            # those capabilities does not settle or release any unknown fee.
-            legacy_v18 = connection.execute("PRAGMA user_version").fetchone()[0] == 18
-            if legacy_v18:
-                self._validate_schema(connection, schema_version=18)
-                quota = 0
-                quota_accounts = []
-            else:
-                quota = connection.execute(
-                    "SELECT COUNT(*) FROM quick_scan_quota_proof p JOIN quick_scan_budget_attempt b USING(budget_attempt_id) WHERE b.policy_id=? AND b.status='response_unpriced'",
-                    (policy_id,),
-                ).fetchone()[0]
-                quota_accounts = [
-                    dict(row)
-                    for row in connection.execute(
-                        "SELECT r.account_group,SUM(COALESCE(p.actual_quota_micros,0)) AS used_quota_micros,SUM(CASE WHEN p.budget_attempt_id IS NULL THEN r.reserved_quota_micros ELSE 0 END) AS held_quota_micros FROM quick_scan_quota_reservation r JOIN quick_scan_budget_attempt b USING(budget_attempt_id) LEFT JOIN quick_scan_quota_proof p USING(budget_attempt_id) WHERE b.policy_id=? GROUP BY r.account_group",
-                        (policy_id,),
-                    )
-                ]
-            result["quota_accounted_attempts"] = quota
-            result["blocking_unreconciled_attempts"] = result["unreconciled_attempts"] - quota
-            result["cash_actual_complete"] = result["unreconciled_attempts"] == 0
-            result["quota_accounts"] = quota_accounts
-            if include_isolation:
-                if legacy_v18:
-                    raise ValueError("budget_isolation_unavailable_for_legacy_schema")
-                sealed = connection.execute(
-                    "SELECT COUNT(*) FROM quick_scan_budget_attempt b "
-                    "JOIN quick_scan_uncertain_seal s USING(budget_attempt_id) "
-                    "WHERE b.policy_id=? AND b.status='outcome_uncertain' "
-                    "AND b.in_flight=1 AND b.actual_cost_micros IS NULL",
-                    (policy_id,),
-                ).fetchone()[0]
-                result.update(
-                    sealed_unknown_attempts=sealed,
-                    effective_in_flight=result["in_flight"] - sealed,
-                    blocking_unreconciled_attempts=result["unreconciled_attempts"] - sealed - quota,
-                )
-            return result
 
     def count_route_in_flight_budget_attempts(self, policy_id: str, route_id: str) -> int:
         """Count active reservations for one route without exposing ledger SQL."""
@@ -3873,268 +4930,6 @@ class QuickScanWorkStore:
                     cost_source_ref=cost_source_ref,
                 )
 
-    @staticmethod
-    def _external_checkpoint_projection(
-        connection: sqlite3.Connection,
-        attempt_id: str,
-        supplied: Optional[dict],
-        *,
-        original_receipt: dict | None = None,
-    ) -> Optional[dict]:
-        """Read owner proof, never accept a caller's self-signed replacement."""
-        from src.utils.quick_scan_external_journal import read_use
-
-        row = None
-        if connection.execute("PRAGMA user_version").fetchone()[0] >= 10:
-            row = connection.execute(
-                "SELECT * FROM quick_scan_external_use_intent WHERE attempt_id=?",
-                (attempt_id,),
-            ).fetchone()
-        if row is None:
-            if supplied is not None:
-                raise WorkConflictError("external proof has no actual context-use intent")
-            return None
-        use = read_use(connection, row)
-        proof = use["proof"]
-        if (
-            proof is None
-            or proof.get("schema") != "stockqa.external_context_use/1.1.0"
-            or supplied != proof
-        ):
-            raise WorkConflictError("checkpoint requires the actual external context-use proof")
-        if original_receipt is None:
-            original = QuickScanWorkStore._attempt_response(connection, attempt_id)
-            if original is None:
-                raise WorkConflictError("external proof has no durable response")
-            original_receipt = original["receipt"]
-        urls = _canonical_source_urls(
-            list(original_receipt.get("source_urls") or []) + proof["source_urls"]
-        )
-        return {
-            "proof": proof,
-            "source_urls": urls,
-            "search_receipt_id": proof["use_id"],
-        }
-
-    @staticmethod
-    def _checkpoint_record(
-        connection: sqlite3.Connection,
-        row: sqlite3.Row,
-        *,
-        validate_status: bool = True,
-    ) -> dict:
-        try:
-            payload = json.loads(row["payload_json"])
-        except (TypeError, json.JSONDecodeError) as source_error:
-            raise ValueError("answer checkpoint payload is invalid") from source_error
-        expected_hash = hashlib.sha256(
-            json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
-                "utf-8"
-            )
-        ).hexdigest()
-        if expected_hash != row["payload_sha256"]:
-            raise ValueError("answer checkpoint hash mismatch")
-        if row["checkpoint_schema_version"] == 3:
-            from typing import Any, cast
-
-            from .quick_scan_saved_research_publication import validate_checkpoint
-
-            return cast(
-                "dict[Any, Any]",
-                validate_checkpoint(connection, row, payload, validate_status=validate_status),
-            )
-        if (
-            not isinstance(payload, dict)
-            or payload.get("checkpoint_schema") != "quick-scan-answer"
-            or type(payload.get("checkpoint_schema_version")) is not int
-            or payload.get("checkpoint_schema_version") not in {1, 2}
-            or row["checkpoint_schema_version"] != payload.get("checkpoint_schema_version")
-            or payload.get("checkpointed_at") != row["checkpointed_at"]
-            or payload.get("attempt_id") != row["attempt_id"]
-            or payload.get("work_item_id") != row["work_item_id"]
-        ):
-            raise ValueError("answer checkpoint binding mismatch")
-        item = connection.execute(
-            "SELECT * FROM work_item WHERE work_item_id=?", (row["work_item_id"],)
-        ).fetchone()
-        attempt = connection.execute(
-            "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=?",
-            (row["attempt_id"], row["work_item_id"]),
-        ).fetchone()
-        if item is None or attempt is None:
-            raise ValueError("answer checkpoint references missing work")
-        expected_work = {
-            key: item[key]
-            for key in (
-                "entity_id",
-                "question_id",
-                "generation",
-                "scope",
-                "scope_id",
-                "identity_revision",
-                "source_binding_version",
-                "identity_state",
-                "source_binding_ref",
-                "source_binding_refs_json",
-                "identity_snapshot_sha256",
-                "question_fingerprint",
-                "routing_fingerprint",
-            )
-        }
-        if payload.get("work") != expected_work or item["identity_state"] != "verified":
-            raise ValueError("answer checkpoint identity/question binding mismatch")
-        answer = payload.get("answer")
-        answer_status = answer.get("status") if isinstance(answer, dict) else None
-        if (
-            not isinstance(answer, dict)
-            or set(answer) != {"entity_id", "question_id", "status", "score", "description"}
-            or answer.get("entity_id") != item["entity_id"]
-            or answer.get("question_id") != item["question_id"]
-            or not isinstance(answer.get("description"), str)
-            or not answer["description"].strip()
-            or len(answer["description"]) > QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS
-            or not isinstance(answer_status, str)
-            or answer_status not in REUSABLE_ANSWER_STATUSES
-            or (
-                answer_status == "scored"
-                and (type(answer.get("score")) is not int or not 1 <= answer["score"] <= 10)
-            )
-            or (answer_status != "scored" and answer.get("score") is not None)
-        ):
-            raise ValueError("answer checkpoint answer contract mismatch")
-        provenance = payload.get("provenance")
-        actual_provider = (
-            provenance.get("actual_provider") if isinstance(provenance, dict) else None
-        )
-        if (
-            not isinstance(provenance, dict)
-            or provenance.get("route_id") != attempt["route_id"]
-            or provenance.get("route_provider") != attempt["provider"]
-            or provenance.get("model_requested") != attempt["model_requested"]
-            or provenance.get("work_prompt_sha256") != attempt["prompt_sha256"]
-            or provenance.get("receipt_sha256") != attempt["receipt_sha256"]
-            or provenance.get("attempt_lease_epoch") != attempt["lease_epoch"]
-            or not isinstance(actual_provider, str)
-            or (
-                actual_provider not in {"openai", "minimax", "mimo"}
-                and not (
-                    actual_provider == "deepseek" and payload["checkpoint_schema_version"] == 2
-                )
-            )
-            or provenance.get("search_status") != "executed"
-            or provenance.get("response_status") != "completed"
-            or provenance.get("http_status_code") != attempt["http_status_code"]
-            or attempt["phase"] != "response_available"
-            or attempt["http_status_code"] is None
-            or not 200 <= attempt["http_status_code"] < 300
-        ):
-            raise ValueError("answer checkpoint attempt binding mismatch")
-        if provenance.get("model_resolution_binding") == "durable-response-v1":
-            response = QuickScanWorkStore._response_for_checkpoint(
-                connection, attempt, provenance["receipt_sha256"]
-            )
-            original = response["receipt"]
-            expected = {
-                "actual_provider": original.get("provider"),
-                "actual_model": original.get("actual_model"),
-                "request_id": original.get("request_id"),
-                "response_id": original.get("response_id"),
-                "provider_attempt_id": original.get("attempt_id"),
-                "provider_prompt_sha256": original.get("prompt_sha256"),
-                "search_receipt_id": original.get("search_receipt_id"),
-                "search_status": original.get("search_status"),
-                "response_status": original.get("response_status"),
-                "http_status_code": original.get("http_status_code"),
-                "source_urls": original.get("source_urls"),
-                "response_completed_at": original.get("completed_at"),
-            }
-            if payload["checkpoint_schema_version"] == 2:
-                projection = QuickScanWorkStore._external_checkpoint_projection(
-                    connection,
-                    attempt["attempt_id"],
-                    provenance.get("external_context_use"),
-                )
-                if (
-                    projection is None
-                    or provenance.get("search_binding") != "external-context-use-v1_1"
-                ):
-                    raise ValueError("external checkpoint has no actual owner proof")
-                expected.update(
-                    search_status="executed",
-                    search_receipt_id=projection["search_receipt_id"],
-                    source_urls=projection["source_urls"],
-                    native_search_status=original.get("search_status"),
-                    native_search_receipt_id=original.get("search_receipt_id"),
-                    native_source_urls=original.get("source_urls"),
-                )
-            else:
-                QuickScanWorkStore._external_checkpoint_projection(
-                    connection, attempt["attempt_id"], None
-                )
-            if (
-                provenance.get("actual_model") != response["model_resolved"]
-                or provenance.get("response_sha256") != response["response_sha256"]
-                or provenance.get("response_id") != response["response_id"]
-                or provenance.get("provider_attempt_id") != response["provider_attempt_id"]
-                or any(provenance.get(key) != value for key, value in expected.items())
-            ):
-                raise ValueError("answer checkpoint durable response binding mismatch")
-        else:
-            frozen = None
-            if connection.execute("PRAGMA user_version").fetchone()[0] >= 8:
-                frozen = connection.execute(
-                    "SELECT 1 FROM quick_scan_attempt_resolution WHERE attempt_id=?",
-                    (attempt["attempt_id"],),
-                ).fetchone()
-            if (
-                payload["checkpoint_schema_version"] != 1
-                or frozen is not None
-                or provenance.get("model_resolution_binding") is not None
-                or provenance.get("actual_model") != attempt["model_requested"]
-            ):
-                raise ValueError("historical checkpoint exact model binding mismatch")
-        from .quick_scan_provided_context import (
-            api_provided_context_read_sources as read_sources,
-        )
-
-        provided = (
-            read_sources(
-                connection,
-                work_item_id=row["work_item_id"],
-                attempt_id=row["attempt_id"],
-                receipt=response["receipt"],
-            )
-            if provenance.get("model_resolution_binding") == "durable-response-v1"
-            else []
-        )
-        if provenance.get("provided_context_sources", []) != provided:
-            raise ValueError(
-                "checkpoint provided-context summary differs from original sent context"
-            )
-        try:
-            _sha256(provenance.get("receipt_sha256"), "checkpoint receipt hash")
-            _sha256(provenance.get("provider_prompt_sha256"), "provider prompt hash")
-            _safe_text(
-                provenance.get("provider_attempt_id"),
-                "provider attempt id",
-                maximum=300,
-            )
-            _timestamp(provenance.get("response_completed_at"), "response completion timestamp")
-            _canonical_source_urls(provenance.get("source_urls"))
-        except ValueError as error:
-            raise ValueError("answer checkpoint provenance is invalid") from error
-        if validate_status and item["status"] not in {"result_ready", "delivered"}:
-            raise ValueError("answer checkpoint work status mismatch")
-        return {
-            "checkpoint_id": row["checkpoint_id"],
-            "work_item_id": row["work_item_id"],
-            "attempt_id": row["attempt_id"],
-            "checkpoint_schema_version": row["checkpoint_schema_version"],
-            "payload_sha256": row["payload_sha256"],
-            "checkpointed_at": row["checkpointed_at"],
-            "payload": payload,
-        }
-
     def save_answer_checkpoint(
         self,
         work_item_id: str,
@@ -4510,34 +5305,6 @@ class QuickScanWorkStore:
             ).fetchone()
             return self._checkpoint_record(connection, row)
 
-    def get_answer_checkpoint(
-        self, work_item_id: str, *, allow_research: bool = False, for_recovery: bool = False
-    ) -> Optional[dict]:
-        """Read the original checkpoint through the same validation for both callers.
-
-        Recovery retains the failed row's identity for the authoritative cold result.
-        Direct readers continue to receive the store's original validation error.
-        """
-        _safe(work_item_id, "work_item_id")
-        with closing(self._connect()) as connection:
-            self._item(connection, work_item_id)
-            row = connection.execute(
-                "SELECT c.*,w.*,a.attempt_id AS bound_attempt_id "
-                "FROM answer_checkpoint c JOIN work_item w ON w.work_item_id=c.work_item_id "
-                "LEFT JOIN attempt a ON a.attempt_id=c.attempt_id WHERE c.work_item_id=?",
-                (work_item_id,),
-            ).fetchone()
-            if row is None:
-                return None
-            if row["checkpoint_schema_version"] == 3 and not allow_research:
-                raise WorkConflictError("research_only_checkpoint_does_not_satisfy_verified_search")
-            try:
-                return self._checkpoint_record(connection, row)
-            except (ValueError, KeyError, sqlite3.Error) as error:
-                if not for_recovery:
-                    raise
-                raise NativeCheckpointReadError(work_item_id, row["attempt_id"]) from error
-
     @staticmethod
     def _store_side_tables(
         connection: sqlite3.Connection,
@@ -4843,33 +5610,6 @@ class QuickScanWorkStore:
                 "received_at": now,
             }
 
-    def get_subject_dispatch_receipt(self, attempt_id: str) -> Optional[dict]:
-        from .quick_scan_subject_journal import receipt_record
-
-        with closing(self._connect()) as connection:
-            row = connection.execute(
-                "SELECT * FROM quick_scan_subject_send_receipt WHERE attempt_id=?",
-                (attempt_id,),
-            ).fetchone()
-            return None if row is None else receipt_record(connection, row)
-
-    def get_observation_context(self, work_item_id: str) -> Optional[dict]:
-        """The frozen context this task was bound to, or None if it predates v6."""
-        _safe(work_item_id, "work_item_id")
-        with closing(self._connect()) as connection:
-            row = connection.execute(
-                "SELECT c.context_json,c.context_sha256 FROM quick_scan_work_context w "
-                "JOIN quick_scan_observation_context c USING (context_sha256) "
-                "WHERE w.work_item_id=?",
-                (work_item_id,),
-            ).fetchone()
-            if row is None:
-                return None
-            return {
-                "context": json.loads(row["context_json"]),
-                "context_sha256": row["context_sha256"],
-            }
-
     def get_standard_answer(self, work_item_id: str) -> Optional[dict]:
         """The complete standard answer body stored with this task, if any."""
         _safe(work_item_id, "work_item_id")
@@ -4923,212 +5663,6 @@ class QuickScanWorkStore:
                 )
             ]
 
-    @classmethod
-    def _consumer_binding_body(
-        cls,
-        delivery: sqlite3.Row,
-        revision: sqlite3.Row,
-        consumer: dict,
-        source_ref: str,
-        bound_at: float,
-    ) -> dict:
-        return {
-            "schema": "quick-scan-delivery-consumer-binding",
-            "schema_version": 1,
-            "delivery_id": delivery["delivery_id"],
-            "work_item_id": delivery["work_item_id"],
-            "revision_id": revision["revision_id"],
-            "revision": revision["revision"],
-            **{
-                key: revision[key]
-                for key in (
-                    "package_id",
-                    "package_sha256",
-                    "package_bytes_sha256",
-                    "item_id",
-                    "observation_id",
-                    "payload_sha256",
-                    "delivery_key",
-                )
-            },
-            "consumer": consumer,
-            "source_ref": source_ref,
-            "bound_at": bound_at,
-        }
-
-    @classmethod
-    def _consumer_binding_record(cls, connection: sqlite3.Connection, row: sqlite3.Row) -> dict:
-        from .quick_scan_result_outbox import (
-            canonical_bytes,
-            canonical_sha256,
-            strict_json_loads,
-            validate_delivery_consumer,
-        )
-
-        try:
-            delivery = connection.execute(
-                "SELECT * FROM quick_scan_result_delivery WHERE delivery_id=?",
-                (row["delivery_id"],),
-            ).fetchone()
-            revision = connection.execute(
-                "SELECT * FROM quick_scan_delivery_revision WHERE revision_id=?",
-                (row["revision_id"],),
-            ).fetchone()
-            if (
-                delivery is None
-                or revision is None
-                or delivery["work_item_id"] != row["work_item_id"]
-                or revision["work_item_id"] != row["work_item_id"]
-                or revision["revision"] != row["revision"]
-                or revision["package_id"] != row["package_id"]
-            ):
-                raise ValueError("consumer binding revision mismatch")
-            consumer = validate_delivery_consumer(
-                {
-                    "component": row["component"],
-                    "namespace": row["namespace"],
-                    "store_id": row["store_id"],
-                }
-            )
-            source_ref = _safe_text(row["source_ref"], "consumer binding source_ref", maximum=1000)
-            if (
-                source_ref != row["source_ref"]
-                or type(row["bound_at"]) not in (int, float)
-                or not math.isfinite(row["bound_at"])
-            ):
-                raise ValueError("consumer binding provenance mismatch")
-            binding = strict_json_loads(row["binding_json"])
-            expected = cls._consumer_binding_body(
-                delivery, revision, consumer, source_ref, row["bound_at"]
-            )
-            if (
-                binding != expected
-                or canonical_bytes(binding).decode("utf-8") != row["binding_json"]
-                or canonical_sha256(binding) != row["binding_sha256"]
-            ):
-                raise ValueError("consumer binding content/hash mismatch")
-            return {**binding, "binding_sha256": row["binding_sha256"]}
-        except (TypeError, ValueError, KeyError) as error:
-            raise ValueError("quick-scan consumer binding is corrupt") from error
-
-    @classmethod
-    def _consumer_binding_for_delivery(
-        cls,
-        connection: sqlite3.Connection,
-        delivery: sqlite3.Row,
-        *,
-        required: bool = False,
-    ) -> Optional[dict]:
-        binding = connection.execute(
-            "SELECT b.* FROM quick_scan_delivery_consumer_binding b "
-            "JOIN quick_scan_delivery_revision r ON r.revision_id=b.revision_id "
-            "WHERE b.delivery_id=? AND r.package_id=? "
-            "AND r.revision=(SELECT MAX(revision) FROM quick_scan_delivery_revision WHERE work_item_id=?)",
-            (delivery["delivery_id"], delivery["package_id"], delivery["work_item_id"]),
-        ).fetchone()
-        if binding is None:
-            if required:
-                raise WorkConflictError("result delivery consumer target binding is missing")
-            return None
-        result = cls._consumer_binding_record(connection, binding)
-        if any(
-            result[key] != delivery[key]
-            for key in (
-                "package_id",
-                "package_sha256",
-                "package_bytes_sha256",
-                "item_id",
-                "observation_id",
-                "payload_sha256",
-                "delivery_key",
-            )
-        ):
-            raise WorkConflictError("result delivery consumer binding head mismatch")
-        return result
-
-    @classmethod
-    def _result_delivery_record(
-        cls,
-        row: sqlite3.Row,
-        *,
-        connection: Optional[sqlite3.Connection] = None,
-    ) -> dict:
-        from .quick_scan_result_outbox import (
-            canonical_bytes,
-            canonical_sha256,
-            delivery_key,
-            validate_exchange_package,
-            validate_import_ack,
-        )
-
-        result = dict(row)
-        binding = (
-            None if connection is None else cls._consumer_binding_for_delivery(connection, row)
-        )
-        result["consumer_binding"] = binding
-        if result["package_json"] is not None:
-            try:
-                package = json.loads(result["package_json"])
-                canonical = canonical_bytes(package)
-                validated = validate_exchange_package(package)
-            except (TypeError, ValueError, json.JSONDecodeError) as error:
-                raise ValueError("quick-scan delivery package is invalid") from error
-            item = validated["items"][0]
-            if (
-                canonical.decode("utf-8") != result["package_json"]
-                or hashlib.sha256(canonical).hexdigest() != result["package_bytes_sha256"]
-                or validated["package_sha256"] != result["package_sha256"]
-                or validated["package_id"] != result["package_id"]
-                or item["item_id"] != result["item_id"]
-                or item["observation_id"] != result["observation_id"]
-                or item["payload_sha256"] != result["payload_sha256"]
-                or delivery_key(result["package_id"], result["item_id"], result["payload_sha256"])
-                != result["delivery_key"]
-            ):
-                raise ValueError("quick-scan delivery package binding is corrupt")
-            result["package"] = validated
-            result["package_bytes"] = canonical
-        else:
-            result["package"] = None
-            result["package_bytes"] = None
-        if result["state"] == "blocked":
-            from .quick_scan_result_outbox import (
-                api_result_outbox_safe_token as _SAFE_TOKEN,
-            )
-
-            if not isinstance(result["block_code"], str) or not _SAFE_TOKEN.fullmatch(
-                result["block_code"]
-            ):
-                raise ValueError("quick-scan delivery block reason is invalid")
-        if result["ack_json"] is not None:
-            try:
-                ack = json.loads(result["ack_json"])
-                if canonical_bytes(ack).decode("utf-8") != result["ack_json"]:
-                    raise ValueError("ACK serialization is not canonical")
-                if canonical_sha256(ack) != result["ack_sha256"]:
-                    raise ValueError("ACK hash mismatch")
-                validate_import_ack(
-                    ack,
-                    result,
-                    expected_consumer=None if binding is None else binding["consumer"],
-                )
-                expected_state = (
-                    "delivered"
-                    if ack["status"] in {"accepted", "already_present"}
-                    else ack["status"]
-                )
-                if (
-                    expected_state != result["state"]
-                    or ack["consumer"]["store_id"] != result["consumer_store_id"]
-                ):
-                    raise ValueError("ACK outcome does not match delivery terminal state")
-            except (TypeError, ValueError, json.JSONDecodeError) as error:
-                raise ValueError("quick-scan delivery ACK is invalid") from error
-            result["ack"] = ack
-        else:
-            result["ack"] = None
-        return result
-
     @staticmethod
     def _delivery_event(
         connection: sqlite3.Connection,
@@ -5147,14 +5681,6 @@ class QuickScanWorkStore:
             "VALUES (?,?,?,?,?,?,?)",
             (delivery_id, event_type, old, new, reason_code, ack_sha256, now),
         )
-
-    @staticmethod
-    def _delivery_row(connection: sqlite3.Connection, work_item_id: str) -> Optional[sqlite3.Row]:
-        row: Optional[sqlite3.Row] = connection.execute(
-            "SELECT * FROM quick_scan_result_delivery WHERE work_item_id=?",
-            (work_item_id,),
-        ).fetchone()
-        return row
 
     def list_result_ready_without_delivery(self, *, limit: int = 100) -> list[str]:
         """Return checkpointed results that still need an adapter or package."""
@@ -5312,143 +5838,6 @@ class QuickScanWorkStore:
             ),
         )
         return revision
-
-    def _assert_complete_observation_binding(
-        self,
-        connection: sqlite3.Connection,
-        *,
-        work_item_id: str,
-        item: dict,
-        checkpoint: dict,
-        package: dict,
-    ) -> None:
-        """A package that CLAIMS to be a complete Observation must equal a rebuild.
-
-        Envelope and checkpoint bindings alone never prove the full body: a
-        NEW complete write must have its durable inputs — the immutable
-        context side table, the durable standard answer, the original
-        successful attempt's send intent AND the frozen run/scan mapping —
-        and the package is re-derived from them byte-for-byte. Missing durable
-        data is a refusal (QR4B), never a skip: only historical compact score
-        observations keep the legacy checkpoint binding. Any single forged
-        claim, typed metric, metadata field or started_at, and any unmapped
-        run/scan (QR2B), is refused inside the same transaction — a failed
-        check writes no revision and leaves the head untouched.
-        """
-        from .quick_scan_delivery_seal import (
-            api_delivery_seal_send_intent_iso as _send_intent_iso,
-        )
-        from .quick_scan_observation_context import (
-            bind_context_to_work_item,
-            build_observation,
-            frozen_question_contract,
-        )
-        from .quick_scan_result_outbox import canonical_sha256
-
-        observation = package["items"][0]["observation"]
-        compact = set(observation) == _COMPACT_OBSERVATION_FIELDS
-        if compact and (
-            observation["answer"]["response_kind"] != "score" or observation["answer"].get("items")
-        ):
-            raise WorkConflictError("fact delivery requires the complete original")
-        context_row = connection.execute(
-            "SELECT c.context_json FROM quick_scan_work_context w "
-            "JOIN quick_scan_observation_context c USING (context_sha256) "
-            "WHERE w.work_item_id=?",
-            (work_item_id,),
-        ).fetchone()
-        answer_row = connection.execute(
-            "SELECT answer_json FROM quick_scan_standard_answer WHERE work_item_id=?",
-            (work_item_id,),
-        ).fetchone()
-        context_document = json.loads(context_row["context_json"]) if context_row else None
-        standard_answer = json.loads(answer_row["answer_json"]) if answer_row else None
-        if compact:
-            question_context = (
-                context_document["questions"].get(item["question_id"], {})
-                if context_document
-                else {}
-            )
-            if (
-                frozen_question_contract(question_context).get("response_kind") == "fact"
-                or (standard_answer or {}).get("response_kind") == "fact"
-            ):
-                raise WorkConflictError("fact delivery requires the complete original")
-            return
-        if context_document is None or standard_answer is None:
-            # QR4B: a new complete write without durable complete inputs is
-            # refused outright — it can never be re-derived or verified.
-            raise WorkConflictError(
-                "complete observation write requires the durable context and standard answer"
-            )
-        refs = {
-            (row["run_id"], row["scan_id"])
-            for row in connection.execute(
-                "SELECT run_id,scan_id FROM work_run_ref WHERE work_item_id=?",
-                (work_item_id,),
-            )
-        }
-        if _unmapped_run_scan_pairs(context_document, refs):
-            # QR2B: prepare/supersede share the seal-time run/scan gate.
-            raise WorkConflictError(
-                "complete observation run/scan is not mapped to this work's attempts"
-            )
-        attempt_row = connection.execute(
-            "SELECT send_intent_at FROM attempt WHERE attempt_id=? AND work_item_id=?",
-            (checkpoint["attempt_id"], work_item_id),
-        ).fetchone()
-        started_at = (
-            _send_intent_iso(
-                attempt_row["send_intent_at"],
-                preserve_precision=context_document["schema"]
-                == "stockqa.quick_scan_observation_context/2.0.0",
-            )
-            if attempt_row is not None
-            else None
-        )
-        if started_at is None:
-            raise WorkConflictError("complete observation requires the original successful attempt")
-        bound = bind_context_to_work_item(
-            context_document,
-            work_item=item,
-            question_id=item["question_id"],
-        )
-        response = None
-        if bound["metadata"]["schema_version"] == "1.2.0":
-            # Same transaction, actual owner record; an adapter-supplied hash is not proof.
-            actual_attempt = connection.execute(
-                "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=?",
-                (checkpoint["attempt_id"], work_item_id),
-            ).fetchone()
-            if actual_attempt is None:
-                raise WorkConflictError("complete vendor observation has no actual attempt")
-            response = self._response_for_checkpoint(
-                connection,
-                actual_attempt,
-                checkpoint["payload"]["provenance"]["receipt_sha256"],
-            )
-        expected = build_observation(
-            checkpoint["payload"],
-            context=bound,
-            standard_answer=standard_answer,
-            started_at=started_at,
-            durable_response=response,
-            answer_source_urls=list(
-                dict.fromkeys(
-                    list(checkpoint["payload"]["provenance"].get("source_urls") or [])
-                    + [
-                        r["source_url"]
-                        for r in checkpoint["payload"]["provenance"].get(
-                            "provided_context_sources", []
-                        )
-                    ]
-                )
-            ),
-        )
-        if canonical_sha256(expected) != canonical_sha256(observation):
-            raise WorkConflictError(
-                "complete observation differs from the durable body/context/original attempt"
-            )
 
     def prepare_result_delivery(
         self,
@@ -5764,12 +6153,6 @@ class QuickScanWorkStore:
             (work_item_id,),
         ).fetchone()
         return int(row["head"])
-
-    def get_result_delivery(self, work_item_id: str) -> Optional[dict]:
-        _safe(work_item_id, "work_item_id")
-        with closing(self._connect()) as connection:
-            row = self._delivery_row(connection, work_item_id)
-            return None if row is None else self._result_delivery_record(row, connection=connection)
 
     def list_result_deliveries(
         self, *, states: Optional[Sequence[str]] = None, limit: int = 100
@@ -6220,10 +6603,6 @@ class QuickScanWorkStore:
             count = self._company_request_count_tx(connection, work_item_ids)
         return dict(rows=rows, model_requests=count)
 
-    def get_item(self, work_item_id: str) -> dict:
-        with closing(self._connect()) as connection:
-            return dict(self._item(connection, work_item_id))
-
     def list_run_refs(self, work_item_id: str) -> list[dict]:
         with closing(self._connect()) as connection:
             return [
@@ -6253,80 +6632,6 @@ class QuickScanWorkStore:
                     (work_item_id,),
                 )
             ]
-
-    def get_owner_refresh_binding(self, work_item_id: str) -> Optional[dict]:
-        from src.utils.quick_scan_owner_refresh_journal import (
-            api_owner_refresh_journal_read as read,
-        )
-
-        with closing(self._connect()) as connection:
-            return read(connection, work_item_id)
-
-    def owner_refresh_projection(
-        self,
-        *,
-        entity_id: str,
-        question_ids: Sequence[str],
-        scope_bindings: dict[str, dict[str, str]],
-        include_owner_decisions: bool = False,
-    ) -> dict[str, dict]:
-        """Self-owned complete projection; never trust a caller's generation map."""
-        _safe(entity_id, "entity_id")
-        if type(include_owner_decisions) is not bool:
-            raise ValueError("owner_refresh_projection_invalid")
-        if (
-            not question_ids
-            or len(question_ids) > 500
-            or len(set(question_ids)) != len(question_ids)
-        ):
-            raise ValueError("owner_refresh_projection_invalid")
-        result = {}
-        with closing(self._connect()) as connection:
-            for qid in question_ids:
-                _safe(qid, "question_id")
-                binding = scope_bindings[qid]
-                rows = connection.execute(
-                    "SELECT * FROM work_item WHERE entity_id=? AND question_id=? AND scope=? AND scope_id=? ORDER BY generation DESC,created_at DESC,work_item_id",
-                    (entity_id, qid, binding["scope"], binding["scope_id"]),
-                ).fetchall()
-
-                from .quick_scan_owner_refresh_journal import (
-                    api_owner_refresh_journal_checkpoint_successor as checkpoint_successor,
-                )
-
-                unresolved = [
-                    row
-                    for row in rows
-                    if row["status"] in {"pending", "leased", "uncertain", "result_ready"}
-                    and checkpoint_successor(connection, row) is None
-                ]
-                row = (unresolved or rows or [None])[0]
-                if row is not None:
-                    result[qid] = {
-                        "work_item_id": row["work_item_id"],
-                        "generation": row["generation"],
-                        "status": row["status"],
-                    }
-                    if (
-                        include_owner_decisions
-                        and connection.execute("PRAGMA user_version").fetchone()[0] >= 19
-                    ):
-                        from src.utils.quick_scan_known_outcome_journal import (
-                            projection,
-                        )
-
-                        decision = projection(self, connection, row["work_item_id"])
-                        if decision is not None:
-                            result[qid].update(
-                                next_retry_at=decision["next_retry_at"],
-                                retry_decision_id=decision["decision_id"],
-                                retry_purpose=decision["request"]["purpose"],
-                                target_generation=decision["request"]["target_generation"],
-                                delivery_required=decision["request"]["requires_prior_delivery"]
-                                and row["status"] == "result_ready",
-                                comparison_controls=decision["request"]["comparison_controls"],
-                            )
-        return result
 
     def find_work_items(
         self,
@@ -6540,10 +6845,7 @@ class QuickScanWorkStore:
     ) -> "QuickScanWorkStore":
         """Attach to an existing ledger without initializing or migrating it."""
         store = cls.__new__(cls)
-        store.path = Path(path)
-        store.clock = clock
-        store._create = False
-        store._transaction_state = threading.local()
+        store._configure(path, clock=clock, create=False)
         return store
 
     @contextmanager
@@ -6906,7 +7208,7 @@ class QuickScanWorkStore:
 
     # Stable v1.1 operations shared with journal and transport components.
     def connect(self):
-        """Open through the active owner implementation, including read-only views."""
+        """Open an owner writer connection for an established storage adapter."""
         return self._connect()
 
     @contextmanager
@@ -6915,23 +7217,18 @@ class QuickScanWorkStore:
         with self._transaction() as connection:
             yield connection
 
-    validate_schema = _validate_schema
     now = _now
     record_event = _event
-    item_in_transaction = _item
     assert_lease = _assert_lease
-    response_record = _response_record
-    response_for_checkpoint = _response_for_checkpoint
     ensure_budget_policy_tx = _ensure_budget_policy_tx
     reserve_budget_attempt_tx = _reserve_budget_attempt_tx
     record_budget_outcome_tx = _record_budget_outcome_tx
-    external_checkpoint_projection = _external_checkpoint_projection
-    checkpoint_record = _checkpoint_record
+    external_checkpoint_projection = WorkLedgerReadQueries._external_checkpoint_projection
     store_side_tables = _store_side_tables
     record_frozen_run_refs = _record_frozen_run_refs
     prepare_standard_inputs = _prepare_standard_inputs
-    delivery_row = _delivery_row
-    result_delivery_record = _result_delivery_record
+    delivery_row = WorkLedgerReadQueries._delivery_row
+    result_delivery_record = WorkLedgerReadQueries._result_delivery_record
 
 
 # Versioned cross-module contract. Consumers use these exports, never owner internals.
@@ -7051,7 +7348,10 @@ MODULE_API_EXPORTS = frozenset(
         "Lease",
         "LeaseFencedError",
         "QuickScanWorkStore",
+        "READ_ONLY_SCHEMA_VERSIONS",
+        "ReadOnlySQLiteEngine",
         "SendPermit",
+        "WorkLedgerReadQueries",
         "WORK_STORE_API_METHODS",
         "WorkConflictError",
         "SCHEMA_VERSION",

@@ -1,0 +1,7 @@
+# S6 P3-01 StockQA 进度
+
+- TDD 已留证。C:/Temp/s6a/q31-proof/read-owner-red.xml 复现继承错误，frozen-pack-red.xml 复现原问组读失败，loan-red.xml 复现三种实际原事务提前结束。
+- SQLite 定向复验 36 通过，覆盖真实原文件字节，WAL 并发、v18 历史、关闭和重叠借用、原冻结问组。公开 API、结构和既有 S6 静态扫描 29 通过。历史原付费授权与比较复用 15 通过。资源与引用均来自隔离测试夹具。
+- 本机对应收据为 sqlite-native-final.xml、public-boundaries-final.xml、paid-reuse-final.xml，类型检查覆盖 130 源文件。上述收据在 C:/Temp/s6a/q31-proof。
+- old-original101 专项测试依赖另外授权的隔离数据集，本轮未启用，依旧按其原有显式 fixture 执行。历史付费状态由本仓可复现临时库与正常 F4 冷读接口验证。
+- 当前交付状态为候选待总控独审及发布。

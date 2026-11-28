@@ -453,6 +453,22 @@ def test_question_pack_membership_is_immutable_and_reopens_in_exact_order(pack_s
     assert reopened.get_question_pack(pack["pack_id"]) == pack
 
 
+def test_read_only_view_returns_original_frozen_pack_without_writer_lock(pack_store):
+    from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
+
+    store, _ = pack_store
+    pack = _prepare(store, list(reversed(_members(store))))
+    before = store.path.read_bytes()
+    with closing(store.connect()) as write_owner:
+        write_owner.execute("BEGIN IMMEDIATE")
+        try:
+            reader = ReadOnlyWorkView(store.path)
+            assert reader.get_question_pack(pack["pack_id"]) == pack
+        finally:
+            write_owner.rollback()
+    assert store.path.read_bytes() == before
+
+
 @pytest.mark.parametrize("search_mode", ["external_context_only", "external_plus_native"])
 def test_question_pack_rejects_external_context_v1_without_downgrading(pack_store, search_mode):
     store, _ = pack_store

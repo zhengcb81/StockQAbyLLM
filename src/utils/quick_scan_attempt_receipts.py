@@ -15,6 +15,7 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
 from src.interfaces.quick_scan_work_values import validate_transport_text as _safe_text
+from src.interfaces.sqlite_reader import SQLiteReadConnection
 
 
 def resolution_record(row: sqlite3.Row) -> dict:
@@ -30,7 +31,7 @@ def resolution_record(row: sqlite3.Row) -> dict:
     return {**dict(row), "policy": policy}
 
 
-def response_record(connection: sqlite3.Connection, row: sqlite3.Row) -> dict:
+def response_record(connection: SQLiteReadConnection, row: sqlite3.Row) -> dict:
     receipt = json.loads(row["receipt_json"])
     encoded = json.dumps(
         _sanitized_receipt(receipt),

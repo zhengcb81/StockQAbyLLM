@@ -13,6 +13,8 @@ import re
 import sqlite3
 from typing import Any
 
+from src.interfaces.sqlite_reader import SQLiteReadConnection
+
 DDL_V14_ADDITIONS = (
     """CREATE TABLE quick_scan_owner_refresh_binding (
         work_item_id TEXT PRIMARY KEY REFERENCES work_item(work_item_id),
@@ -163,7 +165,7 @@ def normalize(binding: dict, item: dict) -> tuple[str, str]:
     return text, sha(text)
 
 
-def read(connection: sqlite3.Connection, work_item_id: str) -> dict | None:
+def read(connection: SQLiteReadConnection, work_item_id: str) -> dict | None:
     row = connection.execute(
         "SELECT * FROM quick_scan_owner_refresh_binding WHERE work_item_id=?",
         (work_item_id,),
@@ -271,7 +273,7 @@ def native_control(connection, item, binding, *, now=None, require_ready=False):
 
 
 def checkpoint_successor(
-    connection: sqlite3.Connection, source, *, before_generation: int | None = None
+    connection: SQLiteReadConnection, source, *, before_generation: int | None = None
 ) -> dict | None:
     """Follow only an exact native checkpoint-retry and failed-answer-retry chain.
 
@@ -296,7 +298,7 @@ def checkpoint_successor(
     return target
 
 
-def _native_retry_successor(connection: sqlite3.Connection, source, purpose: str) -> dict | None:
+def _native_retry_successor(connection: SQLiteReadConnection, source, purpose: str) -> dict | None:
     """Read the exact native successor of an immutable unusable checkpoint.
 
     Shared by read projection and write/send guards. This does not claim a
@@ -490,7 +492,7 @@ def guard_send(connection: sqlite3.Connection, item: dict, *, now=None) -> None:
             raise WorkConflictError("owner_refresh_prior_work_unresolved")
 
 
-def validate_tables(connection: sqlite3.Connection) -> None:
+def validate_tables(connection: SQLiteReadConnection) -> None:
     for row in connection.execute("SELECT work_item_id FROM quick_scan_owner_refresh_binding"):
         read(connection, row["work_item_id"])
 

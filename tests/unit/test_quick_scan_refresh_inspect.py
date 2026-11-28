@@ -85,7 +85,7 @@ def test_unknown_or_changed_state_is_refused_without_initialization(tmp_path, fa
 def test_read_only_connection_refuses_actual_sql_update(tmp_path):
     ledger, request, item, policy = setup(tmp_path)
     view = ReadOnlyWorkView(ledger.path)
-    with closing(view._connect()) as con:
+    with closing(view.connect()) as con:
         with pytest.raises(sqlite3.OperationalError):
             con.execute("DELETE FROM work_item")
 
@@ -157,14 +157,121 @@ def test_owned_read_only_connection_exposes_no_raw_connection_or_write_methods(t
     assert ledger.path.read_bytes() == before
 
 
-def test_read_only_view_refuses_inherited_mutation_and_writer_factory_methods(tmp_path):
+def test_inspection_reader_has_no_writer_surface_and_reads_durable_budget(tmp_path):
+    ledger, request, item, policy = setup(tmp_path)
+    before = ledger.path.read_bytes()
+    view = ReadOnlyWorkView(ledger.path)
+
+    assert view.get_item(item["work_item_id"]) == ledger.get_item(item["work_item_id"])
+    assert view.get_quick_scan_budget_status(request["policy_id"]) == (
+        ledger.get_quick_scan_budget_status(request["policy_id"])
+    )
+    with closing(view.connect()) as connection:
+        assert connection.execute("PRAGMA query_only").fetchone()[0] == 1
+        with pytest.raises(sqlite3.OperationalError, match="readonly|read.only"):
+            connection.execute(
+                "WITH target AS (SELECT work_item_id FROM work_item) "
+                "DELETE FROM work_item WHERE work_item_id IN (SELECT work_item_id FROM target)"
+            )
+
+    assert ledger.path.read_bytes() == before
+    assert not isinstance(view, QuickScanWorkStore)
+    for method in (
+        "claim",
+        "create_or_attach",
+        "record_event",
+        "transaction",
+        "for_existing_ledger",
+    ):
+        assert method not in dir(view)
+        assert not hasattr(view, method)
+
+
+def test_inspection_borrows_exact_uncommitted_row_without_seizing_writer(tmp_path):
+    ledger, request, item, policy = setup(tmp_path)
+    work_id = item["work_item_id"]
+    before = ledger.path.read_bytes()
+    with closing(ledger.connect()) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            "UPDATE work_item SET status='uncertain' WHERE work_item_id=?", (work_id,)
+        )
+        try:
+            view = ReadOnlyWorkView.from_transaction(ledger.path, connection)
+            assert view.get_item(work_id)["status"] == "uncertain"
+            assert ReadOnlyWorkView(ledger.path).get_item(work_id)["status"] == "pending"
+            assert connection.in_transaction
+            assert connection.execute("PRAGMA query_only").fetchone()[0] == 0
+            connection.execute(
+                "UPDATE work_item SET status='pending' WHERE work_item_id=?", (work_id,)
+            )
+        finally:
+            connection.rollback()
+    assert ledger.path.read_bytes() == before
+
+
+@pytest.mark.parametrize("sql", ["COMMIT", "ROLLBACK", "END"])
+def test_inspection_cannot_finish_the_original_writers_transaction(tmp_path, sql):
+    ledger, _, item, _ = setup(tmp_path)
+    work_id = item["work_item_id"]
+    before = ledger.path.read_bytes()
+    with closing(ledger.connect()) as write_owner:
+        write_owner.execute("BEGIN IMMEDIATE")
+        write_owner.execute(
+            "UPDATE work_item SET status='uncertain' WHERE work_item_id=?", (work_id,)
+        )
+        try:
+            reader = ReadOnlyWorkView.from_transaction(ledger.path, write_owner)
+            with closing(reader.connect()) as connection:
+                with pytest.raises(sqlite3.OperationalError, match="read-only view"):
+                    connection.execute(sql)
+                with closing(connection.cursor()) as cursor:
+                    with pytest.raises(sqlite3.OperationalError, match="read-only view"):
+                        cursor.execute(sql)
+            assert write_owner.in_transaction
+            assert reader.get_item(work_id)["status"] == "uncertain"
+        finally:
+            write_owner.rollback()
+    assert ledger.path.read_bytes() == before
+
+
+def test_closed_loan_cursor_and_overlapping_loan_cannot_write(tmp_path):
+    ledger, _, item, _ = setup(tmp_path)
+    before = ledger.path.read_bytes()
+    with closing(ledger.connect()) as write_owner:
+        write_owner.execute("BEGIN IMMEDIATE")
+        with closing(
+            ReadOnlyWorkView.from_transaction(ledger.path, write_owner).connect()
+        ) as first:
+            with closing(first.cursor()) as stale:
+                with closing(
+                    ReadOnlyWorkView.from_transaction(ledger.path, write_owner).connect()
+                ) as second:
+                    first.close()
+                    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                        stale.execute("SELECT * FROM work_item")
+                    with pytest.raises(sqlite3.OperationalError, match="readonly|read.only"):
+                        second.execute(
+                            "WITH target AS (SELECT work_item_id FROM work_item) "
+                            "DELETE FROM work_item WHERE work_item_id IN (SELECT work_item_id FROM target)"
+                        )
+                    assert second.execute("SELECT work_item_id FROM work_item").fetchone()[0] == (
+                        item["work_item_id"]
+                    )
+        assert write_owner.execute("PRAGMA query_only").fetchone()[0] == 0
+        assert write_owner.in_transaction
+        write_owner.rollback()
+    assert ledger.path.read_bytes() == before
+
+
+def test_read_only_view_exposes_queries_and_no_writer_factory_methods(tmp_path):
     ledger, request, item, policy = setup(tmp_path)
     view = ReadOnlyWorkView(ledger.path)
     assert callable(view.response_for_checkpoint)
     assert callable(view.response_record)
     assert callable(view.checkpoint_record)
     for name in ("claim", "create_or_attach", "record_event", "transaction", "for_existing_ledger"):
-        with pytest.raises(AttributeError, match="refresh_inspection_is_read_only"):
+        with pytest.raises(AttributeError, match=name):
             getattr(view, name)
 
 
@@ -236,15 +343,17 @@ def test_public_continuation_snapshot_is_atomic_readonly_and_detached(tmp_path, 
     ledger, request, item, policy = setup(tmp_path)
     with closing(sqlite3.connect(ledger.path)) as writer:
         writer.execute("PRAGMA journal_mode=WAL")
-    original = QuickScanWorkStore.get_owner_refresh_binding
+    original = ReadOnlyWorkView.get_owner_refresh_binding
     observed = []
+    read_views = []
 
     def concurrent_change(view, work_id):
+        read_views.append(view)
         # A separate committed writer changes the row between the two reads.
         with closing(sqlite3.connect(ledger.path)) as writer:
             writer.execute("UPDATE work_item SET status='failed' WHERE work_item_id=?", (work_id,))
             writer.commit()
-        with closing(view._connect()) as reader:
+        with closing(view.connect()) as reader:
             observed.append(
                 reader.execute(
                     "SELECT status FROM work_item WHERE work_item_id=?", (work_id,)
@@ -255,7 +364,7 @@ def test_public_continuation_snapshot_is_atomic_readonly_and_detached(tmp_path, 
                 reader.execute("DELETE FROM work_item")
         return original(view, work_id)
 
-    monkeypatch.setattr(QuickScanWorkStore, "get_owner_refresh_binding", concurrent_change)
+    monkeypatch.setattr(ReadOnlyWorkView, "get_owner_refresh_binding", concurrent_change)
     view = ReadOnlyWorkView(ledger.path)
     rows = view.continuation_binding_snapshot(
         entity_id=request["entity_id"],
@@ -265,7 +374,8 @@ def test_public_continuation_snapshot_is_atomic_readonly_and_detached(tmp_path, 
     assert rows["IQS_05"]["work"]["status"] == "pending"
     assert rows["IQS_05"]["binding_record"] is None
     assert observed == ["pending"]
-    assert view._inspection_connection is None
+    with closing(read_views[0].connect()) as connection:
+        assert not connection.in_transaction
     # Once the snapshot closes, the committed finished row is naturally skipped.
     assert (
         view.continuation_binding_snapshot(
@@ -282,18 +392,22 @@ def test_public_snapshot_failure_closes_original_transaction(tmp_path, monkeypat
     view = ReadOnlyWorkView(ledger.path)
     before = ledger.path.read_bytes()
 
-    def broken(*args):
+    read_views = []
+
+    def broken(snapshot, work_id):
+        read_views.append(snapshot)
         raise ValueError("binding corruption")
 
     with monkeypatch.context() as patch:
-        patch.setattr(QuickScanWorkStore, "get_owner_refresh_binding", broken)
+        patch.setattr(ReadOnlyWorkView, "get_owner_refresh_binding", broken)
         with pytest.raises(ValueError, match="binding corruption"):
             view.continuation_binding_snapshot(
                 entity_id=request["entity_id"],
                 question_ids=request["question_ids"],
                 scope_bindings=request["scope_bindings"],
             )
-    assert view._inspection_connection is None
+    with closing(read_views[0].connect()) as connection:
+        assert not connection.in_transaction
     assert ledger.path.read_bytes() == before
     assert (
         view.continuation_binding_snapshot(

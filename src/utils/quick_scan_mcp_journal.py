@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
 
+from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.utils.quick_scan_external_journal import (
     ENDPOINTS,
     MODEL_BUDGET_LABEL,
@@ -218,7 +219,7 @@ def _result_binding(record: dict) -> str:
     )
 
 
-def read_record(connection: "sqlite3.Connection", row: "sqlite3.Row") -> dict:
+def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     meta = strict_search_json(row["metadata_json"])
     keys = {
         "schema",
@@ -365,7 +366,7 @@ def read_record(connection: "sqlite3.Connection", row: "sqlite3.Row") -> dict:
     }
 
 
-def validate_tables(connection: "sqlite3.Connection") -> None:
+def validate_tables(connection: SQLiteReadConnection) -> None:
     for row in connection.execute("SELECT * FROM quick_scan_mcp_stage"):
         read_record(connection, row)
 
@@ -621,7 +622,7 @@ def get_binding(store: "QuickScanWorkStore", sequence_key: str) -> dict:
         return _binding(connection, sequence_key, now=store.now())
 
 
-def _binding(connection: "sqlite3.Connection", sequence_key: str, *, now: float) -> dict:
+def _binding(connection: SQLiteReadConnection, sequence_key: str, *, now: float) -> dict:
     from src.utils.quick_scan_work_store import BudgetAdmissionError
 
     validate_sha256(sequence_key)
@@ -670,7 +671,7 @@ def bind_search(
 
 
 def read_search_binding(
-    connection: "sqlite3.Connection", operation: "sqlite3.Row", context: dict
+    connection: SQLiteReadConnection, operation: "sqlite3.Row", context: dict
 ) -> dict:
     row = connection.execute(
         "SELECT * FROM quick_scan_mcp_search_binding WHERE operation_id=?",

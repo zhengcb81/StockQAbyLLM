@@ -677,25 +677,24 @@ def test_company_scan_lifecycle_contract_is_structural_and_explicit():
     assert parameters["research_budget_managed"].default is False
 
 
-def test_read_only_inspection_transaction_annotation_describes_the_borrowed_port():
-    import sqlite3
+def test_read_only_inspection_transaction_annotation_describes_the_borrowed_port(tmp_path):
+    from contextlib import closing
     from typing import Iterator, get_type_hints
 
     from src.interfaces.sqlite_reader import SQLiteReadConnection
-    from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView, _Borrowed
+    from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
 
     assert (
         get_type_hints(ReadOnlyWorkView.inspection_transaction)["return"]
         == Iterator[SQLiteReadConnection]
     )
-    connection = sqlite3.connect(":memory:")
-    borrowed = _Borrowed(connection)
-    try:
+    ledger = store.QuickScanWorkStore(tmp_path / "owner.sqlite")
+    with closing(ledger.connect()) as connection:
         assert isinstance(connection, SQLiteReadConnection)
+    with ReadOnlyWorkView(ledger.path).inspection_transaction() as borrowed:
         assert isinstance(borrowed, SQLiteReadConnection)
-    finally:
-        borrowed.close()
-        connection.close()
+        assert borrowed.in_transaction
+        assert borrowed.execute("PRAGMA query_only").fetchone()[0] == 1
 
 
 def test_research_channel_capabilities_are_a_versioned_provider_export():
