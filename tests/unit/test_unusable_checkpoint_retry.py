@@ -1211,7 +1211,6 @@ def test_registered_answer_retry_inspection_accepts_only_exact_native_successor(
     import types
 
     import src.utils.quick_scan_refresh_inspect as inspector
-    from src.utils.quick_scan_work_store import QuickScanWorkStore
 
     store, clock, old, failed, binding, spec = chained_failed_successor_fixture(tmp_path)
     target = store.create_or_attach(
@@ -1235,26 +1234,32 @@ def test_registered_answer_retry_inspection_accepts_only_exact_native_successor(
             {"work_item_id": failed["work_item_id"], "decision_id": document["decision_id"]}
         ],
     }
+    reader_type = inspector.ReadOnlyWorkView
+    injected = []
     if fault == "control":
-        original = QuickScanWorkStore.get_owner_refresh_binding
+        original = reader_type.get_owner_refresh_binding
 
         def corrupted(self, wid):
             value = original(self, wid)
             if value and wid == target["work_item_id"]:
                 value = copy.deepcopy(value)
                 value["binding"]["owner_control"]["confirmation_id"] = "foreign-confirmation"
+                injected.append("control")
             return value
 
-        monkeypatch.setattr(QuickScanWorkStore, "get_owner_refresh_binding", corrupted)
+        monkeypatch.setattr(reader_type, "get_owner_refresh_binding", corrupted)
     if fault == "generation":
-        original = QuickScanWorkStore.owner_refresh_projection
+        original = reader_type.owner_refresh_projection
 
         def projected(self, **kwargs):
             rows = original(self, **kwargs)
-            rows[old["question_id"]]["generation"] += 1
+            native = rows[old["question_id"]]
+            assert native["work_item_id"] == target["work_item_id"]
+            native["generation"] += 1
+            injected.append("generation")
             return rows
 
-        monkeypatch.setattr(QuickScanWorkStore, "owner_refresh_projection", projected)
+        monkeypatch.setattr(reader_type, "owner_refresh_projection", projected)
     from tests.unit.test_quick_scan_question_pack_store import _policy
 
     policy = _policy()
@@ -1270,4 +1275,5 @@ def test_registered_answer_retry_inspection_accepts_only_exact_native_successor(
         row = result["work_items"][old["question_id"]]
         assert row["work_item_id"] == target["work_item_id"] and row["generation"] == 3
         assert row["owner_control"]["decision_id"] == document["decision_id"]
+    assert injected == ([fault] if fault in {"control", "generation"} else [])
     assert store.path.read_bytes() == before

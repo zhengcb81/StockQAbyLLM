@@ -7,3 +7,4 @@
 - 当前交付状态为候选待总控独审及发布。
 - 第二轮独审问题已复现并修复。loan-lifetime-red.xml 的 7 项确认旧候选实际越界，loan-lifetime-green.xml 的 40 项全部通过，包含原冻结问组、独立 WAL、借用与关闭。既有读写回执和返回协议维持原组成。新冻结候选待独审复验。
 - 独审复验发现 fetchmany 指定大小仍走未检查的分支。loan-sized-fetch-red.xml 仅该分支失败。两种批量读取均先检查借用寿命，测试同时覆盖逐项与批量读取、迭代和光标元数据。
+- Hosted Linux/Windows 两条精确测试指出 Control 与 Generation 夹具还在写所有者旧路径注入失配。真实本地复现见 hosted-retry-kernel-red.xml。改在 ReadOnlyWorkView 原只读 SQLite 响应上注入，并明确断言逐次命中登记的目标，保留两个真实失配拒绝、正常重试、原 cohort 拒绝和账本字节不变。实现和 CI 检查未改。复验见 hosted-retry-kernel-green.xml。
