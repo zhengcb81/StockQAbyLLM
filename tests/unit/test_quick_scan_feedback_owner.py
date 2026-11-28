@@ -438,14 +438,23 @@ def test_reconcile_knows_the_exact_native_paid_cost_without_changing_it(tmp_path
         "marker-duplicate": (body, b'{"owner":"other-synthetic",' + marker_bytes[1:]),
         "host-marker": (body, b'{"host_process":null,' + marker_bytes[1:]),
     }
+    noncanonical = {
+        "wrong-stem-local": "feedback-local-result.ready",
+        "wrong-stem-short": "feedback-" + "a" * 31 + ".ready",
+        "wrong-stem-long": "feedback-" + "a" * 33 + ".ready",
+        "wrong-stem-uppercase": "feedback-" + "A" * 32 + ".ready",
+        "wrong-stem-nonhex": "feedback-" + "g" * 32 + ".ready",
+    }
+    variants.update({variant: (body, marker_bytes) for variant in noncanonical})
     actual = {}
     for variant, (encoded_body, encoded_marker) in variants.items():
         directory = tmp_path / variant
         directory.mkdir()
+        marker_name = Path(noncanonical.get(variant, marker.name))
         receipt = {
             "bindings.sqlite": (ready_only / "bindings.sqlite").read_bytes(),
-            marker.name: encoded_marker,
-            marker.with_suffix(".jsonl").name: encoded_body,
+            marker_name.name: encoded_marker,
+            marker_name.with_suffix(".jsonl").name: encoded_body,
         }
         for name, encoded in receipt.items():
             (directory / name).write_bytes(encoded)

@@ -11,6 +11,7 @@ from src.utils.execution_feedback import OWNER, public_coordinate
 from src.utils.quick_scan_result_outbox import strict_json_loads
 
 _REFUSAL_CODE = re.compile(r"[a-z][a-z0-9_-]{0,80}")
+_READY_MARKER = re.compile(r"feedback-[0-9a-f]{32}\.ready")
 _MARKER_SCOPE = ("owner", "run_id", "attempt_id", "step_id")
 _OBSERVATION_REQUIRED = (*_MARKER_SCOPE, "check_id", "expected", "actual")
 _OBSERVATION_OPTIONAL = (
@@ -189,6 +190,8 @@ def native_observation_retained(
         return False
     details = "qa-attempt/1/" + attempt
     for marker in markers:
+        if not _READY_MARKER.fullmatch(marker.name):
+            continue
         try:
             rows = _legacy_records(marker, origin)
         except (OSError, ValueError, RecursionError):
