@@ -20,10 +20,12 @@ from pathlib import Path
 from sqlite3 import Error as SQLiteError
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, TypedDict, cast
 
+from src.runner_entries import LLM_RUNNER
+
 if __name__ == "__main__":
     from src.command_app import run_public_command
 
-    sys.exit(run_public_command("src.runners.llm_runner", __file__))
+    sys.exit(run_public_command(LLM_RUNNER.module, __file__))
 
 
 from src.cli.batch_processor import (

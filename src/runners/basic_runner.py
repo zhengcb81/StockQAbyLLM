@@ -9,10 +9,12 @@ import logging
 import sys
 from typing import Optional
 
+from src.runner_entries import BASIC_RUNNER
+
 if __name__ == "__main__":
     from src.command_app import run_public_command
 
-    sys.exit(run_public_command("src.runners.basic_runner", __file__))
+    sys.exit(run_public_command(BASIC_RUNNER.module, __file__))
 
 
 from src.config.config_manager import ConfigManager

@@ -1,10 +1,8 @@
-"""运行器模块。
-
-该模块包含不同运行模式的运行器实现。
-包括基础模式和LLM模式。
-"""
+"""Published runner classes. An unused run mode has no startup dependency."""
 
 from typing import TYPE_CHECKING
+
+from src.runner_entries import BASIC_RUNNER, LLM_RUNNER
 
 if TYPE_CHECKING:
     from .basic_runner import BasicRunner
@@ -12,15 +10,11 @@ if TYPE_CHECKING:
 
 __all__ = ["BasicRunner", "LLMRunner"]
 
+_RUNNER_EXPORTS = {entry.export: entry for entry in (BASIC_RUNNER, LLM_RUNNER)}
+
 
 def __getattr__(name: str) -> object:
-    # Running one mode must not load optional dependencies of the other mode.
-    if name == "BasicRunner":
-        from .basic_runner import BasicRunner
-
-        return BasicRunner
-    if name == "LLMRunner":
-        from .llm_runner import LLMRunner
-
-        return LLMRunner
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    entry = _RUNNER_EXPORTS.get(name)
+    if entry is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return entry.load_class()

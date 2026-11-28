@@ -81,12 +81,37 @@ def history(root, run="s6-stockqa-original-run", attempt="original-attempt"):
     )
 
 
+def test_package_runner_exports_load_only_the_requested_canonical_owner(tmp_path):
+    result = invoke(
+        tmp_path,
+        [
+            "-c",
+            "import sys; "
+            "import src.runners as package; "
+            "assert 'src.runners.basic_runner' not in sys.modules; "
+            "assert 'src.runners.llm_runner' not in sys.modules; "
+            "from src.runners import BasicRunner; "
+            "from src.runners.basic_runner import BasicRunner as basic_owner; "
+            "assert BasicRunner is basic_owner; "
+            "assert 'src.runners.llm_runner' not in sys.modules; "
+            "assert 'openai' not in sys.modules; "
+            "from src.runners import LLMRunner; "
+            "from src.runners.llm_runner import LLMRunner as llm_owner; "
+            "assert LLMRunner is llm_owner",
+        ],
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"", b"")
+    assert not any(path.stat().st_size for path in (tmp_path / "logs").glob("*.log"))
+    assert not (tmp_path / "inbox").exists()
+
+
 @pytest.mark.parametrize(
     "entry", [(str(ROOT / "main_with_llm.py"),), ("-m", "src.runners.llm_runner")]
 )
 def test_missing_installed_llm_dependency_is_an_original_cli_failure(tmp_path, entry):
     healthy = invoke(tmp_path, [*entry, "--help"])
     assert healthy.returncode == 0 and b"usage:" in healthy.stdout
+    assert b"found in sys.modules" not in healthy.stderr
     assert not any(path.stat().st_size for path in (tmp_path / "logs").glob("*.log"))
     private = "tvly-s6syntheticstartup987"
     missing = invoke(tmp_path, ["-S", *entry, "--help", "--company", private])
@@ -108,6 +133,7 @@ def test_missing_installed_llm_dependency_is_an_original_cli_failure(tmp_path, e
     assert cause["type"] == "ModuleNotFoundError"
     assert any(frame["file"] == "async_llm_provider.py" for frame in cause["frames"])
     assert b"Traceback" not in missing.stderr
+    assert b"found in sys.modules" not in missing.stderr
     assert private.encode() not in missing.stderr + recovered.stdout
     assert history(tmp_path).stdout == recovered.stdout
 
