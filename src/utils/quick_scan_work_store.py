@@ -821,7 +821,8 @@ class _ReadOnlyCursor:
         return self.__active_cursor().fetchone()
 
     def fetchmany(self, size=None):
-        return self.__active_cursor().fetchmany() if size is None else self.__cursor.fetchmany(size)
+        cursor = self.__active_cursor()
+        return cursor.fetchmany() if size is None else cursor.fetchmany(size)
 
     def fetchall(self):
         return self.__active_cursor().fetchall()

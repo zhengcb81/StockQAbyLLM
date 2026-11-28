@@ -310,7 +310,17 @@ def test_nested_read_loan_cannot_outlive_parent_or_close_real_write_owner(tmp_pa
 
 @pytest.mark.parametrize(
     "operation",
-    [lambda c: c.fetchone(), lambda c: c.fetchmany(), lambda c: c.fetchall(), iter, next],
+    [
+        pytest.param(lambda c: c.fetchone(), id="fetchone"),
+        pytest.param(lambda c: c.fetchmany(), id="fetchmany"),
+        pytest.param(lambda c: c.fetchmany(1), id="fetchmany-explicit-size"),
+        pytest.param(lambda c: c.fetchall(), id="fetchall"),
+        pytest.param(iter, id="iter"),
+        pytest.param(next, id="next"),
+        pytest.param(lambda c: c.description, id="description"),
+        pytest.param(lambda c: c.rowcount, id="rowcount"),
+        pytest.param(lambda c: c.lastrowid, id="lastrowid"),
+    ],
 )
 def test_cursor_cannot_read_after_loan_closes_even_while_write_owner_lives(tmp_path, operation):
     ledger, _, _, _ = setup(tmp_path)
