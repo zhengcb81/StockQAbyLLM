@@ -451,7 +451,7 @@ def _eligible_priced_record(record: dict[str, Any], policy: SearchPolicy, now: f
     except BudgetAdmissionError as error:
         if error.reason in {"external_search_failed", "external_evidence_insufficient"}:
             return False  # A paid, terminal failure is never replayed as a new request.
-        raise ExternalRetrievalBlocked(error.reason) from None
+        raise ExternalRetrievalBlocked(error.reason) from error
     return any(_bound_candidate(entry, record["plan"]) is not None for entry in receipt["entries"])
 
 
@@ -658,7 +658,7 @@ def retrieve_external_question_context(
             try:
                 previous = store.lookup_external_search(work_item_id, lease, **request)
             except BudgetAdmissionError as error:
-                raise ExternalRetrievalBlocked(error.reason) from None
+                raise ExternalRetrievalBlocked(error.reason) from error
             if previous is not None and not can_resume_unsent_external_operation(
                 previous, work_item_id, lease
             ):
@@ -738,7 +738,7 @@ def retrieve_external_question_context(
                     operation_ids.append(operation["operation_id"])
                     break
             except BudgetAdmissionError as error:
-                raise ExternalRetrievalBlocked(error.reason) from None
+                raise ExternalRetrievalBlocked(error.reason) from error
             finally:
                 # Does nothing for a normal route or a probe already settled;
                 # on a persistence failure it prevents a free immediate probe.

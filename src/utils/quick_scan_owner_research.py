@@ -22,7 +22,7 @@ from src.interfaces.quick_scan_work_values import (
     sanitize_transport_receipt,
 )
 from src.providers.llm_client import LLMClient
-from src.utils.logger import subprocess_stderr_excerpt
+from src.utils.logger import log_native_refusal
 from src.utils.quick_scan_result_outbox import canonical_sha256
 
 _logger = logging.getLogger(__name__)
@@ -469,13 +469,15 @@ class OwnerResearchServices:
                         timeout=240,
                         check=False,
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        stdin=subprocess.DEVNULL,
                     )
                     if completed.returncode != 0:
                         err_stream.flush()
-                        _logger.error(
-                            "subject_dispatch_capability_cli_failed exit_code=%d stderr=%s",
+                        log_native_refusal(
+                            _logger,
+                            "subject_dispatch_capability_cli_failed",
                             completed.returncode,
-                            subprocess_stderr_excerpt(err_stream),
+                            err_stream,
                         )
                         raise OwnerResearchRejected("subject_dispatch_capability_cli_failed")
                     output.flush()

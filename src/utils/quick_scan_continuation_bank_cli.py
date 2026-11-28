@@ -10,13 +10,13 @@ import argparse
 import json
 import sqlite3
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 
 from src.utils._quick_scan_owner_io import deny_network, read_request
 from src.utils.logger import (
-    observe_arguments,
+    ObservedArgumentParser,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -66,21 +66,19 @@ def _ledger(args: argparse.Namespace) -> Path:
 
 @observed_command
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = ObservedArgumentParser(description=__doc__, allow_abbrev=False)
     selector = parser.add_mutually_exclusive_group(required=True)
     selector.add_argument("--ledger", type=Path)
     selector.add_argument("--admission-config", type=Path)
-    observe_arguments(parser, argv)
     args = parser.parse_args(argv)
     try:
-        with redirect_stdout(sys.stderr):
-            binding = _binding_request()
-            ledger = _ledger(args)
-            if not ledger.is_absolute():
-                raise ValueError("existing_work_deployment_invalid")
-            from src.utils.quick_scan_refresh_inspect import continuation_bank_bindings
+        binding = _binding_request()
+        ledger = _ledger(args)
+        if not ledger.is_absolute():
+            raise ValueError("existing_work_deployment_invalid")
+        from src.utils.quick_scan_refresh_inspect import continuation_bank_bindings
 
-            result = continuation_bank_bindings(ledger, binding)
+        result = continuation_bank_bindings(ledger, binding)
         print(json.dumps(result, ensure_ascii=False, allow_nan=False))
         return 0
     except (ValueError, TypeError, KeyError, OSError, RuntimeError, sqlite3.Error) as error:
@@ -101,4 +99,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.addaudithook(deny_network)
-    raise SystemExit(main())
+    raise SystemExit(native_cli_exit(main))

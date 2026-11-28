@@ -17,7 +17,7 @@ from src.config.settings import DEFAULT_MAX_RETRIES, DEFAULT_RETRY_DELAY
 from src.core.qa_engine import QAEngine
 from src.providers.llm_provider import LLMProvider
 from src.services.answer_generator import AnswerGenerator
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 from src.utils.output_validator import RepairResult, validate_and_repair_output
 
 logger = get_logger(__name__)
@@ -61,7 +61,7 @@ def load_existing_answers(output_path: Path) -> Optional[Dict[str, Any]]:
         logger.info(f"  发现现有文件，已加载 {len(existing_answers)} 个已有答案")
         return existing_answers
     except (OSError, json.JSONDecodeError) as e:
-        logger.warning("  读取现有文件失败: %s，将作为新文件处理", e)
+        log_caught_failure(logger, e, 30, "  读取现有文件失败: %s，将作为新文件处理", e)
         return None
 
 
@@ -133,8 +133,10 @@ def validate_and_repair_existing_file(
         return True
 
     except RuntimeError as e:
-        logger.error(f"  [验证] 验证/修复过程出错: {e}")
-        logger.warning(f"  [验证] 输出文件可能存在不一致，请手动检查: {output_path}")
+        log_caught_failure(logger, e, 40, f"  [验证] 验证/修复过程出错: {type(e).__name__}")
+        log_caught_failure(
+            logger, e, 30, f"  [验证] 输出文件可能存在不一致，请手动检查: {output_path}"
+        )
         return False
 
 
@@ -221,11 +223,18 @@ def process_single_stock_with_retry(
         except (ValueError, KeyError) as e:
             if retry < max_retries - 1:
                 wait_time = (retry + 1) * DEFAULT_RETRY_DELAY
-                logger.warning(f"  处理失败 (尝试 {retry + 1}/{max_retries}): {e}")
+                log_caught_failure(
+                    logger,
+                    e,
+                    30,
+                    f"  处理失败 (尝试 {retry + 1}/{max_retries}): {type(e).__name__}",
+                )
                 logger.info("  等待 %s 秒后重试...", wait_time)
                 time.sleep(wait_time)
             else:
-                logger.error(f"  [ERROR] {stock} 处理失败，已重试 {max_retries} 次")
+                log_caught_failure(
+                    logger, e, 40, f"  [ERROR] {stock} 处理失败，已重试 {max_retries} 次"
+                )
                 return False, e
 
     return False, None
@@ -282,8 +291,10 @@ def validate_and_repair_output_file(
         return True
 
     except RuntimeError as e:
-        logger.error(f"  [验证] 验证/修复过程出错: {e}")
-        logger.warning(f"  [验证] 输出文件可能存在不一致，请手动检查: {output_path}")
+        log_caught_failure(logger, e, 40, f"  [验证] 验证/修复过程出错: {type(e).__name__}")
+        log_caught_failure(
+            logger, e, 30, f"  [验证] 输出文件可能存在不一致，请手动检查: {output_path}"
+        )
         return False
 
 

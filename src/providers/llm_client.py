@@ -25,7 +25,7 @@ from src.providers.model_resolution import (
     normalize_model_resolution,
 )
 from src.utils.http_client import http_client_manager
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_work_transport import (
     assert_controlled_generation_payload,
     attach_external_use_proof,
@@ -244,7 +244,8 @@ def _response_provider_error_code(response: Any) -> Optional[str]:
     """Return only known classification codes, never provider-supplied error prose."""
     try:
         payload = response.json()
-    except Exception:
+    except Exception as parse_error:
+        log_caught_failure(logger, parse_error, 30, "供应商响应未提供可解析的错误分类")
         return None
     error = payload.get("error") if isinstance(payload, dict) else None
     if isinstance(error, dict):
@@ -1637,7 +1638,7 @@ class LLMClient:
                 receipt["request_generation"] = _request_generation_metadata(data)
             if work_attempt is not None:
                 work_attempt.record_failure(receipt)
-            raise LLMTransportAttemptError(type(error).__name__, receipt) from None
+            raise LLMTransportAttemptError(type(error).__name__, receipt) from error
         result = _with_attempt_receipt(
             parsed,
             prompt,
@@ -1873,7 +1874,7 @@ class AsyncLLMClient:
                 receipt["request_generation"] = _request_generation_metadata(data)
             if work_attempt is not None:
                 work_attempt.record_failure(receipt)
-            raise LLMTransportAttemptError(type(error).__name__, receipt) from None
+            raise LLMTransportAttemptError(type(error).__name__, receipt) from error
         result = _with_attempt_receipt(
             parsed,
             prompt,

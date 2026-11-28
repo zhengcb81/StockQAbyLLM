@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 
 
 @dataclass
@@ -173,7 +173,7 @@ class OutputValidator:
         except json.JSONDecodeError as e:
             from src.core.exceptions import ValidationError
 
-            raise ValidationError(message=f"JSON 格式错误: {str(e)}", field="output_file")
+            raise ValidationError(message=f"JSON 格式错误: {str(e)}", field="output_file") from e
 
     def repair(
         self, validation_result: ValidationResult, qa_engine: Any, max_retries: int = 3
@@ -265,7 +265,7 @@ class OutputValidator:
             self.logger.info("  备份文件已创建: %s", backup_path)
             return backup_path
         except OSError as e:
-            self.logger.error("  创建备份失败: %s", e)
+            log_caught_failure(self.logger, e, 40, "  创建备份失败: %s", e)
             return None
 
     def _remove_extra_questions(self, output_path: Path, extra_questions: List[str]) -> bool:
@@ -298,7 +298,7 @@ class OutputValidator:
             return True
 
         except (OSError, ValueError, TypeError) as e:
-            self.logger.error("  移除多余问题失败: %s", e)
+            log_caught_failure(self.logger, e, 40, "  移除多余问题失败: %s", e)
             return False
 
     def _repair_missing_questions(
@@ -355,9 +355,12 @@ class OutputValidator:
 
                 except (ValueError, AttributeError, RuntimeError) as e:
                     short_question = question[:50] + "..." if len(question) > 50 else question
-                    self.logger.warning(
+                    log_caught_failure(
+                        self.logger,
+                        e,
+                        30,
                         f"    [FAIL] 修复失败 (尝试 {attempt + 1}/{max_retries}): "
-                        f"{short_question} - {e}"
+                        f"{short_question} - {type(e).__name__}",
                     )
 
                     # 等待后重试

@@ -378,7 +378,7 @@ class QuickScanSendAttempt:
             if self.question_pack_binding is not None:
                 raise QuickScanWorkUncertainError(self.attempt_id, retained) from error
             if self.binding is None:
-                raise RuntimeError("record_response: work binding is not bound")
+                raise RuntimeError("record_response: work binding is not bound") from error
             try:
                 self.binding.store.note_late_receipt(
                     self.binding.work_item_id,
@@ -471,7 +471,7 @@ class QuickScanSendAttempt:
             if self.question_pack_binding is not None:
                 raise QuickScanWorkUncertainError(self.attempt_id, safe) from error
             if self.binding is None:
-                raise RuntimeError("record_failure: work binding is not bound")
+                raise RuntimeError("record_failure: work binding is not bound") from error
             try:
                 self.binding.store.note_late_receipt(
                     self.binding.work_item_id,

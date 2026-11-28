@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Generic, List, Optional, TypeVar
 
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 
 logger = get_logger(__name__)
 
@@ -108,7 +108,7 @@ class SerialStrategy(BatchStrategy[T, R]):
                 results.append(result)
                 success_count += 1
             except Exception as e:
-                logger.error("处理第 %d 个项目时出错: %s", i, e)
+                log_caught_failure(logger, e, 40, "处理第 %d 个项目时出错: %s", i, e)
                 error_count += 1
 
             if on_progress:
@@ -174,7 +174,7 @@ class ChunkedStrategy(BatchStrategy[T, R]):
                     results.append(result)
                     success_count += 1
                 except Exception as e:
-                    logger.error("处理项目时出错: %s", e)
+                    log_caught_failure(logger, e, 40, "处理项目时出错: %s", e)
                     error_count += 1
 
                 if on_progress:
@@ -304,7 +304,7 @@ class AsyncStrategy(BatchStrategy[T, R]):
                     success_count += 1
                     return result  # type: ignore[no-any-return]
                 except Exception as e:
-                    logger.error("处理第 %s 个项目时出错: %s", index, e)
+                    log_caught_failure(logger, e, 40, "处理第 %s 个项目时出错: %s", index, e)
                     error_count += 1
                     return None
                 finally:

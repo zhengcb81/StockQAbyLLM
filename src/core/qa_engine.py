@@ -3,6 +3,7 @@
 该模块是系统的核心，负责协调问题处理的整个流程。
 """
 
+import logging
 import sqlite3
 from contextlib import nullcontext
 from datetime import datetime
@@ -23,7 +24,7 @@ from src.interfaces.transport_outcome import (
 )
 from src.services.answer_generator import AnswerGenerator
 from src.utils.console_reporter import ConsoleReporter
-from src.utils.logger import get_logger, record_execution_failure
+from src.utils.logger import get_logger, log_caught_failure, record_execution_failure
 
 logger = get_logger(__name__)
 
@@ -139,7 +140,8 @@ def _safe_quick_scan_diagnostic(error: BaseException) -> Dict[str, Any]:
     """Read bounded failure codes without importing a storage/provider adapter."""
     try:
         return _project_quick_scan_diagnostic(error)
-    except Exception:
+    except Exception as error:
+        log_caught_failure(logger, error, logging.WARNING, "可选失败诊断无法读取")
         return {}  # Optional diagnostic properties cannot block lifecycle cleanup.
 
 
@@ -299,7 +301,7 @@ class QAEngine:
         except ProcessingError:
             raise
         except Exception as e:
-            logger.error("搜索失败（%s）", type(e).__name__)
+            log_caught_failure(logger, e, logging.ERROR, "搜索失败（%s）", type(e).__name__)
             raise ProcessingError(
                 message=f"搜索执行失败（{type(e).__name__}）", question=question.text
             ) from e
@@ -310,7 +312,7 @@ class QAEngine:
         except ProcessingError:
             raise
         except Exception as e:
-            logger.error("答案生成失败（%s）", type(e).__name__)
+            log_caught_failure(logger, e, logging.ERROR, "答案生成失败（%s）", type(e).__name__)
             raise ProcessingError(
                 message=f"答案生成失败（{type(e).__name__}）", question=question.text
             ) from e
@@ -493,9 +495,16 @@ class QAEngine:
                         },
                     )
                     batch_result.add_result(error_result)
-                except (ConnectionError, TimeoutError):
+                except (ConnectionError, TimeoutError) as source_error:
                     # 如果连错误结果都无法创建，跳过此问题
-                    logger.error("[%d/%d] 无法创建错误结果，跳过", i, len(question_texts))
+                    log_caught_failure(
+                        logger,
+                        source_error,
+                        logging.ERROR,
+                        "[%d/%d] 无法创建错误结果，跳过",
+                        i,
+                        len(question_texts),
+                    )
 
         # P2-2 (r1): claim refusals are not dispatched work — report them
         # separately instead of inflating the "成功 N/N" summary.
@@ -699,7 +708,10 @@ class QAEngine:
                 output[index].metadata["finalization_diagnostic"] = _failure_diagnostic(
                     finalize_error, "question_pack.failure_finalize", question, handle
                 )
-                logger.warning(
+                log_caught_failure(
+                    logger,
+                    finalize_error,
+                    logging.WARNING,
                     "Question-pack failure state needs native recovery (%s)",
                     type(finalize_error).__name__,
                 )

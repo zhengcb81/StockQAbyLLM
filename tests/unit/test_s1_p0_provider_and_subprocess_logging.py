@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -71,9 +73,34 @@ def test_owner_budget_permissions_logs_redacted_stderr_helper(caplog):
     )
 
 
-def test_work_decision_authority_logs_stderr_on_rejection():
-    src = Path(auth_mod.__file__).read_text(encoding="utf-8")
-    assert "owner_work_native_rejected exit_code=%d stderr=%s" in src
+def test_work_decision_authority_logs_stderr_on_rejection(tmp_path):
+    from tests.unit.test_execution_feedback_intake import _offline_env
+
+    # Execute the real owner command in the separate native process. A string
+    # match against production code cannot prove that the receipt was persisted.
+    target = str(Path(__file__).resolve()) + "::test_owner_decision_failure_keeps_safe_stderr_tail"
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider", "-q", target],
+        cwd=tmp_path,
+        env={**_offline_env(tmp_path), "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        timeout=40,
+    )
+    assert result.returncode == 0, result.stdout.decode("utf8", errors="replace")
+    journal = "\n".join(
+        path.read_text(encoding="utf8") for path in (tmp_path / "logs").glob("*.log")
+    )
+    events = [
+        json.loads(line.split(" - owner_process_failure ", 1)[1])
+        for line in journal.splitlines()
+        if " - owner_process_failure " in line
+    ]
+    assert len(events) == 1
+    assert events[0]["code"] == "owner_work_native_rejected" and events[0]["exit_code"] != 0
+    assert "PermissionError: synthetic native owner denied" in events[0]["stderr_tail"]
+    assert all(value not in journal for value in _SYNTHETIC_CREDENTIALS)
 
 
 # These literals are synthetic and exercise the original owner process boundary.

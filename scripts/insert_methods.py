@@ -2,10 +2,12 @@
 # -*- coding: utf-8 -*-
 """向 llm_demo.py 插入缺失的方法"""
 
-import sys
+from pathlib import Path
+
+DEMO = Path(__file__).resolve().parents[1] / "llm_demo.py"
 
 # 读取原文件
-with open(r"C:\Users\郑曾波\Projects\StockQAbyLLM\llm_demo.py", "r", encoding="utf-8") as f:
+with open(DEMO, "r", encoding="utf-8") as f:
     lines = f.readlines()
 
 # 新方法
@@ -171,7 +173,7 @@ for i, line in enumerate(lines):
 lines.insert(insert_line, new_methods)
 
 # 写回文件
-with open(r"C:\Users\郑曾波\Projects\StockQAbyLLM\llm_demo.py", "w", encoding="utf-8") as f:
+with open(DEMO, "w", encoding="utf-8") as f:
     f.writelines(lines)
 
 print(f"成功插入 {new_methods.count('def _build_')} 个新方法")

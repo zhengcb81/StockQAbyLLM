@@ -4,7 +4,10 @@
 支持从文本文件读取问题列表，并进行数据验证。
 """
 
+import logging
 from typing import List
+
+from src.utils.logger import log_caught_failure
 
 from ..core.exceptions import ConfigError, EmptyConfigError, ProjectFileNotFoundError
 from ..utils.cache import file_cache
@@ -67,24 +70,30 @@ class ConfigManager(ConfigProvider):
         except ProjectFileNotFoundError:
             raise
         except UnicodeDecodeError as e:
-            logger.error("文件编码错误: %s - %s", self.config_path, e)
+            log_caught_failure(
+                logger, e, logging.ERROR, "文件编码错误: %s - %s", self.config_path, e
+            )
             raise ConfigError(
                 message=f"文件编码错误，请确保文件为 UTF-8 编码",
                 file_path=str(self.config_path),
                 details={"encoding_error": str(e)},
-            )
+            ) from e
         except PermissionError as e:
-            logger.error("文件权限错误: %s - %s", self.config_path, e)
+            log_caught_failure(
+                logger, e, logging.ERROR, "文件权限错误: %s - %s", self.config_path, e
+            )
             raise ConfigError(
                 message=f"无权限读取配置文件",
                 file_path=str(self.config_path),
                 details={"permission_error": str(e)},
-            )
+            ) from e
         except OSError as e:
-            logger.error("读取配置文件时发生未知错误: %s - %s", self.config_path, e)
+            log_caught_failure(
+                logger, e, logging.ERROR, "读取配置文件时发生未知错误: %s - %s", self.config_path, e
+            )
             raise ConfigError(
                 message=f"读取配置文件失败: {str(e)}", file_path=str(self.config_path)
-            )
+            ) from e
 
     def __repr__(self) -> str:
         """返回配置管理器的字符串表示。"""

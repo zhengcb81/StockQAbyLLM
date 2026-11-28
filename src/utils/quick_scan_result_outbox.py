@@ -125,8 +125,8 @@ def _utc_timestamp(value: Any, label: str) -> str:
     text = _text(value, label)
     try:
         parsed = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
-    except ValueError:
-        raise ValueError(f"invalid {label}") from None
+    except ValueError as source_error:
+        raise ValueError(f"invalid {label}") from source_error
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError(f"invalid {label}")
     return text

@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, TypeVar, cast
 
 from src.core.models import Question, SearchResult
 from src.interfaces.search_provider import SearchProvider
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
 from src.utils.quick_scan_work_transport import (
     QuickScanBudgetDeferredError,
@@ -864,7 +864,8 @@ class OrderedSearchProviderCascade(SearchProvider):
         if callable(mode):
             try:
                 mode = mode()
-            except Exception:
+            except Exception as error:
+                log_caught_failure(logger, error, 30, "路由切换模式不可用，保留 next_run")
                 return "next_run"
         return mode if isinstance(mode, str) and mode in ("next_run", "immediate") else "next_run"
 
@@ -876,7 +877,8 @@ class OrderedSearchProviderCascade(SearchProvider):
         try:
             policy_provider = source["policy_provider"]
             snapshot = policy_provider()
-        except Exception:
+        except Exception as error:
+            log_caught_failure(logger, error, 30, "无法读取路由策略更新，保留当前策略")
             return None
         if not isinstance(snapshot, dict):
             return None
@@ -923,7 +925,8 @@ class OrderedSearchProviderCascade(SearchProvider):
             try:
                 provider_factory = self._policy_source["provider_factory"]
                 new_providers = provider_factory(snapshot)
-            except Exception:
+            except Exception as error:
+                log_caught_failure(logger, error, 30, "无法构造新的供应商路由，保留当前策略")
                 return False
             new_routes = snapshot.get("routes", [])
             if (
@@ -1034,7 +1037,8 @@ class OrderedSearchProviderCascade(SearchProvider):
             return False
         try:
             in_flight = store.count_route_in_flight_budget_attempts(policy["policy_id"], route_id)
-        except Exception:
+        except Exception as error:
+            log_caught_failure(logger, error, 30, "路由并发检查不可用，后续以额度所属层的结果为准")
             return False
         return bool(in_flight >= route_limit)
 

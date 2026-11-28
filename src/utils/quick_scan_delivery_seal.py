@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_c06_adapter import (
     MissingC06Fields,
     build_c06_package,
@@ -115,7 +115,7 @@ def _complete_package(
             stored["context"], work_item=item, question_id=item["question_id"]
         )
     except ValueError as error:
-        logger.warning("封存上下文绑定拒绝（%s）：%s", work_item_id, error)
+        log_caught_failure(logger, error, 30, "封存上下文绑定拒绝（%s）：%s", work_item_id, error)
         return None, BLOCK_CONTEXT
     # QR2B shared gate: the frozen run/scan labels of this context must be
     # part of the durable mapping this work item's actual attempts were
@@ -166,7 +166,7 @@ def _complete_package(
             answer_source_urls=answer_sources,
         )
     except MissingC06Fields as error:
-        logger.warning("完整 C06 封存拒绝（%s）：%s", work_item_id, error)
+        log_caught_failure(logger, error, 30, "完整 C06 封存拒绝（%s）：%s", work_item_id, error)
         return None, BLOCK_ADAPTER
     return package, None
 
@@ -308,13 +308,13 @@ def seal_result_delivery(
     try:
         adapter_input = authority_adapter_input(authority)
     except MissingC06Fields as error:
-        logger.warning("C06 封存阻断（%s）：%s", work_item_id, error)
+        log_caught_failure(logger, error, 30, "C06 封存阻断（%s）：%s", work_item_id, error)
         return _block(store, work_item_id, BLOCK_AUTHORITY)
 
     try:
         compact = build_c06_package(checkpoint["payload"], authority=adapter_input)
     except MissingC06Fields as error:
-        logger.warning("C06 封存阻断（%s）：%s", work_item_id, error)
+        log_caught_failure(logger, error, 30, "C06 封存阻断（%s）：%s", work_item_id, error)
         return _block(store, work_item_id, BLOCK_ADAPTER)
 
     record = store.prepare_result_delivery(work_item_id, compact)
@@ -402,7 +402,7 @@ def seal_pending_deliveries(
                 if before is None or before.get("package_bytes") != current.get("package_bytes"):
                     completed += 1
             else:
-                logger.error("封存跳过 %s：%s", work_item_id, error)
+                log_caught_failure(logger, error, 40, "封存跳过 %s：%s", work_item_id, error)
                 record_diagnostic("untouched", {"work_item_id": work_item_id, "reason": str(error)})
             continue
         if outcome["action"] in {"sealed", "superseded"}:

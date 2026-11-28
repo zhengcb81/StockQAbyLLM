@@ -7,7 +7,7 @@ from typing import List
 
 from src.core.exceptions import ProcessingError
 from src.core.models import SUCCESSFUL_ANSWER_STATUSES, Answer, Question, SearchResult
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 
 logger = get_logger(__name__)
 
@@ -108,7 +108,7 @@ class AnswerGenerator:
             return answer
 
         except (IndexError, KeyError, ValueError, TypeError, RuntimeError) as e:
-            logger.error("答案生成失败（%s）", type(e).__name__)
+            log_caught_failure(logger, e, 40, "答案生成失败（%s）", type(e).__name__)
             raise ProcessingError(
                 message=f"答案生成失败（{type(e).__name__}）", question=question.text
             ) from e

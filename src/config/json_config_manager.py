@@ -5,7 +5,10 @@
 """
 
 import json
+import logging
 from typing import Any, Dict, List
+
+from src.utils.logger import log_caught_failure
 
 from ..core.exceptions import ConfigError, EmptyConfigError, ProjectFileNotFoundError
 from ..core.models import Question
@@ -65,35 +68,48 @@ class JSONConfigManager(ConfigProvider):
             return questions
 
         except json.JSONDecodeError as e:
-            logger.error("JSON解析错误: %s - %s", self.config_path, e)
+            log_caught_failure(
+                logger, e, logging.ERROR, "JSON解析错误: %s - %s", self.config_path, e
+            )
             raise ConfigError(
                 message="JSON格式错误，请检查文件语法",
                 file_path=str(self.config_path),
                 details={"json_error": str(e)},
-            )
+            ) from e
         except EmptyConfigError:
             raise
         except ProjectFileNotFoundError:
             raise
         except UnicodeDecodeError as e:
-            logger.error("文件编码错误: %s - %s", self.config_path, e)
+            log_caught_failure(
+                logger, e, logging.ERROR, "文件编码错误: %s - %s", self.config_path, e
+            )
             raise ConfigError(
                 message="文件编码错误，请确保文件为 UTF-8 编码",
                 file_path=str(self.config_path),
                 details={"encoding_error": str(e)},
-            )
+            ) from e
         except PermissionError as e:
-            logger.error("文件权限错误: %s - %s", self.config_path, e)
+            log_caught_failure(
+                logger, e, logging.ERROR, "文件权限错误: %s - %s", self.config_path, e
+            )
             raise ConfigError(
                 message="无权限读取配置文件",
                 file_path=str(self.config_path),
                 details={"permission_error": str(e)},
-            )
+            ) from e
         except OSError as e:
-            logger.error("读取JSON配置文件时发生未知错误: %s - %s", self.config_path, e)
+            log_caught_failure(
+                logger,
+                e,
+                logging.ERROR,
+                "读取JSON配置文件时发生未知错误: %s - %s",
+                self.config_path,
+                e,
+            )
             raise ConfigError(
                 message=f"读取配置文件失败: {str(e)}", file_path=str(self.config_path)
-            )
+            ) from e
 
     def load_question_items(self) -> List[Question]:
         """Load question text plus explicit stable IDs for the quick-scan CLI."""

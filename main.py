@@ -7,12 +7,15 @@
 """
 
 import argparse
+import logging
 import sys
 
 from src.config.settings import DEFAULT_CONFIG_FILE
 from src.utils.logger import (
+    ObservedArgumentParser,
     get_logger,
-    observe_arguments,
+    log_caught_failure,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -26,7 +29,7 @@ def main() -> int:
         退出码（0 表示成功，1 表示失败）
     """
     # 解析命令行参数
-    parser = argparse.ArgumentParser(
+    parser = ObservedArgumentParser(
         description="StockQAbyLLM - 股票问答系统",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -82,8 +85,6 @@ def main() -> int:
         default="json",
         help="指定配置文件格式（json 或 txt，默认：json），仅LLM模式有效",
     )
-
-    observe_arguments(parser)
     args = parser.parse_args()
 
     # 初始化日志系统
@@ -141,11 +142,11 @@ def main() -> int:
 
     except Exception as e:  # pylint: disable=broad-exception-caught
         record_execution_failure(None, e, stage="cli.run")
-        logger.error("未预期的错误: %s", type(e).__name__)
+        log_caught_failure(logger, e, logging.ERROR, "未预期的错误: %s", type(e).__name__)
         print(f"\n未预期的错误: {type(e).__name__}", file=sys.stderr)
         return 1
 
 
 if __name__ == "__main__":
-    exit_code = main()
+    exit_code = native_cli_exit(main)
     sys.exit(exit_code)

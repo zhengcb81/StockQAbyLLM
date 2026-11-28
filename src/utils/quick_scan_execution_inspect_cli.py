@@ -1,12 +1,12 @@
 """Fixed native read-only execution inspection CLI; no credentials or API calls."""
 
-import argparse
 import json
 import sqlite3
 from pathlib import Path
 
 from src.utils.logger import (
-    observe_arguments,
+    ObservedArgumentParser,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -16,10 +16,9 @@ from src.utils.quick_scan_result_outbox import strict_json_loads
 
 @observed_command
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = ObservedArgumentParser(description=__doc__)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--request", type=Path, required=True)
-    observe_arguments(parser, argv)
     args = parser.parse_args(argv)
     try:
         with args.request.open("rb") as stream:
@@ -63,4 +62,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(native_cli_exit(main))

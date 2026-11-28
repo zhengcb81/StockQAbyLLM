@@ -1,15 +1,14 @@
 """Read the original admission authority or verify recovery-only response scope."""
 
-import argparse
 import json
 import re
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 
 from src.utils._quick_scan_owner_io import deny_network, read_request
 from src.utils.logger import (
-    observe_arguments,
+    ObservedArgumentParser,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -21,34 +20,32 @@ MODES = {"current_permissions", "paid_response_recovery"}
 
 @observed_command
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser = ObservedArgumentParser(allow_abbrev=False)
     parser.add_argument("--config", required=True, type=Path)
-    observe_arguments(parser, argv)
     args = parser.parse_args(argv)
     sys.addaudithook(deny_network)
     try:
-        with redirect_stdout(sys.stderr):
-            request = read_request()
-            confirmation = request.get("confirmation_id")
-            mode = request.get("mode")
-            if (
-                set(request) != {"protocol", "confirmation_id", "mode"}
-                or request["protocol"] != REQUEST_PROTOCOL
-                or not isinstance(mode, str)
-                or mode not in MODES
-                or not isinstance(confirmation, str)
-                or not confirmation
-                or not args.config.is_absolute()
-            ):
-                raise ValueError("owner_permissions_contract_invalid")
+        request = read_request()
+        confirmation = request.get("confirmation_id")
+        mode = request.get("mode")
+        if (
+            set(request) != {"protocol", "confirmation_id", "mode"}
+            or request["protocol"] != REQUEST_PROTOCOL
+            or not isinstance(mode, str)
+            or mode not in MODES
+            or not isinstance(confirmation, str)
+            or not confirmation
+            or not args.config.is_absolute()
+        ):
+            raise ValueError("owner_permissions_contract_invalid")
 
-            from src.utils.quick_scan_refresh_admission import RefreshAdmissionService
+        from src.utils.quick_scan_refresh_admission import RefreshAdmissionService
 
-            recovery_only = mode == "paid_response_recovery"
-            service = RefreshAdmissionService(args.config, recovery_only=recovery_only)
-            proof, _, _ = service.read_registered(confirmation, recovery_only=recovery_only)
-            if proof["confirmation"]["confirmation_id"] != confirmation:
-                raise ValueError("original_confirmation_mismatch")
+        recovery_only = mode == "paid_response_recovery"
+        service = RefreshAdmissionService(args.config, recovery_only=recovery_only)
+        proof, _, _ = service.read_registered(confirmation, recovery_only=recovery_only)
+        if proof["confirmation"]["confirmation_id"] != confirmation:
+            raise ValueError("original_confirmation_mismatch")
         response = {
             "protocol": RESPONSE_PROTOCOL,
             "status": "passed",
@@ -71,4 +68,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(native_cli_exit(main))

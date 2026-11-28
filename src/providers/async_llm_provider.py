@@ -7,13 +7,19 @@
 
 import asyncio
 import hashlib
+import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
 import httpx
 
 from src.config.settings import DISPLAY_TITLE_TRUNCATE
 from src.core.models import Question, SearchResult
-from src.utils.logger import execution_scope, get_logger, record_execution_failure
+from src.utils.logger import (
+    execution_scope,
+    get_logger,
+    log_caught_failure,
+    record_execution_failure,
+)
 from src.utils.quick_scan_work_transport import (
     QuickScanBudgetDeferredError,
     QuickScanWorkPersistenceError,
@@ -287,7 +293,9 @@ class AsyncLLMProvider(BaseLLMProvider):
             ):
                 raise
             retain_failure(error)
-            logger.warning("异步格式修复失败（%s）", type(error).__name__)
+            log_caught_failure(
+                logger, error, logging.WARNING, "异步格式修复失败（%s）", type(error).__name__
+            )
             if isinstance(error, LLMTransportAttemptError):
                 repair_metadata = {
                     **error.attempt_receipt,
@@ -423,7 +431,10 @@ class AsyncLLMProvider(BaseLLMProvider):
                 transport_attempts.append(error.attempt_receipt)
                 if retry < self.max_retries - 1:
                     wait_time = self.retry_strategy.get_wait_time(retry)
-                    logger.warning(
+                    log_caught_failure(
+                        logger,
+                        error,
+                        logging.WARNING,
                         "异步API请求失败（%s），%.1f 秒后重试...",
                         error.failure_type,
                         wait_time,
@@ -431,7 +442,10 @@ class AsyncLLMProvider(BaseLLMProvider):
                     await asyncio.sleep(wait_time)
                 else:
                     retain_failure(error)
-                    logger.error(
+                    log_caught_failure(
+                        logger,
+                        error,
+                        logging.ERROR,
                         "%s 异步API请求失败，已尝试 %d 次（%s）",
                         self.provider_name,
                         len(transport_attempts),
@@ -455,14 +469,20 @@ class AsyncLLMProvider(BaseLLMProvider):
             except (httpx.HTTPStatusError, httpx.RequestError) as e:
                 if retry < self.max_retries - 1:
                     wait_time = self.retry_strategy.get_wait_time(retry)
-                    logger.warning(
+                    log_caught_failure(
+                        logger,
+                        e,
+                        logging.WARNING,
                         "异步 API请求失败（%s），%.1f 秒后重试...",
                         type(e).__name__,
                         wait_time,
                     )
                     await asyncio.sleep(wait_time)
                 else:
-                    logger.error(
+                    log_caught_failure(
+                        logger,
+                        e,
+                        logging.ERROR,
                         "%s 异步 API请求失败，已重试 %d 次（%s）",
                         self.provider_name,
                         self.max_retries,
@@ -478,7 +498,10 @@ class AsyncLLMProvider(BaseLLMProvider):
             except Exception as e:
                 if retry < self.max_retries - 1:
                     wait_time = self.retry_strategy.get_wait_time(retry)
-                    logger.warning(
+                    log_caught_failure(
+                        logger,
+                        e,
+                        logging.WARNING,
                         "异步发生未知错误（%s），%.1f 秒后重试...",
                         type(e).__name__,
                         wait_time,
@@ -486,7 +509,10 @@ class AsyncLLMProvider(BaseLLMProvider):
                     await asyncio.sleep(wait_time)
                 else:
                     retain_failure(e)
-                    logger.error(
+                    log_caught_failure(
+                        logger,
+                        e,
+                        logging.ERROR,
                         "经过 %d 次尝试后仍发生错误（%s）",
                         self.max_retries,
                         type(e).__name__,

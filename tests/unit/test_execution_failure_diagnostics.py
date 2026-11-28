@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import sqlite3
+import subprocess
 import sys
 from contextlib import closing
 from datetime import datetime
@@ -342,8 +343,6 @@ def test_failure_log_publishes_receipts_without_loading_business_inspection(monk
 
 
 def test_failed_unsent_release_keeps_original_work_and_cold_diagnostic(tmp_path, monkeypatch):
-    import subprocess
-
     from src.runners.llm_runner import QuickScanWorkLifecycle
     from tests.unit.test_execution_feedback_intake import _offline_env
     from tests.unit.test_quick_scan_feedback_owner import _action
@@ -432,30 +431,29 @@ def test_missing_output_reference_keeps_observable_invocation_without_path_text(
     assert SECRET not in stderr
 
 
-def test_feedback_version_resolves_local_git_and_uses_fixed_no_shell_argv(tmp_path, monkeypatch):
-    fake_executable = tmp_path / "bin" / "git"
+def test_feedback_version_reads_real_linked_git_metadata_without_spawning(tmp_path, monkeypatch):
     root = tmp_path / "repo"
-    (root / ".git").mkdir(parents=True)
+    worktree = tmp_path / "owner" / "worktrees" / "isolated"
+    worktree.mkdir(parents=True)
+    root.mkdir()
+    (root / ".git").write_text(f"gitdir: {worktree.as_posix()}\n", encoding="utf8")
+    (worktree / "commondir").write_text("../..\n", encoding="utf8")
+    (worktree / "HEAD").write_text("ref: refs/heads/isolated\n", encoding="utf8")
+    packed = worktree.parents[1] / "packed-refs"
+    packed.write_text("a" * 40 + " refs/heads/isolated\n", encoding="utf8")
     monkeypatch.setattr(
         execution_feedback, "__file__", str(root / "src/utils/execution_feedback.py")
     )
-    resolver = Mock(return_value=str(fake_executable))
-    process = Mock(return_value="a" * 40)
-    monkeypatch.setattr(execution_feedback.shutil, "which", resolver)
-    monkeypatch.setattr(execution_feedback.subprocess, "check_output", process)
+
+    def no_process(*args, **kwargs):
+        raise AssertionError("recording an invocation must not spawn Git")
+
+    monkeypatch.setattr(subprocess, "Popen", no_process)
     execution_feedback._version.cache_clear()
     try:
         assert execution_feedback._version() == "a" * 40
-        resolver.assert_called_once_with("git")
-        assert process.call_args.args[0] == [
-            str(fake_executable),
-            "-C",
-            str(root),
-            "rev-parse",
-            "--verify",
-            "HEAD",
-        ]
-        assert process.call_args.kwargs["shell"] is False
-        assert process.call_args.kwargs["timeout"] > 0
+        packed.unlink()
+        execution_feedback._version.cache_clear()
+        assert execution_feedback._version() == "unversioned"
     finally:
         execution_feedback._version.cache_clear()

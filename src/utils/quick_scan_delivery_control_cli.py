@@ -5,17 +5,16 @@ request with ``operation`` and ``payload``. Stdout returns the matching
 operation, the original per-item outcome and zero model/network counts.
 """
 
-import argparse
 import json
 import sqlite3
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.utils._quick_scan_owner_io import deny_network, read_request
 from src.utils.logger import (
-    observe_arguments,
+    ObservedArgumentParser,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -80,70 +79,68 @@ def _bind(store: "QuickScanWorkStore", mapping, target, source_ref) -> dict[str,
 
 @observed_command
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = ObservedArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--ledger", type=Path, required=True)
-    observe_arguments(parser, argv)
     args = parser.parse_args(argv)
     error_code = "delivery_control_request_invalid"
     try:
-        with redirect_stdout(sys.stderr):
-            request = read_request()
-            operation, payload = request.get("operation"), request.get("payload")
+        request = read_request()
+        operation, payload = request.get("operation"), request.get("payload")
+        if (
+            set(request) != {"protocol", "operation", "payload"}
+            or request["protocol"] != REQUEST_PROTOCOL
+            or operation not in ("bind", "acknowledge")
+            or not isinstance(payload, dict)
+            or set(payload) != _FIELDS[operation]
+        ):
+            raise ValueError("delivery_control_request_invalid")
+        error_code = "ack_owner_unconfigured"
+        mapping = payload["work_item_ids"]
+        if (
+            not args.ledger.is_absolute()
+            or not args.ledger.is_file()
+            or not isinstance(mapping, dict)
+            or not mapping
+            or any(
+                not isinstance(key, str) or not key or not isinstance(work, str) or not work
+                for key, work in mapping.items()
+            )
+            or len(set(mapping.values())) != len(mapping)
+        ):
+            raise ValueError("original_work_ledger_or_mapping_invalid")
+        if operation == "acknowledge":
+            error_code = "ack_scope_mismatch"
+            receipt = payload["receipt"]
+            acks = receipt.get("acks") if isinstance(receipt, dict) else None
             if (
-                set(request) != {"protocol", "operation", "payload"}
-                or request["protocol"] != REQUEST_PROTOCOL
-                or operation not in ("bind", "acknowledge")
-                or not isinstance(payload, dict)
-                or set(payload) != _FIELDS[operation]
-            ):
-                raise ValueError("delivery_control_request_invalid")
-            error_code = "ack_owner_unconfigured"
-            mapping = payload["work_item_ids"]
-            if (
-                not args.ledger.is_absolute()
-                or not args.ledger.is_file()
-                or not isinstance(mapping, dict)
-                or not mapping
+                not isinstance(acks, list)
+                or not acks
                 or any(
-                    not isinstance(key, str) or not key or not isinstance(work, str) or not work
-                    for key, work in mapping.items()
+                    not isinstance(ack, dict) or not isinstance(ack.get("observation_id"), str)
+                    for ack in acks
                 )
-                or len(set(mapping.values())) != len(mapping)
+                or len({ack["observation_id"] for ack in acks}) != len(acks)
+                or not {ack["observation_id"] for ack in acks} <= mapping.keys()
             ):
-                raise ValueError("original_work_ledger_or_mapping_invalid")
-            if operation == "acknowledge":
-                error_code = "ack_scope_mismatch"
-                receipt = payload["receipt"]
-                acks = receipt.get("acks") if isinstance(receipt, dict) else None
-                if (
-                    not isinstance(acks, list)
-                    or not acks
-                    or any(
-                        not isinstance(ack, dict) or not isinstance(ack.get("observation_id"), str)
-                        for ack in acks
-                    )
-                    or len({ack["observation_id"] for ack in acks}) != len(acks)
-                    or not {ack["observation_id"] for ack in acks} <= mapping.keys()
-                ):
-                    raise ValueError("ack_scope_mismatch")
-                error_code = "original_ack_rejected"
-            else:
-                error_code = "original_consumer_binding_rejected"
-                if not isinstance(payload["target"], dict) or not isinstance(
-                    payload["source_ref"], str
-                ):
-                    raise ValueError("original_consumer_binding_invalid")
+                raise ValueError("ack_scope_mismatch")
+            error_code = "original_ack_rejected"
+        else:
+            error_code = "original_consumer_binding_rejected"
+            if not isinstance(payload["target"], dict) or not isinstance(
+                payload["source_ref"], str
+            ):
+                raise ValueError("original_consumer_binding_invalid")
 
-            from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
-            from src.utils.quick_scan_work_store import QuickScanWorkStore
+        from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
+        from src.utils.quick_scan_work_store import QuickScanWorkStore
 
-            # Apply the same owner path checks as the read command before opening a writer.
-            existing = ReadOnlyWorkView(args.ledger)
-            store = QuickScanWorkStore(existing.path, create=False)
-            if operation == "acknowledge":
-                result = _acknowledge(store, mapping, acks)
-            else:
-                result = _bind(store, mapping, payload["target"], payload["source_ref"])
+        # Apply the same owner path checks as the read command before opening a writer.
+        existing = ReadOnlyWorkView(args.ledger)
+        store = QuickScanWorkStore(existing.path, create=False)
+        if operation == "acknowledge":
+            result = _acknowledge(store, mapping, acks)
+        else:
+            result = _bind(store, mapping, payload["target"], payload["source_ref"])
         print(
             json.dumps(
                 {
@@ -175,4 +172,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.addaudithook(deny_network)
-    raise SystemExit(main())
+    raise SystemExit(native_cli_exit(main))

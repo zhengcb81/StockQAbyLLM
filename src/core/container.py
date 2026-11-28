@@ -8,7 +8,7 @@
 
 from typing import Any, Callable, Dict, List, Optional, Type, TypeVar
 
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 
 logger = get_logger(__name__)
 
@@ -98,7 +98,7 @@ class Container:
         try:
             instance = factory()
         except Exception as e:
-            logger.error("解析服务 %s 时出错: %s", service_type.__name__, e)
+            log_caught_failure(logger, e, 40, "解析服务 %s 时出错: %s", service_type.__name__, e)
             raise ContainerError(f"解析服务 {service_type.__name__} 失败: {str(e)}") from e
 
         # 如果是单例，缓存实例

@@ -1,16 +1,15 @@
 """Project or update StockQA's model policy without exporting provider credentials."""
 
-import argparse
 import hashlib
 import json
 import re
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 
 from src.utils._quick_scan_owner_io import deny_network, read_request
 from src.utils.logger import (
-    observe_arguments,
+    ObservedArgumentParser,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -71,23 +70,21 @@ def _policy_projection(path: Path, request: dict) -> dict:
 
 @observed_command
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser = ObservedArgumentParser(allow_abbrev=False)
     parser.add_argument("--config", required=True, type=Path)
-    observe_arguments(parser, argv)
     args = parser.parse_args(argv)
     sys.addaudithook(deny_network)
     try:
-        with redirect_stdout(sys.stderr):
-            request = read_request()
-            operation = request.get("operation")
-            if (
-                request.get("protocol") != REQUEST_PROTOCOL
-                or not isinstance(operation, str)
-                or set(request) != FIELDS.get(operation)
-                or not args.config.is_absolute()
-            ):
-                raise ValueError("invalid_policy_request")
-            result = _policy_projection(args.config, request)
+        request = read_request()
+        operation = request.get("operation")
+        if (
+            request.get("protocol") != REQUEST_PROTOCOL
+            or not isinstance(operation, str)
+            or set(request) != FIELDS.get(operation)
+            or not args.config.is_absolute()
+        ):
+            raise ValueError("invalid_policy_request")
+        result = _policy_projection(args.config, request)
         response = {"protocol": RESPONSE_PROTOCOL, "operation": operation, **result}
         code = 0
     except Exception as error:
@@ -100,4 +97,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(native_cli_exit(main))

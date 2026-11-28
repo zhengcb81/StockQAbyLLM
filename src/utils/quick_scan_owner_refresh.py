@@ -194,6 +194,7 @@ class OwnerRefreshClient:
                 timeout=120,
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                stdin=subprocess.DEVNULL,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise OwnerRefreshRejected("owner_refresh_transport_unavailable") from error

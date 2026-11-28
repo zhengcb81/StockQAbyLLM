@@ -14,7 +14,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
-from .logger import subprocess_stderr_excerpt
+from .logger import log_native_refusal
 from .quick_scan_owner_budget_continuation import accepted_control, canonical, digest
 from .quick_scan_owner_refresh import api_owner_refresh_read as _read
 from .quick_scan_refresh_admission import (
@@ -36,7 +36,7 @@ _logger = logging.getLogger(__name__)
 
 
 def _log_subprocess_stderr(label: str, returncode: int, stderr: bytes | str | None) -> None:
-    _logger.error("%s exit_code=%d stderr=%s", label, returncode, subprocess_stderr_excerpt(stderr))
+    log_native_refusal(_logger, label, returncode, stderr)
 
 
 def current_policy(config_path, request, *, ledger_path, budget_policy_file, process_env=None):

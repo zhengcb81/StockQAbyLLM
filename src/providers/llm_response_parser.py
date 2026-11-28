@@ -18,7 +18,7 @@ from src.interfaces.json_fields import DuplicateJSONKeyError as _DuplicateJSONKe
 from src.interfaces.json_fields import (
     reject_duplicate_json_keys as _reject_duplicate_json_keys,
 )
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 
 logger = get_logger(__name__)
 
@@ -220,8 +220,8 @@ def information_date(value: Any) -> Optional[str]:
         return None
     try:
         date.fromisoformat(candidate)
-    except ValueError:
-        logger.warning("information_as_of 不是真实日期，按未知处理")
+    except ValueError as source_error:
+        log_caught_failure(logger, source_error, 30, "information_as_of 不是真实日期，按未知处理")
         return None
     return candidate
 
@@ -530,8 +530,8 @@ class LLMResponseParser:
                 expected_entity_id,
                 expected_company_name,
             )
-        except _DuplicateJSONKeyError:
-            logger.warning("LLM返回的JSON包含重复字段；停止兼容提取")
+        except _DuplicateJSONKeyError as source_error:
+            log_caught_failure(logger, source_error, 30, "LLM返回的JSON包含重复字段；停止兼容提取")
             return None
         if result is not None:
             return result
@@ -548,8 +548,10 @@ class LLMResponseParser:
                 llm_response = json.loads(
                     candidates[0], object_pairs_hook=_reject_duplicate_json_keys
                 )
-            except _DuplicateJSONKeyError:
-                logger.warning("严格提取候选包含重复JSON字段；拒绝回答")
+            except _DuplicateJSONKeyError as source_error:
+                log_caught_failure(
+                    logger, source_error, 30, "严格提取候选包含重复JSON字段；拒绝回答"
+                )
                 return None
             except json.JSONDecodeError:
                 return None
@@ -599,8 +601,10 @@ class LLMResponseParser:
         for json_str in _iter_top_level_json_objects(content):
             try:
                 llm_response = json.loads(json_str, object_pairs_hook=_reject_duplicate_json_keys)
-            except _DuplicateJSONKeyError:
-                logger.warning("提取候选包含重复JSON字段；停止兼容提取")
+            except _DuplicateJSONKeyError as source_error:
+                log_caught_failure(
+                    logger, source_error, 30, "提取候选包含重复JSON字段；停止兼容提取"
+                )
                 return None
             except json.JSONDecodeError as e:
                 logger.debug("跳过无效JSON候选: %s", e)

@@ -18,7 +18,7 @@ import requests
 
 from src.config.settings import DISPLAY_QUERY_TRUNCATE, DISPLAY_TITLE_TRUNCATE
 from src.core.models import Question, SearchResult
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_work_transport import (
     QuickScanBudgetDeferredError,
     QuickScanWorkPersistenceError,
@@ -104,8 +104,8 @@ def _final_answer_diagnostic_policy(config_file: Any, *, recovery_only=False) ->
         ):
             raise ValueError()
         return {"directory": directory, "max_final_answer_bytes": maximum}
-    except (OSError, ValueError, UnicodeError):
-        raise ValueError("final_answer_diagnostics_configuration_invalid") from None
+    except (OSError, ValueError, UnicodeError) as source_error:
+        raise ValueError("final_answer_diagnostics_configuration_invalid") from source_error
 
 
 def _safe_pack_diagnostics(value: dict) -> dict:
@@ -299,9 +299,9 @@ def _capture_final_answer_diagnostic(
                     stream.write(encoded)
                     stream.flush()
                     os.fsync(stream.fileno())
-            except FileExistsError:
+            except FileExistsError as source_error:
                 if path.stat().st_size != len(encoded) or path.read_bytes() != encoded:
-                    raise ValueError("diagnostic_artifact_collision") from None
+                    raise ValueError("diagnostic_artifact_collision") from source_error
 
         save_once(artifact_name, record)
         if diagnostics is not None:
@@ -853,7 +853,7 @@ class LLMProvider(BaseLLMProvider):
                 ),
             ):
                 raise
-            logger.warning("格式修复失败（%s）", type(error).__name__)
+            log_caught_failure(logger, error, 30, "格式修复失败（%s）", type(error).__name__)
             if isinstance(error, LLMTransportAttemptError):
                 repair_metadata = {
                     **error.attempt_receipt,
@@ -991,12 +991,20 @@ class LLMProvider(BaseLLMProvider):
                 transport_attempts.append(error.attempt_receipt)
                 if retry < num_retries - 1:
                     wait_time = self.retry_strategy.get_wait_time(retry)
-                    logger.warning(
-                        "API请求失败（%s），%.1f 秒后重试...", error.failure_type, wait_time
+                    log_caught_failure(
+                        logger,
+                        error,
+                        30,
+                        "API请求失败（%s），%.1f 秒后重试...",
+                        error.failure_type,
+                        wait_time,
                     )
                     time.sleep(wait_time)
                 else:
-                    logger.error(
+                    log_caught_failure(
+                        logger,
+                        error,
+                        40,
                         "%s API请求失败，已尝试 %d 次（%s）",
                         self.provider_name,
                         len(transport_attempts),

@@ -7,6 +7,7 @@
 """
 
 import argparse
+import logging
 import math
 import sys
 import time
@@ -27,8 +28,10 @@ from src.cli.batch_processor import (
 # pylint: disable=wrong-import-position
 from src.config.quick_scan_search_policy import SearchPolicyRejected
 from src.utils.logger import (
+    ObservedArgumentParser,
     get_logger,
-    observe_arguments,
+    log_caught_failure,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -61,11 +64,11 @@ def load_stock_list(file_path: str) -> List[str]:
         logger.info("成功加载 %d 个股票: %s", len(stocks), ", ".join(stocks))
         return stocks
 
-    except FileNotFoundError:
-        logger.error("股票列表文件不存在: %s", file_path)
+    except FileNotFoundError as source_error:
+        log_caught_failure(logger, source_error, logging.ERROR, "股票列表文件不存在: %s", file_path)
         raise
     except OSError as e:
-        logger.error("加载股票列表失败: %s", e)
+        log_caught_failure(logger, e, logging.ERROR, "加载股票列表失败: %s", e)
         raise
 
 
@@ -187,7 +190,7 @@ def log_final_results(results: Dict[str, Any], start_time: float, output_dir: st
 def main():
     """主函数（兼容性包装器）。"""
     # 解析命令行参数
-    parser = argparse.ArgumentParser(
+    parser = ObservedArgumentParser(
         description="使用LLM分析公司股票投资价值",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
@@ -388,7 +391,6 @@ def main():
         default=None,
         help="可选共享公司引擎配置；复用原准入、客户端和预算，不回退重问",
     )
-    observe_arguments(parser, record_lifecycle=True)
     args = parser.parse_args()
 
     # 验证参数互斥性
@@ -461,10 +463,10 @@ def main():
         return 1
     except Exception as e:  # pylint: disable=broad-exception-caught
         record_execution_failure(None, e, stage="cli.run")
-        logger.error("运行失败: %s", type(e).__name__)
+        log_caught_failure(logger, e, logging.ERROR, "运行失败: %s", type(e).__name__)
         return 1
 
 
 if __name__ == "__main__":
-    exit_code = main()
+    exit_code = native_cli_exit(main)
     sys.exit(exit_code)

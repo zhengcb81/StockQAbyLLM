@@ -5,6 +5,7 @@
 提供基础模式的运行逻辑，不依赖LLM API。
 """
 
+import logging
 import sys
 from typing import Optional
 
@@ -14,8 +15,10 @@ from src.core.qa_engine import QAEngine
 from src.services.answer_generator import AnswerGenerator
 from src.services.search_service import SearchService
 from src.utils.logger import (
+    ObservedArgumentParser,
     get_logger,
-    observe_arguments,
+    log_caught_failure,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -81,7 +84,7 @@ class BasicRunner:
 
         except StockQAError as e:
             record_execution_failure(None, e, stage="basic.run")
-            self.logger.error("系统错误: %s", type(e).__name__)
+            log_caught_failure(self.logger, e, logging.ERROR, "系统错误: %s", type(e).__name__)
             print(f"\n错误: {type(e).__name__}", file=sys.stderr)
             return 1
 
@@ -93,7 +96,7 @@ class BasicRunner:
 
         except RuntimeError as e:
             record_execution_failure(None, e, stage="basic.run")
-            self.logger.error("未预期的错误: %s", type(e).__name__)
+            log_caught_failure(self.logger, e, logging.ERROR, "未预期的错误: %s", type(e).__name__)
             print(f"\n未预期的错误: {type(e).__name__}", file=sys.stderr)
             return 1
 
@@ -111,7 +114,7 @@ def main() -> int:
 
     from src.config.settings import DEFAULT_CONFIG_FILE
 
-    parser = argparse.ArgumentParser(
+    parser = ObservedArgumentParser(
         description="StockQAbyLLM - 基础模式", formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument(
@@ -119,8 +122,6 @@ def main() -> int:
     )
     parser.add_argument("--output", help="输出文件路径（可选，默认输出到控制台）")
     parser.add_argument("--verbose", "-v", action="store_true", help="启用详细日志输出")
-
-    observe_arguments(parser)
     args = parser.parse_args()
 
     runner = BasicRunner(verbose=args.verbose)
@@ -128,5 +129,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    exit_code = main()
+    exit_code = native_cli_exit(main)
     sys.exit(exit_code)

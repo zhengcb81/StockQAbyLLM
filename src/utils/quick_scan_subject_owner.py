@@ -58,6 +58,7 @@ def register(config, current, request, *, process_env=None) -> dict:
                 timeout=120,
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                stdin=subprocess.DEVNULL,
             )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError("subject_dispatch_owner_unavailable") from error

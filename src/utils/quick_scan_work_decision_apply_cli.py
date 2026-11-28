@@ -1,12 +1,12 @@
 """Apply an actual native owner decision; never send a question or reset budget."""
 
-import argparse
 import json
 import sqlite3
 from pathlib import Path
 
 from src.utils.logger import (
-    observe_arguments,
+    ObservedArgumentParser,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -19,7 +19,7 @@ from .quick_scan_work_store import Lease, QuickScanWorkStore
 
 @observed_command
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = ObservedArgumentParser(description=__doc__)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--owner-code-root", type=Path, required=True)
@@ -32,7 +32,6 @@ def main(argv=None):
         "--refresh-schema-version",
         help="Optional exact pin on the inspected owner policy dialect.",
     )
-    observe_arguments(parser, argv)
     args = parser.parse_args(argv)
     try:
         config = dict(
@@ -130,4 +129,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(native_cli_exit(main))

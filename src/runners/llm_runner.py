@@ -9,6 +9,7 @@ import argparse
 import copy
 import hashlib
 import json
+import logging
 import math
 import re
 import sys
@@ -44,9 +45,11 @@ from src.providers.llm_provider import LLMProvider
 from src.services.answer_generator import AnswerGenerator
 from src.utils.llm_integration import OrderedSearchProviderCascade
 from src.utils.logger import (
+    ObservedArgumentParser,
     current_execution_references,
     get_logger,
-    observe_arguments,
+    log_caught_failure,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -836,7 +839,13 @@ class QuickScanWorkLifecycle:
             outcome = seal_result_delivery(self._store, work_item_id, authority=self._c06_authority)
             logger.info("Q10 检查点落定 → %s（%s）", outcome["action"], work_item_id)
         except Exception as exc:  # noqa: BLE001 - a seal gap must not lose the answer
-            logger.error("检查点封存未完成（%s）——交由 --seal-deliveries 补封", exc)
+            log_caught_failure(
+                logger,
+                exc,
+                logging.ERROR,
+                "检查点封存未完成（%s）——交由 --seal-deliveries 补封",
+                exc,
+            )
 
     def seal_saved_delivery(self, work_item_id: str) -> None:
         """Resume sealing a saved original answer without dispatch or a new lease."""
@@ -1405,7 +1414,9 @@ class QuickScanWorkLifecycle:
             )
             self._seal_delivery(handle["work_item_id"])
         except Exception as exc:  # noqa: BLE001 - retain authoritative transport state
-            logger.warning("transport checkpoint 拒绝（%s）——原请求状态保留", exc)
+            log_caught_failure(
+                logger, exc, logging.WARNING, "transport checkpoint 拒绝（%s）——原请求状态保留", exc
+            )
             raise ProcessingError("快扫答案未能保存检查点；请恢复或核对本次回执") from exc
 
     def after_question(self, handle: Dict[str, Any], result: Any) -> None:
@@ -1491,7 +1502,13 @@ class QuickScanWorkLifecycle:
                         raise ProcessingError(
                             "完整 C06 答案未通过检查点预检；原请求回执保留"
                         ) from exc
-                    logger.warning("检查点预检拒绝（%s）——零状态降级为诚实 unknown", exc)
+                    log_caught_failure(
+                        logger,
+                        exc,
+                        logging.WARNING,
+                        "检查点预检拒绝（%s）——零状态降级为诚实 unknown",
+                        exc,
+                    )
                     receipt = None
             if receipt is not None and answer_payload is not None:
                 recorded = False
@@ -1528,9 +1545,21 @@ class QuickScanWorkLifecycle:
                     if recorded:
                         # phase already committed to response_available: never
                         # double-record; lease recovery owns the rest.
-                        logger.error("检查点已收执但保存异常（%s）——交由恢复流程", exc)
+                        log_caught_failure(
+                            logger,
+                            exc,
+                            logging.ERROR,
+                            "检查点已收执但保存异常（%s）——交由恢复流程",
+                            exc,
+                        )
                         return
-                    logger.warning("收执记录未完成（%s）——降级为诚实 unknown", exc)
+                    log_caught_failure(
+                        logger,
+                        exc,
+                        logging.WARNING,
+                        "收执记录未完成（%s）——降级为诚实 unknown",
+                        exc,
+                    )
         try:
             # P0-3/r1: response_available requires a REAL transport receipt +
             # 2xx (store rejects fabrication); at the engine seam without a
@@ -1545,7 +1574,7 @@ class QuickScanWorkLifecycle:
                 outcome="unknown",
             )
         except Exception as exc:  # noqa: BLE001 - 记录失败交由 store 对账兜底
-            logger.error("record_attempt_outcome 失败（%s）", exc)
+            log_caught_failure(logger, exc, logging.ERROR, "record_attempt_outcome 失败（%s）", exc)
 
     def after_question_failed(self, handle: Dict[str, Any], error_message: Any) -> None:
         if self._transport_managed:
@@ -1574,9 +1603,12 @@ class QuickScanWorkLifecycle:
                             attempts[-1]["attempt_id"],
                             reason_code=error_message,
                         )
-                    except (ValueError, WorkConflictError, LeaseFencedError):
-                        logger.warning(
-                            "Received member could not finish under its current lease; native recovery remains required"
+                    except (ValueError, WorkConflictError, LeaseFencedError) as source_error:
+                        log_caught_failure(
+                            logger,
+                            source_error,
+                            logging.WARNING,
+                            "Received member could not finish under its current lease; native recovery remains required",
                         )
                 return
             try:
@@ -1610,7 +1642,9 @@ class QuickScanWorkLifecycle:
                 failure_category="dispatch_error",
             )
         except Exception as exc:  # noqa: BLE001
-            logger.error("record_attempt_outcome(failed) 失败（%s）", exc)
+            log_caught_failure(
+                logger, exc, logging.ERROR, "record_attempt_outcome(failed) 失败（%s）", exc
+            )
 
 
 def _preflight_checkpoint(
@@ -1849,11 +1883,11 @@ def load_stock_list(file_path: str) -> list[str]:
         logger.info(f"成功加载 {len(stocks)} 个股票: {', '.join(stocks)}")
         return stocks
 
-    except FileNotFoundError:
-        logger.error("股票列表文件不存在: %s", file_path)
+    except FileNotFoundError as source_error:
+        log_caught_failure(logger, source_error, logging.ERROR, "股票列表文件不存在: %s", file_path)
         raise
     except OSError as e:
-        logger.error("加载股票列表失败: %s", e)
+        log_caught_failure(logger, e, logging.ERROR, "加载股票列表失败: %s", e)
         raise
 
 
@@ -3293,7 +3327,7 @@ class LLMRunner:
 
         except (ConnectionError, TimeoutError, OSError) as e:
             record_execution_failure(None, e, stage="company.run")
-            self.logger.error("处理失败: %s", type(e).__name__)
+            log_caught_failure(self.logger, e, logging.ERROR, "处理失败: %s", type(e).__name__)
             return 1
 
     @staticmethod
@@ -3610,7 +3644,7 @@ class LLMRunner:
 
         except (ValueError, TypeError, OSError, ConnectionError, TimeoutError) as e:
             record_execution_failure(None, e, stage="batch.run")
-            self.logger.error("批量处理失败: %s", type(e).__name__)
+            log_caught_failure(self.logger, e, logging.ERROR, "批量处理失败: %s", type(e).__name__)
             return 1
 
 
@@ -3623,7 +3657,7 @@ def main() -> int:
     Returns:
         退出码（0 表示成功，1 表示失败）
     """
-    parser = argparse.ArgumentParser(
+    parser = ObservedArgumentParser(
         description="使用LLM分析公司股票投资价值",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
@@ -3703,8 +3737,6 @@ def main() -> int:
     )
 
     parser.add_argument("--verbose", "-v", action="store_true", help="启用详细日志输出")
-
-    observe_arguments(parser, record_lifecycle=True)
     args = parser.parse_args()
 
     runner = LLMRunner(verbose=args.verbose)
@@ -3720,5 +3752,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    exit_code = main()
+    exit_code = native_cli_exit(main)
     sys.exit(exit_code)

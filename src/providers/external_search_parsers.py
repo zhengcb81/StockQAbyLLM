@@ -373,8 +373,8 @@ def validate_fetch_url(url: Any, *, allow_document_links: bool = False) -> str:
             raise ValueError("fetch_document_or_binary_forbidden")
         if any(part in {".", ".."} for part in path.split("/")):
             raise ValueError("unsafe_fetch_url")
-    except (ValueError, UnicodeError):
-        raise ValueError("unsafe_fetch_url") from None
+    except (ValueError, UnicodeError) as source_error:
+        raise ValueError("unsafe_fetch_url") from source_error
     return url
 
 

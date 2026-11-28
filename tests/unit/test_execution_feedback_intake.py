@@ -20,6 +20,21 @@ ROOT = Path(__file__).resolve().parents[2]
 PYTHON = [sys.executable, "-B", "-X", "utf8"]
 
 
+def _cold_output(command, *, cwd, env, timeout, input=None):
+    stdio = {"stdin": subprocess.DEVNULL} if input is None else {"input": input}
+    completed = subprocess.run(
+        command,
+        cwd=cwd,
+        env=env,
+        timeout=timeout,
+        capture_output=True,
+        check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        **stdio,
+    )
+    return completed.stdout
+
+
 def _offline_env(root):
     env = {
         key: value
@@ -128,6 +143,8 @@ def test_public_spend_preflight_is_cold_readable_by_the_original_identity(
         env=env,
         capture_output=True,
         timeout=30,
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     assert done.returncode == 2
     machine = json.loads(done.stdout)
@@ -168,7 +185,7 @@ def test_public_spend_preflight_is_cold_readable_by_the_original_identity(
     ]
 
     def cold_read():
-        return json.loads(subprocess.check_output(command, cwd=reader, env=env, timeout=30))
+        return json.loads(_cold_output(command, cwd=reader, env=env, timeout=30))
 
     history = cold_read()
     assert cold_read() == history
@@ -223,6 +240,8 @@ def test_public_dispatch_can_be_cold_read_after_a_success_or_process_stop(
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     sent = tmp_path / "posts.txt"
     try:
@@ -247,7 +266,7 @@ def test_public_dispatch_can_be_cold_read_after_a_success_or_process_stop(
     reader = tmp_path / "new-process"
     reader.mkdir()
     cold = json.loads(
-        subprocess.check_output(
+        _cold_output(
             [
                 *PYTHON,
                 "-m",
@@ -385,7 +404,13 @@ def test_ordinary_failure_reaches_outbox_and_cold_owner(mode, tmp_path):
         else [str(ROOT / "main_with_llm.py"), "--output", str(tmp_path / "result.json")]
     )
     done = subprocess.run(
-        [*PYTHON, *program, *params], cwd=tmp_path, env=env, capture_output=True, timeout=30
+        [*PYTHON, *program, *params],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        timeout=30,
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     assert done.returncode != 0
     if mode == "inspection":
@@ -397,7 +422,7 @@ def test_ordinary_failure_reaches_outbox_and_cold_owner(mode, tmp_path):
     assert event["disposition"] == "deviation" and event["check_id"] == "execution-outcome"
     for kind in ("triage", "reconcile"):
         action = _failure_owner_request(kind, event)
-        receipt = subprocess.check_output(
+        receipt = _cold_output(
             [*PYTHON, "-m", "src.utils.quick_scan_feedback_owner", "--state", str(state), kind],
             input=json.dumps(action).encode(),
             cwd=tmp_path,
@@ -439,6 +464,8 @@ def test_cold_owner_selects_original_observation_directory(tmp_path):
         env={**env, "RESEARCH_FEEDBACK_DIR": str(old_inbox)},
         capture_output=True,
         timeout=30,
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     assert failure.returncode == 2
     shutil.copytree(old_inbox, saved)
@@ -545,6 +572,8 @@ def test_cold_failure_reader_needs_no_paid_client_or_ledger_writer(tmp_path):
         cwd=tmp_path,
         capture_output=True,
         timeout=30,
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     assert result.returncode == 0, result.stderr
 
@@ -665,7 +694,15 @@ def test_native_log_rotation_preserves_business_and_both_writers(tmp_path):
     command = [*PYTHON, str(ROOT / "main.py"), "--config", str(tmp_path / f"api_key={secret}")]
 
     def invoke():
-        return subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, timeout=30)
+        return subprocess.run(
+            command,
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            timeout=30,
+            stdin=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
 
     first = invoke()
     assert first.returncode == 1 and b"ProjectFileNotFoundError" in first.stderr

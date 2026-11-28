@@ -3925,8 +3925,8 @@ class QuickScanWorkStore:
     ) -> dict:
         try:
             payload = json.loads(row["payload_json"])
-        except (TypeError, json.JSONDecodeError):
-            raise ValueError("answer checkpoint payload is invalid") from None
+        except (TypeError, json.JSONDecodeError) as source_error:
+            raise ValueError("answer checkpoint payload is invalid") from source_error
         expected_hash = hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
                 "utf-8"

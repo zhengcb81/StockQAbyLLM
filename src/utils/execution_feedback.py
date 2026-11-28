@@ -4,8 +4,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
-import subprocess  # nosec B404
 import sys
 import tempfile
 from contextlib import suppress
@@ -13,6 +11,8 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from uuid import uuid4
+
+from src.utils._execution_file_lock import owner_file_lock
 
 OWNER = "stockqa"
 DEFAULT_INBOX = Path(__file__).resolve().parents[2] / "logs" / ".feedback" / "observations"
@@ -24,6 +24,61 @@ _EVIDENCE = re.compile(r"stockqa-invocation/1/([0-9a-f]{32})")
 _LOG_NAME = re.compile(r"stock_qa_\d{8}\.log(?:\.1)?")
 
 
+_CREDENTIAL_VALUE = r"""(?:"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s,;"'&]+)"""
+FOLDED_AUTH_VALUE = re.compile(r"[A-Za-z0-9._~+/\-]+=*")
+_AUTH_HEADER = r"""(?im)(\b(?:proxy[-_])?authorization["']?[ \t]*[:=][ \t]*)"""
+_REDACTION_PATTERNS = (
+    (
+        re.compile(
+            _AUTH_HEADER
+            + rf"(?:bearer|basic)[ \t]+{FOLDED_AUTH_VALUE.pattern}"
+            + rf"(?:[ \t]*\r?\n[ \t]+{FOLDED_AUTH_VALUE.pattern}(?=[ \t]*\r?$))+"
+        ),
+        r"\1***",
+    ),
+    (
+        re.compile(
+            _AUTH_HEADER
+            + rf"(?:(?:bearer|basic)[ \t]*\r?\n[ \t]*{FOLDED_AUTH_VALUE.pattern}(?=[ \t]*\r?$)"
+            + rf"|(?:(?:bearer|basic)[ \t]+)?{_CREDENTIAL_VALUE})"
+        ),
+        r"\1***",
+    ),
+    (re.compile(r"\bsk-[A-Za-z0-9_\-]{6,}"), "sk-***"),
+    (re.compile(r"(?<![\w])(?:gh[pousr]_|AIza|tvly-)[A-Za-z0-9_-]{6,}"), "***"),
+    (re.compile(r"(?i)\b(?:bearer|basic)[ \t:=]+[A-Za-z0-9._~+/\-=]{6,}"), "***"),
+    (re.compile(r"(?i)(https?://)[^/@\s\"'<>]+@"), r"\1***@"),
+    (
+        re.compile(
+            r"""(?i)(\b(?:api[_-]?key|(?:access[_-]?|refresh[_-]?)?token|"""
+            r"""(?:client[_-]?)?secret|password)["']?[ \t]*[=:][ \t]*)""" + _CREDENTIAL_VALUE
+        ),
+        r"\1***",
+    ),
+)
+
+
+def redact_diagnostic_content(value: str) -> str:
+    """One writer-boundary policy for the human and native execution views."""
+    for pattern, replacement in _REDACTION_PATTERNS:
+        value = pattern.sub(replacement, value)
+    return value
+
+
+def public_coordinate(value: str) -> str:
+    if redact_diagnostic_content(value) == value:
+        return value
+    return "ref-" + hashlib.sha256(value.encode("utf8", errors="replace")).hexdigest()
+
+
+def _same_coordinate(left, right):
+    return (
+        isinstance(left, str)
+        and isinstance(right, str)
+        and public_coordinate(left) == public_coordinate(right)
+    )
+
+
 def warn_feedback_unavailable(message: str) -> None:
     """Report an unavailable diagnostic sink at the last local output boundary."""
     # If stderr is also unavailable, the caller's original outcome still owns
@@ -31,30 +86,46 @@ def warn_feedback_unavailable(message: str) -> None:
     stream = sys.stderr
     if stream is None:
         return
-    with suppress(Exception):
+    with suppress(OSError, ValueError):
         print(message, file=stream)
 
 
 @lru_cache(maxsize=1)
 def _version():
+    """Read the Git revision without launching a console process."""
     root = Path(__file__).resolve().parents[2]
-    git = shutil.which("git")
-    if git is None or not (root / ".git").exists():
-        return "unversioned"
+    git = root / ".git"
     try:
-        # This argv contains only the resolved executable, this repository's
-        # own root and fixed Git arguments, with no shell interpolation.
-        revision = subprocess.check_output(  # nosec B603
-            [str(Path(git).absolute()), "-C", str(root), "rev-parse", "--verify", "HEAD"],
-            stderr=subprocess.DEVNULL,
-            timeout=3,
-            text=True,
-            shell=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        ).strip()
-    except (OSError, subprocess.SubprocessError):
+        if not git.is_dir():
+            marker = git.read_text(encoding="utf-8").strip()
+            if not marker.startswith("gitdir: "):
+                return "unversioned"
+            git = root / marker.removeprefix("gitdir: ")
+        head = (git / "HEAD").read_text(encoding="utf-8").strip()
+        if re.fullmatch("[a-f0-9]{40,64}", head):
+            return head
+        ref = head.removeprefix("ref: ")
+        if not head.startswith("ref: refs/") or not re.fullmatch(r"refs/[A-Za-z0-9_./-]+", ref):
+            return "unversioned"
+        if any(segment in {"", ".", ".."} for segment in ref.split("/")):
+            return "unversioned"
+        common = git / "commondir"
+        shared = git / common.read_text(encoding="utf-8").strip() if common.is_file() else git
+        for owner in dict.fromkeys((git, shared)):
+            path = owner / ref
+            if path.is_file():
+                candidate = path.read_text(encoding="utf-8").strip()
+                return candidate if re.fullmatch("[a-f0-9]{40,64}", candidate) else "unversioned"
+            packed = owner / "packed-refs"
+            if packed.is_file():
+                with packed.open(encoding="utf-8") as refs:
+                    for line in refs:
+                        candidate, _, name = line.rstrip("\r\n").partition(" ")
+                        if name == ref and re.fullmatch("[a-f0-9]{40,64}", candidate):
+                            return candidate
+    except (OSError, ValueError):
         return "unversioned"
-    return revision if re.fullmatch("[a-f0-9]{40,64}", revision) else "unversioned"
+    return "unversioned"
 
 
 def _bytes(value):
@@ -125,24 +196,41 @@ def write_observations(path, rows):
         for key, value in row.items():
             if not isinstance(key, str) or not isinstance(value, str):
                 raise ValueError("feedback observation fields must be strings")
-        payload.append(json.dumps(row, ensure_ascii=False) + "\n")
-    with Path(path).open("a", encoding="utf-8", newline="\n") as stream:
-        stream.write("".join(payload))
+        public = {
+            key: (
+                public_coordinate(value)
+                if key in {"run_id", "attempt_id"}
+                else redact_diagnostic_content(value)
+            )
+            for key, value in row.items()
+        }
+        payload.append(json.dumps(public, ensure_ascii=False) + "\n")
+    if not payload:
+        return
+    target = Path(path)
+    lock = target.with_name(target.name + ".lock")
+    with owner_file_lock(lock), target.open("a+b") as stream:
+        if stream.seek(0, os.SEEK_END):
+            stream.seek(-1, os.SEEK_END)
+            if stream.read(1) != b"\n":
+                # Preserve old partial bytes without swallowing the next complete record.
+                stream.write(b"\n")
+        stream.write("".join(payload).encode("utf8"))
 
 
 def _public_id(value):
-    return value if isinstance(value, str) and _ID.fullmatch(value) else None
+    return public_coordinate(value) if isinstance(value, str) and _ID.fullmatch(value) else None
 
 
 def execution_references(context, env):
     """Select one identity for the caller response, owner evidence and F4."""
-    invocation = context.get("invocation_id") or "cli-invocation-" + uuid4().hex
+    invocation = _public_id(context.get("invocation_id")) or "cli-invocation-" + uuid4().hex
     return {
         "invocation_id": invocation,
-        "run_id": context.get("run_id")
+        "run_id": _public_id(context.get("run_id"))
         or _public_id(env.get("RESEARCH_FEEDBACK_RUN_ID"))
         or "cli-run-" + invocation.removeprefix("cli-invocation-"),
-        "attempt_id": context.get("attempt_id")
+        "attempt_id": _public_id(context.get("attempt_id"))
         or _public_id(env.get("RESEARCH_FEEDBACK_ATTEMPT_ID"))
         or invocation,
     }
@@ -232,13 +320,20 @@ def publish(diagnostic, context, env, project, *, fallback=None):
         ),
         "cost_state": "not_applicable" if local_only else "unknown",
     }
+    if fallback is not None:
+        try:
+            # Keep one identical independent receipt in the rotating log even
+            # when native delivery succeeds. The public reader deduplicates it.
+            fallback(receipt)
+        except (OSError, TypeError, ValueError):
+            _warn_incomplete(row)
+    if context.get("feedback_control"):
+        return []
     native_error = None
     try:
         publish_native(directory, row, token=token, receipt=receipt)
     except OSError as error:
         native_error = error
-        if fallback is not None:
-            fallback(receipt)
     if env.get("RESEARCH_FEEDBACK_OUT"):
         try:
             project(env["RESEARCH_FEEDBACK_OUT"], [row])
@@ -259,6 +354,31 @@ def _warn_incomplete(row):
         if key in row
     }
     warn_feedback_unavailable("execution failure tracking incomplete " + _bytes(fields).decode())
+
+
+def _public_receipt(receipt):
+    row = receipt["observation"]
+    diagnostic = receipt["diagnostic"]
+    refs = diagnostic.get("references", {})
+    coordinates = {"run_id", "attempt_id", "invocation_id"}
+    details = {
+        **diagnostic,
+        "references": {
+            key: (
+                public_coordinate(value) if key in coordinates and isinstance(value, str) else value
+            )
+            for key, value in refs.items()
+        },
+    }
+    return {
+        **receipt,
+        "observation": {
+            **row,
+            "run_id": public_coordinate(row["run_id"]),
+            "attempt_id": public_coordinate(row["attempt_id"]),
+        },
+        "diagnostic": details,
+    }
 
 
 def _valid_receipt(receipt, token):
@@ -335,7 +455,11 @@ def read_execution(observation, env, *, observation_dir: Path | None = None, log
         for receipt in candidates:
             native = receipt["observation"]
             if all(
-                observation.get(key) == native.get(key)
+                (
+                    _same_coordinate(observation.get(key), native.get(key))
+                    if key in {"run_id", "attempt_id"}
+                    else observation.get(key) == native.get(key)
+                )
                 for key in (
                     "owner",
                     "run_id",
@@ -349,7 +473,7 @@ def read_execution(observation, env, *, observation_dir: Path | None = None, log
                     "details_ref",
                 )
             ):
-                return receipt
+                return _public_receipt(receipt)
     return None
 
 
@@ -360,18 +484,24 @@ def runtime_history(run_id, attempt_id, env, *, observation_dir=None, log_dir=No
     directories = observation_read_dirs(env, observation_dir=observation_dir)
     log_dir = log_dir or DEFAULT_LOG_DIR
     failures: dict[str, dict] = {}
-    for candidates in (_native_receipts(directories), _log_receipts(log_dir, run_id)):
+    # An original secret-shaped ID and its safe reference must address both
+    # original and newly published records, including a historical log-only copy.
+    projected_run, projected_attempt = public_coordinate(run_id), public_coordinate(attempt_id)
+    match = "" if projected_run != run_id or re.fullmatch(r"ref-[0-9a-f]{64}", run_id) else run_id
+    for candidates in (_native_receipts(directories), _log_receipts(log_dir, match)):
         for receipt in candidates:
             row = receipt["observation"]
-            if row.get("run_id") == run_id and row.get("attempt_id") == attempt_id:
-                failures.setdefault(row["evidence_ref"], receipt)
+            if _same_coordinate(row.get("run_id"), run_id) and _same_coordinate(
+                row.get("attempt_id"), attempt_id
+            ):
+                failures.setdefault(row["evidence_ref"], _public_receipt(receipt))
     phases = [
-        phase
-        for phase in _log_records(log_dir, PHASE_MESSAGE, run_id)
+        {**phase, "run_id": projected_run, "attempt_id": projected_attempt}
+        for phase in _log_records(log_dir, PHASE_MESSAGE, match)
         if isinstance(phase, dict)
         and phase.get("schema") == "stockqa.runtime_phase/1"
-        and phase.get("run_id") == run_id
-        and phase.get("attempt_id") == attempt_id
+        and _same_coordinate(phase.get("run_id"), run_id)
+        and _same_coordinate(phase.get("attempt_id"), attempt_id)
         and isinstance(phase.get("recorded_at"), str)
     ]
     phases.sort(key=lambda phase: phase["recorded_at"])
@@ -402,8 +532,8 @@ def runtime_history(run_id, attempt_id, env, *, observation_dir=None, log_dir=No
             cost = "not_applicable"
     return {
         "schema": "stockqa.runtime_history/1",
-        "run_id": run_id,
-        "attempt_id": attempt_id,
+        "run_id": projected_run,
+        "attempt_id": projected_attempt,
         "status": "available" if phases or failures else "unavailable_or_absent",
         "invocation_status": status,
         "cost_state": cost,

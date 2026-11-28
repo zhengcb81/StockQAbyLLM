@@ -45,8 +45,8 @@ def _decimal(value: Any, field: str) -> Decimal:
         raise ValueError(f"invalid rate-card {field}")
     try:
         result = value if isinstance(value, Decimal) else Decimal(str(value))
-    except (InvalidOperation, ValueError):
-        raise ValueError(f"invalid rate-card {field}") from None
+    except (InvalidOperation, ValueError) as source_error:
+        raise ValueError(f"invalid rate-card {field}") from source_error
     if not result.is_finite() or result < 0:
         raise ValueError(f"invalid rate-card {field}")
     parts = result.as_tuple()
@@ -143,10 +143,10 @@ class QuickScanCostResolver:
                 raise ValueError(f"rate_cards[{index}].currency must be three uppercase letters")
             try:
                 date.fromisoformat(card["source_checked_at"])
-            except ValueError:
+            except ValueError as source_error:
                 raise ValueError(
                     f"rate_cards[{index}].source_checked_at must be an ISO date"
-                ) from None
+                ) from source_error
             rates = raw["rates"]
             if not isinstance(rates, dict) or set(rates) != set(_RATE_FIELDS):
                 raise ValueError(f"rate_cards[{index}].rates has an unsupported shape")

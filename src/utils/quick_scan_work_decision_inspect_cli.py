@@ -1,12 +1,12 @@
 """Fixed read-only local work-decision CLI; never another dispatch entry."""
 
-import argparse
 import json
 import sqlite3
 from pathlib import Path
 
 from src.utils.logger import (
-    observe_arguments,
+    ObservedArgumentParser,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -21,7 +21,7 @@ from .quick_scan_work_store import WorkConflictError
 
 @observed_command
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = ObservedArgumentParser(description=__doc__)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--policy", type=Path, required=True)
     operation = parser.add_mutually_exclusive_group(required=True)
@@ -31,7 +31,6 @@ def main(argv=None):
     parser.add_argument("--comparison-target", type=Path)
     parser.add_argument("--saved-research-task", type=Path)
     parser.add_argument("--saved-research-deployment", type=Path)
-    observe_arguments(parser, argv)
     args = parser.parse_args(argv)
     try:
         if args.owner_controls:
@@ -112,4 +111,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(native_cli_exit(main))

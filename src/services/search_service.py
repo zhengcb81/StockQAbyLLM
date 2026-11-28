@@ -8,7 +8,7 @@ from typing import List
 from src.core.exceptions import ProcessingError
 from src.core.models import SearchResult
 from src.interfaces.search_provider import SearchProvider
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 
 logger = get_logger(__name__)
 
@@ -63,8 +63,8 @@ class SearchService(SearchProvider):
         except ProcessingError:
             raise
         except (ConnectionError, TimeoutError, RuntimeError) as e:
-            logger.error("搜索失败: %s", e)
-            raise ProcessingError(message=f"搜索执行失败: {str(e)}", question=query)
+            log_caught_failure(logger, e, 40, "搜索失败: %s", e)
+            raise ProcessingError(message=f"搜索执行失败: {str(e)}", question=query) from e
 
     def get_provider_name(self) -> str:
         """获取搜索提供者的名称。

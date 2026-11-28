@@ -273,8 +273,8 @@ def _cost_to_micros(value: object, label: str, *, allow_zero: bool = False) -> i
                 divisor = 10**divisor_exponent
                 quotient, remainder = divmod(coefficient, divisor)
                 micros = quotient + (1 if remainder else 0)
-    except (InvalidOperation, OverflowError, ValueError):
-        raise ValueError(f"invalid {label}") from None
+    except (InvalidOperation, OverflowError, ValueError) as source_error:
+        raise ValueError(f"invalid {label}") from source_error
     if micros > 9_223_372_036_854_775_807:
         raise ValueError(f"{label} exceeds the durable ledger range")
     return micros
@@ -449,8 +449,8 @@ def _canonical_source_urls(value: object) -> list[str]:
                     "",
                 )
             )
-        except ValueError:
-            raise ValueError("invalid source URL") from None
+        except ValueError as source_error:
+            raise ValueError("invalid source URL") from source_error
         if canonical not in result:
             result.append(canonical)
     if not result:
@@ -489,8 +489,8 @@ def _timestamp(value: object, label: str) -> str:
     parsed_value = timestamp[:-1] + "+00:00" if timestamp.endswith("Z") else timestamp
     try:
         parsed = datetime.fromisoformat(parsed_value)
-    except ValueError:
-        raise ValueError(f"invalid {label}") from None
+    except ValueError as source_error:
+        raise ValueError(f"invalid {label}") from source_error
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError(f"invalid {label}")
     return timestamp

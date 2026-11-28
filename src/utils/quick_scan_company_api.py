@@ -67,14 +67,14 @@ class CompanyAgentPublicOperations:
     def __getattr__(self, name):
         try:
             values = object.__getattribute__(self, "_values")
-        except AttributeError:
-            raise AttributeError(name) from None
+        except AttributeError as source_error:
+            raise AttributeError(name) from source_error
         try:
             return values[name]
-        except KeyError:
+        except KeyError as source_error:
             raise AttributeError(
                 f"company agent public operation {name!r} was not requested"
-            ) from None
+            ) from source_error
 
     def __dir__(self):
         return sorted(self._requested)

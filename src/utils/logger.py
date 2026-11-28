@@ -8,7 +8,7 @@ Q05（LLM-08）内容边界：所有处理器经过 :class:`ContentBoundaryForma
 结构化字段与短依据（问题/答案文本按既有约定截断）。
 """
 
-import errno
+import argparse
 import hashlib
 import json
 import logging
@@ -17,23 +17,25 @@ import re
 import sqlite3
 import stat
 import sys
-import time
 from collections import deque
-from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from datetime import datetime
-from functools import wraps
+from functools import partial, wraps
 from pathlib import Path
 from typing import Any, Protocol
 
+from src.utils._execution_file_lock import owner_file_lock
 from src.utils.execution_feedback import (
     DEFAULT_LOG_DIR,
+    FOLDED_AUTH_VALUE,
     PHASE_MESSAGE,
     RECEIPT_MESSAGE,
     emit_execution_observation,
     execution_phase,
     execution_references,
+    public_coordinate,
+    redact_diagnostic_content,
     warn_feedback_unavailable,
 )
 
@@ -59,6 +61,8 @@ def _failure_references(values):
     for key, value in values.items():
         if key not in _REFERENCE_FIELDS or type(value) is not str or not value:
             continue
+        if key in {"run_id", "attempt_id"}:
+            value = public_coordinate(value)
         if (
             re.fullmatch(r"[A-Za-z0-9_.:/@-]{1,200}", value)
             and "://" not in value
@@ -205,6 +209,7 @@ def record_execution_failure(
     logger, error, *, stage, references=None, refusal_code=None, explains_invocation=True
 ):
     """A defective observer cannot replace the business outcome or its cleanup."""
+    _begin_cli(include_control=True)
     context = _FAILURE_CONTEXT.get()
     identity = context
     try:
@@ -250,10 +255,28 @@ def record_execution_failure(
     try:
         if context and explains_invocation:
             context["has_failure"] = True
-        emit_execution_observation(diagnostic, context=identity, fallback=_log_failure_receipt)
+        feedback_context = {**identity, "feedback_control": context.get("feedback_control", False)}
+        emit_execution_observation(
+            diagnostic, context=feedback_context, fallback=_log_failure_receipt
+        )
     except Exception:
         _tracking_incomplete()
     return diagnostic
+
+
+def log_caught_failure(logger, error, level, message, *args):
+    """Keep a recoverable error chain locally without creating a second F4 job."""
+    try:
+        safe_args = tuple(
+            type(arg).__name__ if isinstance(arg, BaseException) else arg for arg in args
+        )
+        cause = build_failure_diagnostic(error, stage="owner.caught")
+        cause["logger"] = logger.name
+        _log_execution_record("execution_cause", cause, level)
+        safe = sanitize_log_text(message % safe_args if safe_args else message)
+        logger.log(level, "%s", safe, stacklevel=2)
+    except Exception:
+        _tracking_incomplete()
 
 
 def _log_failure_receipt(receipt):
@@ -284,7 +307,7 @@ def record_execution_phase(stage, *, references=None, exit_code=None):
         _tracking_incomplete()
 
 
-def observe_arguments(parser, argv=None, *, record_lifecycle=False):
+def observe_arguments(parser, argv=None):
     """Keep enough public argument shape to reproduce a refusal without a secret-bearing argv."""
     context = _FAILURE_CONTEXT.get()
     if not context:
@@ -321,40 +344,83 @@ def observe_arguments(parser, argv=None, *, record_lifecycle=False):
                     item["input_ref"] = hashlib.sha256(value.encode("utf8")).hexdigest()
             shapes.append(item)
         context["options"] = shapes
-        if record_lifecycle and not {"--help", "-h"}.intersection(args):
-            context["record_lifecycle"] = True
-            record_execution_phase("cli.started")
+        _begin_cli()
     except Exception:
         _tracking_incomplete()
 
 
-def observed_command(function):
+def _begin_cli(*, include_control=False):
+    context = _FAILURE_CONTEXT.get()
+    if (
+        not context.get("is_cli")
+        or context.get("record_lifecycle")
+        or context.get("help_requested")
+        or context.get("feedback_control")
+        and not include_control
+    ):
+        return
+    context["record_lifecycle"] = True
+    record_execution_phase("cli.started")
+
+
+class ObservedArgumentParser(argparse.ArgumentParser):
+    """Protect reflected args and bind the original lifecycle before argparse runs."""
+
+    def parse_args(self, args=None, namespace=None):
+        observe_arguments(self, args)
+        return super().parse_args(args, namespace)
+
+    def error(self, message):
+        super().error(redact_diagnostic_content(message))
+
+
+def observed_command(function=None, *, feedback_control=False):
     """Pair CLI exits and early argument failure with the invocation they belong to."""
+    if function is None:
+        return partial(observed_command, feedback_control=feedback_control)
 
     @wraps(function)
     def observed(*args, **kwargs):
+        if _FAILURE_CONTEXT.get():
+            return function(*args, **kwargs)
         token = configure_failure_diagnostics(output=None)
+        context = _FAILURE_CONTEXT.get()
+        context["entry"] = Path(function.__code__.co_filename).name
+        context["is_cli"] = True
+        context["feedback_control"] = feedback_control
+        argv = kwargs.get("argv", args[0] if args else None)
+        context["help_requested"] = bool(
+            {"--help", "-h"}.intersection(sys.argv[1:] if argv is None else argv)
+        )
         try:
-            _FAILURE_CONTEXT.get()["entry"] = Path(function.__code__.co_filename).name
             try:
                 result = function(*args, **kwargs)
             except SystemExit as error:
-                if error.code not in (None, 0) and not _FAILURE_CONTEXT.get().get("has_failure"):
-                    record_execution_failure(None, error, stage="cli.arguments")
+                if error.code not in (None, 0):
+                    _begin_cli(include_control=True)
+                    if not context.get("has_failure"):
+                        record_execution_failure(None, error, stage="cli.arguments")
                 record_execution_phase(
                     "cli.exited", exit_code=error.code if type(error.code) is int else 1
                 )
                 raise
             except KeyboardInterrupt as error:
+                _begin_cli(include_control=True)
                 record_execution_failure(None, error, stage="cli.cancelled")
+                record_execution_phase("cli.exited", exit_code=130)
                 raise
             except Exception as error:
-                if not _FAILURE_CONTEXT.get().get("has_failure"):
+                _begin_cli(include_control=True)
+                if not context.get("has_failure"):
                     record_execution_failure(None, error, stage="cli.run")
                 record_execution_phase("cli.exited", exit_code=1)
                 raise
-            if result and not _FAILURE_CONTEXT.get().get("has_failure"):
-                record_execution_failure(None, SystemExit(result), stage="cli.return")
+            if result:
+                _begin_cli(include_control=True)
+                if not context.get("has_failure"):
+                    record_execution_failure(None, SystemExit(result), stage="cli.return")
+            else:
+                _begin_cli()
             if type(result) is int:
                 record_execution_phase("cli.exited", exit_code=result)
             return result
@@ -364,35 +430,21 @@ def observed_command(function):
     return observed
 
 
+def native_cli_exit(command):
+    try:
+        return command()
+    except Exception as error:
+        if sys.stderr is not None:
+            sys.stderr.write(f"StockQA command failed ({type(error).__name__})\n")
+        return 1
+
+
 # 日志目录
 LOG_DIR = DEFAULT_LOG_DIR
 _DAILY_LOG_MAX_BYTES = 2 * 1024 * 1024
 
 # Q05（LLM-08）单条日志记录最大长度（含 traceback），超出即截断。
 LOG_RECORD_MAX_CHARS = 2000
-
-# Q05（LLM-08）凭据类内容脱敏模式（落盘前应用）。
-_CREDENTIAL_VALUE = r"""(?:"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s,;"'&]+)"""
-_FOLDED_AUTH_VALUE = re.compile(r"[A-Za-z0-9._~+/\-]+=*")
-LOG_REDACTION_PATTERNS = (
-    (
-        re.compile(
-            rf"""(?im)(\b(?:proxy[-_])?authorization["']?[ \t]*[:=][ \t]*)"""
-            rf"(?:(?:bearer|basic)[ \t]*\r?\n[ \t]*{_FOLDED_AUTH_VALUE.pattern}(?=[ \t]*\r?$)"
-            rf"|(?:(?:bearer|basic)[ \t]+)?{_CREDENTIAL_VALUE})"
-        ),
-        r"\1***",
-    ),
-    (re.compile(r"\bsk-[A-Za-z0-9_\-]{6,}"), "sk-***"),
-    (re.compile(r"(?i)\bbearer[ \t:=]+[A-Za-z0-9._~+/\-=]{6,}"), "Bearer ***"),
-    (
-        re.compile(
-            r"""(?i)(\b(?:api[_-]?key|(?:access[_-]?|refresh[_-]?)?token|"""
-            r"""(?:client[_-]?)?secret|password)["']?[ \t]*[=:][ \t]*)""" + _CREDENTIAL_VALUE
-        ),
-        r"\1***",
-    ),
-)
 
 _SUBPROCESS_STDERR_WINDOW = 8192
 # Leave space for the logging prefix without losing the exception at the end.
@@ -401,10 +453,10 @@ _SUBPROCESS_STDERR_CHARS = LOG_RECORD_MAX_CHARS - 256
 
 def sanitize_log_text(text: str, *, truncate: bool = True) -> str:
     """对日志文本执行凭据脱敏与限长（Q05 / LLM-08）。"""
-    for pattern, replacement in LOG_REDACTION_PATTERNS:
-        text = pattern.sub(replacement, text)
+    text = redact_diagnostic_content(text)
     if truncate and len(text) > LOG_RECORD_MAX_CHARS:
-        text = text[:LOG_RECORD_MAX_CHARS] + "...[truncated]"
+        marker = "...[truncated]\n"
+        text = marker + text[-(LOG_RECORD_MAX_CHARS - len(marker)) :]
     return text
 
 
@@ -440,7 +492,7 @@ def subprocess_stderr_excerpt(stderr: bytes | str | _StderrStream | None) -> str
             (index for index, line in enumerate(lines) if line.strip() and not line[0].isspace()),
             len(lines),
         )
-        if first_complete < len(lines) and _FOLDED_AUTH_VALUE.fullmatch(
+        if first_complete < len(lines) and FOLDED_AUTH_VALUE.fullmatch(
             lines[first_complete].strip()
         ):
             # A malformed fold may start with an unindented credential after
@@ -449,6 +501,25 @@ def subprocess_stderr_excerpt(stderr: bytes | str | _StderrStream | None) -> str
         text = "".join(lines[first_complete:])
     safe = sanitize_log_text(text, truncate=False).strip()
     return safe[-_SUBPROCESS_STDERR_CHARS:] or "<empty>"
+
+
+def log_native_refusal(logger, code, returncode, stderr):
+    """Preserve a fixed owner refusal and a redacted stderr tail in both views."""
+    try:
+        tail = subprocess_stderr_excerpt(stderr)
+        _log_execution_record(
+            "owner_process_failure",
+            {
+                "code": code,
+                "exit_code": returncode,
+                "stderr_tail": tail,
+                "references": _failure_references(_FAILURE_CONTEXT.get()),
+            },
+            logging.ERROR,
+        )
+        logger.error("%s exit_code=%d stderr=%s", code, returncode, tail)
+    except Exception:
+        _tracking_incomplete()
 
 
 class ContentBoundaryFormatter(logging.Formatter):
@@ -461,31 +532,6 @@ class ContentBoundaryFormatter(logging.Formatter):
         )
 
 
-@contextmanager
-def _log_writer_lock(path: Path) -> Iterator[None]:
-    """Serialize size, rotation and append across all writers of a daily file."""
-    with path.open("a+b") as handle:
-        handle.seek(0)
-        deadline = time.monotonic() + 2
-        while True:
-            try:
-                if sys.platform == "win32":
-                    import msvcrt
-
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError as error:
-                if error.errno not in (errno.EACCES, errno.EAGAIN) or time.monotonic() >= deadline:
-                    raise
-                time.sleep(0.02)
-        # Closing the descriptor releases the lock, including on process exit.
-        yield
-
-
 class _DailyFileHandler(logging.Handler):
     """Keep the active log and one recent segment for each existing log date."""
 
@@ -495,7 +541,7 @@ class _DailyFileHandler(logging.Handler):
         self._archive = self._active.with_suffix(".log.1")
         self._lock = self._active.with_suffix(".log.lock")
         # Detect an unavailable sink at setup so get_logger keeps its console fallback.
-        with _log_writer_lock(self._lock), self._active.open("ab"):
+        with owner_file_lock(self._lock), self._active.open("ab"):
             pass
 
     def _rotate(self, incoming_bytes: int) -> None:
@@ -513,9 +559,13 @@ class _DailyFileHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         try:
             body = (self.format(record) + "\n").replace("\n", os.linesep).encode("utf-8")
-            with _log_writer_lock(self._lock):
+            with owner_file_lock(self._lock):
                 self._rotate(len(body))
-                with self._active.open("ab") as sink:
+                with self._active.open("a+b") as sink:
+                    if sink.seek(0, os.SEEK_END):
+                        sink.seek(-1, os.SEEK_END)
+                        if sink.read(1) != b"\n":
+                            sink.write(os.linesep.encode("ascii"))
                     sink.write(body)
         except Exception:
             # Logging's default error handler can echo the original, unredacted record.
@@ -585,7 +635,7 @@ def get_logger(
             warn_feedback_unavailable("logging tracking incomplete")
 
     # 添加控制台处理器
-    console_stream = sys.stderr if file_unavailable or sys.stdout is None else sys.stdout
+    console_stream = sys.stderr
     if (log_to_console or file_unavailable) and console_stream is not None:
         console_handler = logging.StreamHandler(console_stream)
         console_handler.setLevel(level)

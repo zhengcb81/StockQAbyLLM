@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
@@ -15,6 +14,13 @@ from pathlib import Path
 from typing import cast
 
 from src.utils._quick_scan_owner_io import deny_network
+from src.utils.execution_feedback import runtime_history
+from src.utils.logger import (
+    ObservedArgumentParser,
+    native_cli_exit,
+    observed_command,
+    record_execution_failure,
+)
 from src.utils.quick_scan_feedback_observation import (
     FAILED_SETTLED,
     OWNER,
@@ -353,8 +359,9 @@ def _submit(
         return result
 
 
+@observed_command(feedback_control=True)
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = ObservedArgumentParser(description=__doc__)
     parser.add_argument(
         "--ledger", type=Path, help="explicitly supplied original ledger for historical replay"
     )
@@ -373,8 +380,6 @@ def main(argv: list[str] | None = None) -> int:
     sys.addaudithook(deny_network)
     try:
         if args.kind == "runtime-history":
-            from src.utils.execution_feedback import runtime_history
-
             response = runtime_history(
                 args.run_id,
                 args.attempt_id,
@@ -408,11 +413,12 @@ def main(argv: list[str] | None = None) -> int:
         TypeError,
         ValueError,
         sqlite3.Error,
-    ):
+    ) as error:
+        record_execution_failure(None, error, stage="owner.local.feedback")
         parser.exit(2, "StockQA feedback action unavailable or invalid\n")
     print(json.dumps(response, ensure_ascii=True, allow_nan=False))
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(native_cli_exit(main))

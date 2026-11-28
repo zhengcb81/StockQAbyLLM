@@ -611,7 +611,7 @@ class ResearchChatSession:
                     receipt["usage_parse_error"] = type(usage_error).__name__
             receipt["request_payload_sha256"] = _sha(body)
             permit.record_failure(receipt)
-            raise LLMTransportAttemptError(type(error).__name__, receipt) from None
+            raise LLMTransportAttemptError(type(error).__name__, receipt) from error
         observation, usage = _usage(payload)
         reported_model = payload.get("model") if isinstance(payload, dict) else None
         reported_id = payload.get("id") if isinstance(payload, dict) else None
@@ -760,7 +760,7 @@ class ResearchChatSession:
                 type(error).__name__,
                 receipt,
                 diagnostic,
-            ) from None
+            ) from error
         from src.utils.quick_scan_research_output import (
             api_research_output_visible_sha256 as visible_output_sha256,
         )

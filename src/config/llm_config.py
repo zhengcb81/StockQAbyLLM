@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
 from src.config.settings import DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT
-from src.utils.logger import get_logger
+from src.utils.logger import get_logger, log_caught_failure
 
 logger = get_logger(__name__)
 
@@ -46,10 +46,10 @@ class LLMConfig:
                 self.config = json.load(f)
             logger.info("成功加载 LLM 配置文件: %s", self.config_file)
         except json.JSONDecodeError as e:
-            logger.error("配置文件 JSON 格式错误: %s", e)
+            log_caught_failure(logger, e, 40, "配置文件 JSON 格式错误: %s", e)
             self.config = {"default_provider": "deepseek", "providers": {}}
         except (OSError, ValueError) as e:
-            logger.error("加载配置文件失败: %s", e)
+            log_caught_failure(logger, e, 40, "加载配置文件失败: %s", e)
             self.config = {"default_provider": "deepseek", "providers": {}}
 
     def get_default_provider(self) -> str:

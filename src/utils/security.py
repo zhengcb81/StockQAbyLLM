@@ -126,8 +126,8 @@ def sanitize_path(path_str: str, base_dir: Optional[str] = None) -> str:
             # 验证是否在基础目录下
             resolved.relative_to(base)
             return str(resolved)
-        except ValueError:
-            raise ValueError(f"路径 '{path_str}' 尝试逃逸基础目录 '{base_dir}'")
+        except ValueError as source_error:
+            raise ValueError(f"路径 '{path_str}' 尝试逃逸基础目录 '{base_dir}'") from source_error
 
     return str(clean_path.resolve())
 

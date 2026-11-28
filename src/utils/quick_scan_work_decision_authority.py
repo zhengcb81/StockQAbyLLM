@@ -14,7 +14,7 @@ from src.interfaces.quick_scan_work_values import (
     budget_policy_projection as _budget_policy_projection,
 )
 
-from .logger import subprocess_stderr_excerpt
+from .logger import log_native_refusal
 from .quick_scan_known_outcome_journal import (
     OwnerWorkDecisionAuthority,
     OwnerWorkDecisionGrant,
@@ -158,14 +158,13 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
                 timeout=80,
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                stdin=subprocess.DEVNULL,
             )  # nosec B603
         except (OSError, subprocess.TimeoutExpired) as error:
             raise OwnerRefreshRejected("owner_work_native_unavailable") from error
         if result.returncode != 0 or len(result.stdout) > MAX_BYTES:
-            _logger.error(
-                "owner_work_native_rejected exit_code=%d stderr=%s",
-                result.returncode,
-                subprocess_stderr_excerpt(result.stderr),
+            log_native_refusal(
+                _logger, "owner_work_native_rejected", result.returncode, result.stderr
             )
             raise OwnerRefreshRejected("owner_work_native_rejected")
         try:

@@ -1,12 +1,12 @@
 """Fixed local inspect CLI; trusted deployment paths, no keys/model calls."""
 
-import argparse
 import json
 import sqlite3
 from pathlib import Path
 
 from src.utils.logger import (
-    observe_arguments,
+    ObservedArgumentParser,
+    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -25,7 +25,7 @@ def read(path):
 
 @observed_command
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = ObservedArgumentParser(description=__doc__)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--request", type=Path, required=True)
@@ -39,7 +39,6 @@ def main(argv=None):
         type=Path,
         help="Fixed owner deployment reference supplied by native owner policy1.4 only",
     )
-    observe_arguments(parser, argv)
     args = parser.parse_args(argv)
     try:
         request = read(args.request)
@@ -82,4 +81,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(native_cli_exit(main))

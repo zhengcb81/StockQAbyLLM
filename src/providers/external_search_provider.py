@@ -465,7 +465,7 @@ class ExternalSearchProvider:
             raise
         except Exception as error:
             receipt["failure_type"] = type(error).__name__
-            raise ExternalSearchTransportError(receipt) from None
+            raise ExternalSearchTransportError(receipt) from error
         finally:
             if response is not None:
                 response.close()
