@@ -5,3 +5,4 @@
 - 本机对应收据为 sqlite-native-final.xml、public-boundaries-final.xml、paid-reuse-final.xml，类型检查覆盖 130 源文件。上述收据在 C:/Temp/s6a/q31-proof。
 - old-original101 专项测试依赖另外授权的隔离数据集，本轮未启用，依旧按其原有显式 fixture 执行。历史付费状态由本仓可复现临时库与正常 F4 冷读接口验证。
 - 当前交付状态为候选待总控独审及发布。
+- 第二轮独审问题已复现并修复。loan-lifetime-red.xml 的 7 项确认旧候选实际越界，loan-lifetime-green.xml 的 40 项全部通过，包含原冻结问组、独立 WAL、借用与关闭。既有读写回执和返回协议维持原组成。新冻结候选待独审复验。

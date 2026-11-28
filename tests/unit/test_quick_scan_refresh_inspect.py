@@ -264,6 +264,67 @@ def test_closed_loan_cursor_and_overlapping_loan_cannot_write(tmp_path):
     assert ledger.path.read_bytes() == before
 
 
+def test_read_connection_does_not_export_raw_owner_handle(tmp_path):
+    ledger, _, _, _ = setup(tmp_path)
+    with closing(ledger.connect()) as write_owner:
+        write_owner.execute("BEGIN IMMEDIATE")
+        with closing(ReadOnlyWorkView.from_transaction(ledger.path, write_owner).connect()) as port:
+            assert not hasattr(port, "_read_owner_connection")
+            assert not hasattr(port.cursor(), "connection")
+        assert write_owner.in_transaction
+        write_owner.rollback()
+
+
+def test_nested_read_loan_cannot_outlive_parent_or_close_real_write_owner(tmp_path):
+    ledger, _, item, _ = setup(tmp_path)
+    work_id = item["work_item_id"]
+    before = ledger.path.read_bytes()
+    with closing(ledger.connect()) as write_owner:
+        write_owner.execute("BEGIN IMMEDIATE")
+        write_owner.execute(
+            "UPDATE work_item SET status='uncertain' WHERE work_item_id=?", (work_id,)
+        )
+        with closing(
+            ReadOnlyWorkView.from_transaction(ledger.path, write_owner).connect()
+        ) as parent:
+            view = ReadOnlyWorkView.from_transaction(ledger.path, parent)
+            with closing(view.connect()) as child:
+                assert view.get_item(work_id)["status"] == "uncertain"
+            assert parent.in_transaction
+
+            with closing(view.connect()) as child:
+                assert child.execute("SELECT status FROM work_item").fetchone()[0] == "uncertain"
+                parent.close()
+                with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                    child.execute("SELECT status FROM work_item")
+                with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                    view.get_item(work_id)
+        assert write_owner.in_transaction
+        assert write_owner.execute("PRAGMA query_only").fetchone()[0] == 0
+        write_owner.execute(
+            "UPDATE work_item SET status='pending' WHERE work_item_id=?", (work_id,)
+        )
+        write_owner.rollback()
+    assert ledger.path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [lambda c: c.fetchone(), lambda c: c.fetchmany(), lambda c: c.fetchall(), iter, next],
+)
+def test_cursor_cannot_read_after_loan_closes_even_while_write_owner_lives(tmp_path, operation):
+    ledger, _, _, _ = setup(tmp_path)
+    with closing(ledger.connect()) as write_owner:
+        write_owner.execute("BEGIN IMMEDIATE")
+        with closing(ReadOnlyWorkView.from_transaction(ledger.path, write_owner).connect()) as port:
+            with closing(port.execute("SELECT status FROM work_item")) as cursor:
+                port.close()
+                with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                    operation(cursor)
+        assert write_owner.in_transaction
+        write_owner.rollback()
+
+
 def test_read_only_view_exposes_queries_and_no_writer_factory_methods(tmp_path):
     ledger, request, item, policy = setup(tmp_path)
     view = ReadOnlyWorkView(ledger.path)

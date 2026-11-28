@@ -799,9 +799,13 @@ def _unmapped_run_scan_pairs(context: dict, refs) -> set:
 class _ReadOnlyCursor:
     __slots__ = ("__cursor", "__connection")
 
-    def __init__(self, cursor, connection):
+    def __init__(self, cursor: sqlite3.Cursor, connection: _Borrowed) -> None:
         self.__cursor = cursor
         self.__connection = connection
+
+    def __active_cursor(self) -> sqlite3.Cursor:
+        self.__connection._require_open()
+        return self.__cursor
 
     def execute(self, sql, parameters=()):
         self.__connection._execute(self.__cursor.execute, sql, parameters)
@@ -814,34 +818,35 @@ class _ReadOnlyCursor:
         raise sqlite3.OperationalError("read-only view does not allow executescript")
 
     def fetchone(self):
-        return self.__cursor.fetchone()
+        return self.__active_cursor().fetchone()
 
     def fetchmany(self, size=None):
-        return self.__cursor.fetchmany() if size is None else self.__cursor.fetchmany(size)
+        return self.__active_cursor().fetchmany() if size is None else self.__cursor.fetchmany(size)
 
     def fetchall(self):
-        return self.__cursor.fetchall()
+        return self.__active_cursor().fetchall()
 
     @property
     def description(self):
-        return self.__cursor.description
+        return self.__active_cursor().description
 
     @property
     def rowcount(self):
-        return self.__cursor.rowcount
+        return self.__active_cursor().rowcount
 
     @property
     def lastrowid(self):
-        return self.__cursor.lastrowid
+        return self.__active_cursor().lastrowid
 
     def close(self):
         self.__cursor.close()
 
     def __iter__(self):
+        self.__connection._require_open()
         return self
 
     def __next__(self):
-        return next(self.__cursor)
+        return next(self.__active_cursor())
 
 
 def _assert_read_only_sql(sql, *, owns_transaction):
@@ -923,6 +928,7 @@ class _Borrowed:
         "__closed",
         "__owns_connection",
         "__writer_loan",
+        "__parent",
     )
 
     def __init__(
@@ -931,18 +937,33 @@ class _Borrowed:
         *,
         owns_connection: bool = False,
         writer_loan: bool = False,
+        parent: _Borrowed | None = None,
     ) -> None:
         self.__connection = connection
-        self.__query_only_before = int(connection.execute("PRAGMA query_only").fetchone()[0])
         self.__closed = False
         self.__owns_connection = owns_connection
         self.__writer_loan = writer_loan
-        if self.__query_only_before == 0:
-            connection.execute("PRAGMA query_only=ON")
+        self.__parent = parent
+        self.__query_only_before: int | None = None
+        if parent is None:
+            self.__query_only_before = connection.execute("PRAGMA query_only").fetchone()[0]
+            if self.__query_only_before == 0:
+                connection.execute("PRAGMA query_only=ON")
+
+    def _require_open(self) -> None:
+        current: _Borrowed | None = self
+        while current is not None:
+            if current.__closed:
+                raise sqlite3.ProgrammingError("read-only view connection is closed")
+            current = current.__parent
+
+    def _read_loan(self) -> _Borrowed:
+        """Issue a dependent capability without giving its holder the SQLite handle."""
+        self._require_open()
+        return _Borrowed(self.__connection, writer_loan=self.__writer_loan, parent=self)
 
     def _execute(self, execute, sql, parameters):
-        if self.__closed:
-            raise sqlite3.ProgrammingError("read-only view connection is closed")
+        self._require_open()
         _assert_read_only_sql(sql, owns_transaction=self.__owns_connection)
         writer_enabled = (
             self.__writer_loan and not self.__connection.execute("PRAGMA query_only").fetchone()[0]
@@ -959,8 +980,7 @@ class _Borrowed:
         return _ReadOnlyCursor(self._execute(self.__connection.execute, sql, parameters), self)
 
     def cursor(self):
-        if self.__closed:
-            raise sqlite3.ProgrammingError("read-only view connection is closed")
+        self._require_open()
         return _ReadOnlyCursor(self.__connection.cursor(), self)
 
     def executemany(self, sql, parameters):
@@ -971,25 +991,20 @@ class _Borrowed:
 
     @property
     def in_transaction(self):
+        self._require_open()
         return self.__connection.in_transaction
 
     def close(self):
         if self.__closed:
             return
+        self.__closed = True
         if self.__query_only_before == 0:
             self.__connection.execute("PRAGMA query_only=OFF")
-        self.__closed = True
         if self.__owns_connection:
             self.__connection.close()
 
-    def _read_owner_connection(self) -> sqlite3.Connection:
-        if self.__closed:
-            raise sqlite3.ProgrammingError("read-only view connection is closed")
-        return self.__connection
-
     def __enter__(self):
-        if self.__closed:
-            raise sqlite3.ProgrammingError("read-only view connection is closed")
+        self._require_open()
         return self
 
     def __exit__(self, exc_type, exc, traceback):
@@ -1017,19 +1032,17 @@ class ReadOnlySQLiteEngine:
             ):
                 raise ValueError("refresh_executor_store_unavailable")
         self.path = raw_path.resolve()
-        self.__connection: sqlite3.Connection | None = None
+        self.__connection: sqlite3.Connection | _Borrowed | None = None
         self.__writer_loan = False
         if not self.path.is_file() or any(p.exists() and not p.is_file() for p in sidecars):
             raise ValueError("refresh_executor_store_unavailable")
 
     def borrow_transaction(self, connection: sqlite3.Connection | SQLiteReadConnection) -> None:
         """Read the current owner's pending state within its existing transaction."""
-        if isinstance(connection, _Borrowed):
-            connection = connection._read_owner_connection()
-        if not isinstance(connection, sqlite3.Connection):
+        if not isinstance(connection, (sqlite3.Connection, _Borrowed)):
             raise TypeError("read-only SQLite connection port required")
         self.__connection = connection
-        self.__writer_loan = True
+        self.__writer_loan = isinstance(connection, sqlite3.Connection)
 
     @staticmethod
     def __validate(connection: sqlite3.Connection) -> None:
@@ -1052,8 +1065,11 @@ class ReadOnlySQLiteEngine:
             raise
 
     def connect(self) -> _Borrowed:
-        if self.__connection is not None:
-            return _Borrowed(self.__connection, writer_loan=self.__writer_loan)
+        source = self.__connection
+        if isinstance(source, _Borrowed):
+            return source._read_loan()
+        if source is not None:
+            return _Borrowed(source, writer_loan=self.__writer_loan)
         connection = self.__open()
         try:
             self.__validate(connection)
