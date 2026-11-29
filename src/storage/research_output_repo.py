@@ -11,6 +11,10 @@ from src.interfaces.research_visible_output import (
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import read_attempt_response
+from src.storage.work_schema_research import (
+    VISIBLE_OUTPUT_RECOVERY_SCHEMA_VERSION,
+    VISIBLE_OUTPUT_SCHEMA_VERSION,
+)
 
 
 def _source(connection: SQLiteReadConnection, attempt_id: str) -> dict:
@@ -172,16 +176,21 @@ def read_visible_output(connection: SQLiteReadConnection, reference: str) -> dic
     """Resolve an immutable recorded output by native or provider attempt ID."""
     if not isinstance(reference, str) or not reference or len(reference) > 300:
         raise ValueError("research_visible_reference_invalid")
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if version < VISIBLE_OUTPUT_SCHEMA_VERSION:
+        return None
     rows = connection.execute(
         "SELECT * FROM quick_scan_research_visible_output WHERE attempt_id=? OR provider_attempt_id=?",
         (reference, reference),
     ).fetchall()
-    recovery_rows = connection.execute(
-        "SELECT recovery.* FROM quick_scan_research_visible_output_recovery recovery "
-        "JOIN quick_scan_attempt_response source USING(attempt_id) "
-        "WHERE recovery.attempt_id=? OR source.provider_attempt_id=?",
-        (reference, reference),
-    ).fetchall()
+    recovery_rows: list[sqlite3.Row] = []
+    if version >= VISIBLE_OUTPUT_RECOVERY_SCHEMA_VERSION:
+        recovery_rows = connection.execute(
+            "SELECT recovery.* FROM quick_scan_research_visible_output_recovery recovery "
+            "JOIN quick_scan_attempt_response source USING(attempt_id) "
+            "WHERE recovery.attempt_id=? OR source.provider_attempt_id=?",
+            (reference, reference),
+        ).fetchall()
     # Resolve uniqueness across both projections. The same attempt may have a
     # canonical projection and its recovery journal; distinct attempts sharing
     # a provider ID remain ambiguous regardless of which projection survived.

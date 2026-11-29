@@ -1680,12 +1680,6 @@
       "signal": "deferred-import:src.utils.quick_scan_question_pack_journal"
     },
     {
-      "count": 1,
-      "path": "src/utils/quick_scan_owner_budget_continuation_v15.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_research_intent"
-    },
-    {
       "count": 2,
       "path": "src/utils/quick_scan_owner_refresh.py",
       "rule": "AT-06",
@@ -2040,7 +2034,7 @@
       "signal": "deferred-import:src.utils.quick_scan_refresh_admission"
     },
     {
-      "count": 3,
+      "count": 2,
       "path": "src/utils/quick_scan_research_intent.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.interfaces.quick_scan_work_values"
@@ -2502,7 +2496,7 @@
       "signal": "sqlite-connection-outside-owner"
     },
     {
-      "count": 11,
+      "count": 10,
       "path": "src/utils/quick_scan_owner_budget_continuation_v15.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
@@ -2616,7 +2610,7 @@
       "signal": "literal-sql-outside-owner"
     },
     {
-      "count": 18,
+      "count": 16,
       "path": "src/utils/quick_scan_saved_research_publication.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"

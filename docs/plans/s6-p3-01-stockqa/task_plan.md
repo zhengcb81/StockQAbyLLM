@@ -187,3 +187,10 @@ The direct read dependency on the write-facade module remains open. Move the dur
 - [x] Give shared work-history queries and read-only ledger transactions a native ownership boundary. Retain both original published entry points and the writer's native transaction behavior.
 - [x] Move the original refresh policy, decision, exposure and continuation allocation queries to storage. Keep legitimate policy, identity, budget and evidence refusals, and the exact known and uncertain fee states.
 - [ ] ROOT independent review and dual-platform CI on the frozen candidate. The remaining 8-member and 6-member dependencies and full M10 installed validation stay open.
+
+## Retained and saved native research proofs
+
+- [x] Reproduce legacy sender dependency on both original v24 archive copies before changing code. Verify the public retained-work operation and the actual saved-research decision CLI with provider, send, write and network paths unavailable.
+- [x] Verify original intent, work membership, native receipt, provided context and stored output in one native read snapshot. Preserve the sender's existing duplicate-send protection through the same read capability.
+- [x] Resolve original visible output from the schema that was actually written. Preserve v23–v25 reads and current recovery-table verification without migrating or rewriting the archive. Preserve unknown accounting state.
+- [ ] Independent review and exact hosted CI. The residual 8-member and 6-member components and full installed M10 exit stay open.

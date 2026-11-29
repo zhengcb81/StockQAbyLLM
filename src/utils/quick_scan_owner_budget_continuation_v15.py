@@ -11,6 +11,10 @@ import json
 import sqlite3
 from pathlib import Path
 
+from src.storage.research_intent_repo import (
+    read_original_intent_response,
+    research_intent_links_for_attempt,
+)
 from src.storage.work_ledger_queries import ReadOnlyWorkView
 
 from .quick_scan_owner_budget_continuation import (
@@ -51,9 +55,6 @@ def native_projection(connection, path, row):
     )
     from .quick_scan_question_pack_journal import (
         api_question_pack_journal_read as read_pack,
-    )
-    from .quick_scan_research_intent import (
-        api_research_intent_get_response as get_intent_response,
     )
 
     view = _read_view(connection, path)
@@ -116,16 +117,16 @@ def native_projection(connection, path, row):
                 ),
             )
         )
-    intent_rows = connection.execute(
-        "SELECT * FROM quick_scan_research_intent WHERE native_attempt_id=?", (ref,)
-    ).fetchall()
+    intent_rows = research_intent_links_for_attempt(connection, ref)
     if len(intent_rows) > 1:
         raise ValueError("owner_exposure_ambiguous_native_intent")
     intent = None
     if intent_rows:
         source = intent_rows[0]
-        verified = get_intent_response(view, source["task_sha256"], source["intent_sha256"])
-        if not members or verified["work_item_ids"] != sorted(ids):
+        verified = read_original_intent_response(
+            connection, source["task_sha256"], source["intent_sha256"]
+        )
+        if not members or verified is None or verified["work_item_ids"] != sorted(ids):
             raise ValueError("owner_exposure_native_intent_members_changed")
         intent = {
             k: source[k]

@@ -19,6 +19,10 @@ from typing import Callable
 from src.storage import research_checkpoint_repo
 from src.storage.attempt_repo import read_final_checkpoint_response
 from src.storage.budget_ledger_repo import validate_original_decision_policy
+from src.storage.research_intent_repo import (
+    read_original_intent_response,
+    research_intent_hashes_for_sdk,
+)
 from src.storage.work_ledger_queries import ReadOnlyWorkView
 from src.utils.quick_scan_component_api import supports_public_api_operations
 
@@ -27,12 +31,6 @@ from .quick_scan_known_outcome_journal import (
 )
 from .quick_scan_known_outcome_journal import (
     derive_original_physical_receipt,
-)
-from .quick_scan_owner_budget_continuation_v15 import (
-    api_owner_budget_continuation_v15_read_view as _read_view,
-)
-from .quick_scan_research_intent import (
-    api_research_intent_get_response as get_intent_response,
 )
 from .quick_scan_result_outbox import (
     canonical_bytes,
@@ -75,14 +73,13 @@ def _derive(store, connection, bundle, sdk_id, key):
     task = _task(bundle)
     if not isinstance(key, str) or not key or len(key) > 160:
         _reject("action_key_invalid")
-    view = _read_view(connection, store.path)
-    rows = connection.execute(
-        "SELECT i.intent_sha256 FROM quick_scan_research_intent i JOIN quick_scan_attempt_response r ON r.attempt_id=i.native_attempt_id WHERE i.task_sha256=? AND json_extract(r.receipt_json,'$.attempt_id')=?",
-        (canonical_sha256(task["raw"]), sdk_id),
-    ).fetchall()
-    if len(rows) != 1:
+    view = ReadOnlyWorkView.from_transaction(store.path, connection)
+    task_sha256 = canonical_sha256(task["raw"])
+    candidates = research_intent_hashes_for_sdk(connection, task_sha256, sdk_id)
+    if len(candidates) != 1:
         _reject("original_task_native_intent_required")
-    original = get_intent_response(view, canonical_sha256(task["raw"]), rows[0][0])
+    intent_sha256 = candidates[0]
+    original = read_original_intent_response(connection, task_sha256, intent_sha256)
     if original is None or not original.get("native_receipt") or not original.get("visible_output"):
         _reject("safe_native_response_required")
     receipt = original["native_receipt"]
@@ -208,7 +205,7 @@ def _derive(store, connection, bundle, sdk_id, key):
         task_bundle_sha256=hashlib.sha256(bundle).hexdigest(),
         execution_profile_sha256=task["raw"]["execution_profile_sha256"],
         native_sdk_id=sdk_id,
-        native_intent_sha256=rows[0][0],
+        native_intent_sha256=intent_sha256,
         safe_payload_sha256=connection.execute(
             "SELECT payload_sha256 FROM quick_scan_research_visible_output WHERE attempt_id=?",
             (visible["attempt_id"],),
@@ -356,7 +353,7 @@ def publish_saved_research(
             api_delivery_seal_complete_package as _complete_package,
         )
 
-        view = _read_view(con, store.path)
+        view = ReadOnlyWorkView.from_transaction(store.path, con)
         packages = []
         for wid in saved:
             package, missing = _complete_package(view, wid, c06_authority)
@@ -444,13 +441,9 @@ def derive_publication_inspection(path, intent, *, policy, task_path, deployment
     native_dependencies(deployment)
     view = ReadOnlyWorkView(path)
     task_bundle = task_path.read_bytes()
-    value = derive_publication(
-        view,
-        task_bundle,
-        sdk_id=intent["sdk_id"],
-        idempotency_key=intent["idempotency_key"],
-    )
-    return inspect_publication(path, value["request"], policy=policy, task_bundle=task_bundle)
+    with view.inspection_transaction() as connection:
+        value = _derive(view, connection, task_bundle, intent["sdk_id"], intent["idempotency_key"])
+        return _publication_inspection(connection, value, value["request"], policy=policy)
 
 
 def inspect_publication(path, request, *, policy, task_bundle, deployment=None):
@@ -458,18 +451,18 @@ def inspect_publication(path, request, *, policy, task_bundle, deployment=None):
         native_dependencies(deployment)
     view = ReadOnlyWorkView(path)
     pub = request.get("publication", {})
-    value = derive_publication(
-        view,
-        task_bundle,
-        sdk_id=pub.get("native_sdk_id"),
-        idempotency_key=request.get("idempotency_key"),
-    )
+    with view.inspection_transaction() as connection:
+        value = _derive(
+            view, connection, task_bundle, pub.get("native_sdk_id"), request.get("idempotency_key")
+        )
+        return _publication_inspection(connection, value, request, policy=policy)
+
+
+def _publication_inspection(connection, value, request, *, policy):
     if value["request"] != request:
         _reject("executor_original_request_mismatch")
-    with closing(view.connect()) as con:
-        con.execute("BEGIN")
-        for member in value["members"]:
-            validate_original_decision_policy(con, policy, member["physical"])
+    for member in value["members"]:
+        validate_original_decision_policy(connection, policy, member["physical"])
     return dict(
         protocol="stockqa.work_decision_inspection/1.2.0",
         request=copy.deepcopy(request),

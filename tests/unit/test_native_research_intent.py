@@ -200,3 +200,87 @@ def test_foreign_intent_work_rejected_before_native_reservation(tmp_path, transp
                 )
         assert store.get_quick_scan_budget_status("research-test")["requests"] == 0
     assert not transport[1]
+
+
+def test_cold_v25_research_proof_preserves_old_paid_attempt(tmp_path, transport):
+    import json
+    import sqlite3
+    import subprocess
+    import sys
+    from contextlib import closing
+
+    wire, sent = transport
+    wire.payloads = [response()]
+    with budget(tmp_path) as store:
+        member = _members(store, count=1)[0]
+        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind_intent(
+            store, "a" * 64, "b" * 64, [member["work_item_id"]]
+        ):
+            first = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+                user_context="one"
+            )
+    before_budget = store.get_quick_scan_budget_status("research-test")
+    assert before_budget["requests"] == 1 and before_budget["spent_micros"] == 1000
+    original = get_intent_response(store, "a" * 64, "b" * 64)
+    with closing(sqlite3.connect(store.path)) as connection:
+        # v25 predates the provided-context field and v27 recovery table.
+        connection.execute(
+            "ALTER TABLE quick_scan_research_intent DROP COLUMN provided_context_json"
+        )
+        connection.execute("DROP TABLE quick_scan_research_visible_output_recovery")
+        connection.execute("PRAGMA user_version=25")
+        connection.commit()
+    baseline = store.path.read_bytes()
+
+    program = """
+import importlib.abc
+import json
+import socket
+import sqlite3
+import sys
+
+class NoSender(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in {
+            'src.utils.quick_scan_research_intent',
+            'src.utils.quick_scan_work_transport',
+            'src.utils.quick_scan_work_store',
+        } or fullname.startswith('src.providers'):
+            raise AssertionError('original proof loaded sender: ' + fullname)
+
+connect = sqlite3.connect
+def read_only(database, *args, **kwargs):
+    if database != ':memory:':
+        assert kwargs.get('uri') and str(database).endswith('?mode=ro'), database
+    return connect(database, *args, **kwargs)
+
+def no_send(*args, **kwargs):
+    raise AssertionError('original proof cannot dispatch or construct a writer')
+
+sys.meta_path.insert(0, NoSender())
+sqlite3.connect = read_only
+socket.create_connection = no_send
+from src.storage.sqlite_engine import WriteSQLiteEngine
+WriteSQLiteEngine.__init__ = no_send
+
+from src.storage.work_ledger_queries import ReadOnlyWorkView
+view = ReadOnlyWorkView(sys.argv[1])
+proof = view.research_intents().response('a' * 64, 'b' * 64)
+print(json.dumps([proof, view.get_quick_scan_budget_status('research-test')]))
+"""
+    completed = subprocess.run(
+        [sys.executable, "-B", "-c", program, str(store.path)],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=30,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert completed.returncode == 0, completed.stderr
+    proof, budget_after = json.loads(completed.stdout)
+    assert proof == original
+    assert proof["native_receipt"]["attempt_id"] == first["receipt"]["attempt_id"]
+    assert proof["work_item_ids"] == [member["work_item_id"]]
+    assert budget_after == before_budget
+    assert store.path.read_bytes() == baseline
+    assert len(sent) == 1

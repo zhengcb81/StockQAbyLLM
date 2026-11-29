@@ -61,7 +61,7 @@ class WorkLedgerReadQueries:
     ) -> None:
         self.__open_query_connection = open_query_connection
         self.__open_snapshot_connection = open_snapshot_connection
-        self.__research_intent_queries = ResearchIntentQueries(open_query_connection)
+        self.__research_intent_queries = ResearchIntentQueries(open_snapshot_connection)
         self.__archive = WorkArchiveQueries(open_snapshot_connection, self.checkpoint_record)
 
     def get_standard_answer(self, work_item_id: str) -> Optional[dict]:

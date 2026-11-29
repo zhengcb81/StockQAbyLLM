@@ -201,3 +201,9 @@ The original decision facade leaves the existing 13-member source component. Thr
 The public refresh query and owner-control route needed a read-only ledger snapshot, but their query base lived in the module for migration, write transactions, leases and dispatch. The original retained budget and owner control became unreadable without loading the writer. Direct SELECTs in the application also exposed unrelated budget, allocation and decision table layout.
 
 The shared native query base now belongs to storage. The existing writer consumes it and retains its write owner; the refresh, related read capabilities and owner-control CLI open the read-only native route. Native leaves select the original policy, decisions, exposure and allocation. The application computes the same business quote and control result from those readings. The original snapshot, registered successor, budget and retry semantics are preserved.
+
+## Original research proof was implemented in the sender
+
+V15 exposure and saved-research publication loaded the module that binds and dispatches a research intent. They only needed the original member, pack, receipt and output evidence. An independent failure appeared on the original schema 24 exposure archive because its read path unconditionally accessed the recovery table introduced in version 27.
+
+The native ledger now verifies original proof in one snapshot independently of the sender. Retention and the publication read operation reuse the same evidence, including validated original membership, payload and receipt hashes. Publication checks the original selected request and policy on that snapshot. Version 23–25 visible output retains the same original evidence validation without scanning for an absent recovery table. Current ledgers still reject ambiguous or inconsistent evidence across both sources. The original authority, dispatch, settlement and source binding rules continue to apply.

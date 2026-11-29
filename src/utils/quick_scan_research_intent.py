@@ -100,51 +100,8 @@ def bind_intent(
 
 
 def get_intent_response(store, task_sha256, intent_sha256):
-    """Only original DB rows are returned, including a truthful missing output."""
-    from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
-
-    _sha256(task_sha256, "research task hash")
-    _sha256(intent_sha256, "research intent hash")
-    matched = store.research_intents().lookup(task_sha256, intent_sha256)
-    if matched is None:
-        return None
-    row = matched.record
-    binding = binding_from_row(row)
-    members = binding["work_item_ids"]
-    single = matched.single_work_item_id
-    pack = matched.physical_pack_id
-    if (single is None) == (pack is None):
-        raise ValueError("native_research_intent_original_members_missing_or_ambiguous")
-    if pack is not None:
-        original_pack = store.read_committed_question_pack(pack)
-        if original_pack is None:
-            raise ValueError("native_research_intent_original_pack_missing")
-        actual = sorted(m["work_item_id"] for m in original_pack["members"])
-        if original_pack["request_payload_sha256"] != row["request_payload_sha256"]:
-            raise ValueError("native_research_intent_original_pack_payload_mismatch")
-    else:
-        if single is None:
-            raise ValueError("native_research_intent_original_single_missing")
-        actual = [single]
-    if members != actual:
-        raise ValueError("native_research_intent_original_members_mismatch")
-    original = store.get_attempt_response(row["native_attempt_id"])
-    if (
-        original is not None
-        and original["receipt"].get("request_payload_sha256") != row["request_payload_sha256"]
-    ):
-        raise ValueError("native_research_intent_response_mismatch")
-    if (
-        original is not None
-        and original["receipt"].get("research_intent_binding_sha256") != row["binding_sha256"]
-    ):
-        raise ValueError("native_research_intent_original_anchor_mismatch")
-    output = store.get_research_visible_output(row["native_attempt_id"])
-    return dict(
-        binding,
-        native_receipt=None if original is None else original["receipt"],
-        visible_output=output,
-    )
+    """Public compatibility for the original paid proof on the owner's read snapshot."""
+    return store.research_intents().response(task_sha256, intent_sha256)
 
 
 def bind_native_send(function):

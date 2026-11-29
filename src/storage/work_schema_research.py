@@ -1,5 +1,8 @@
 """Frozen original research sessions, intent and visible-output tables."""
 
+VISIBLE_OUTPUT_SCHEMA_VERSION = 23
+VISIBLE_OUTPUT_RECOVERY_SCHEMA_VERSION = 27
+
 DDL_V23_ADDITIONS: tuple[str, ...] = (
     """CREATE TABLE quick_scan_research_visible_output (
         attempt_id TEXT PRIMARY KEY REFERENCES quick_scan_attempt_response(attempt_id),
