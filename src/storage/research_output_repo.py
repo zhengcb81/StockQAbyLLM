@@ -199,8 +199,7 @@ def read_visible_output(connection: SQLiteReadConnection, reference: str) -> dic
     saved = projections.get("output")
     recovery = projections.get("recovery")
     if saved is None:
-        assert recovery is not None  # The resolved attempt has at least one projection.
-        return _read_recovery(recovery, source)
+        return _read_recovery(projections["recovery"], source)
     visible = _read_projected_output(saved, source)
     if recovery is not None and visible != _read_recovery(recovery, source):
         raise ValueError("research_visible_projection_recovery_mismatch")

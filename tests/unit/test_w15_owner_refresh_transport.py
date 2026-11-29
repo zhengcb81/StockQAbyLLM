@@ -11,11 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from src.utils.quick_scan_owner_refresh import (
-    OwnerRefreshClient,
-    OwnerRefreshRejected,
-    _read,
-)
+from src.storage.refresh_owner_wire import OwnerRefreshRejected, read_owner_response
+from src.utils.quick_scan_owner_refresh import OwnerRefreshClient
 from src.utils.quick_scan_question_manifest import load_question_manifest
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_store import QuickScanWorkStore
@@ -260,7 +257,7 @@ def test_incomplete_and_duplicate_question_plan_refused(tmp_path):
 @pytest.mark.parametrize("raw", [b'{"a":1,"a":2}', b'{"a":NaN}', b'{"a":1e400}', b"[1]", b"{"])
 def test_owner_json_is_strict_and_never_chooses_last_value(raw):
     with pytest.raises(OwnerRefreshRejected, match="owner_refresh_invalid_json"):
-        _read(raw)
+        read_owner_response(raw)
 
 
 def test_unresolved_work_keeps_original_context_and_expired_unsent_lease_resumes(tmp_path):
