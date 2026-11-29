@@ -66,3 +66,8 @@
 
 - Reading an already-registered response used the full mutable dispatch view merely to identify an approved owner. The separate recovery role uses the original frozen source and durable scope without exposing the send path or raw store. Scoped original bindings, leases, ACK handling and immutable response checks remain with their respective owners.
 - The scanner measures actual role definitions, and production callers use the separated capabilities. Existing external consumers can still use the documented combined compatibility type.
+
+## Atomic publication owner
+
+- Core results and runner scope reports used direct overwrites. A disk or process failure could leave a partial report in the published path. Settings and feedback owned duplicate atomic algorithms.
+- The shared storage primitive writes a sibling temporary file, syncs it, and replaces the result path after the full content is durable. An unsuccessful flush preserves prior bytes and removes its own temporary file. Existing per-file publication paths, serialization formats and platform line rules stay authoritative.

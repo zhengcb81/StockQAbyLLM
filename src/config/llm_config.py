@@ -11,7 +11,6 @@ import json
 import math
 import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
@@ -19,6 +18,7 @@ from src.config.settings import DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT
 from src.interfaces.model_resolution import (
     normalize_model_resolution,
 )
+from src.storage.atomic_output import atomic_write_text
 from src.utils.logger import get_logger, log_caught_failure
 
 logger = get_logger(__name__)
@@ -280,27 +280,8 @@ class LLMConfig:
 
         self.config = previous
         self.config_file.parent.mkdir(parents=True, exist_ok=True)
-        temp_name = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                newline="\n",
-                dir=self.config_file.parent,
-                prefix=f".{self.config_file.name}.",
-                suffix=".tmp",
-                delete=False,
-            ) as temp_file:
-                temp_name = temp_file.name
-                json.dump(snapshot_policy, temp_file, ensure_ascii=False, indent=2)
-                temp_file.write("\n")
-                temp_file.flush()
-                os.fsync(temp_file.fileno())
-            Path(temp_name).replace(self.config_file)
-        except Exception:
-            if temp_name and Path(temp_name).exists():
-                Path(temp_name).unlink()
-            raise
+        encoded = json.dumps(snapshot_policy, ensure_ascii=False, indent=2) + "\n"
+        atomic_write_text(self.config_file, encoded, newline="\n")
 
         self.config = snapshot_policy
         return self.get_quick_scan_model_policy()

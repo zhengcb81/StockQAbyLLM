@@ -75,3 +75,7 @@ Original route and budget assertions are owned by a dedicated capability. The ro
 Original paid checkpoint recovery has its own capability. Its callers consume the original owner and its registered scope without requesting a route, starting work, or reading the whole bundle. The aggregate public compatibility interface keeps the same supported operations.
 
 The standalone static scanner now measures a 13-method largest individual port. Runtime cycle removal, the remaining journal boundaries, atomic published outputs, diagnostics and the combined release proof are still open.
+
+## Durable report publication checkpoint
+
+The engine, run and scope reports, configured LLM policy and native feedback records share the same atomic file primitive. Each output keeps its established JSON structure and newline rule. Continue resolving the remaining async runtime ownership, oversized coordinators and cross-layer journals before the exact full release proof.

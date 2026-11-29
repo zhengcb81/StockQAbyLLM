@@ -7,6 +7,7 @@ import logging
 import sqlite3
 from contextlib import nullcontext
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
 from src.config.settings import DISPLAY_QUESTION_TRUNCATE, DISPLAY_TITLE_TRUNCATE
@@ -23,6 +24,7 @@ from src.interfaces.transport_outcome import (
     iter_exception_chain,
 )
 from src.services.answer_generator import AnswerGenerator
+from src.storage.atomic_output import atomic_write_text
 from src.utils.console_reporter import ConsoleReporter
 from src.utils.logger import get_logger, log_caught_failure, record_execution_failure
 
@@ -1012,12 +1014,9 @@ class QAEngine:
         json_output = json.dumps(result_dict, ensure_ascii=False, indent=4)
 
         if output_file:
-            from pathlib import Path
-
             output_path = Path(output_file)
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(output_path, "w", encoding="utf-8") as f:
-                f.write(json_output)
+            atomic_write_text(output_path, json_output)
             logger.info("[OK] 结果已保存到: %s", output_file)
         else:
             print(json_output)

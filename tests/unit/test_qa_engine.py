@@ -323,3 +323,25 @@ def test_hydrate_only_never_falls_through_to_a_new_question_when_restore_is_inco
     lifecycle.before_question.assert_not_called()
     provider.search.assert_not_called()
     provider.search_question.assert_not_called()
+
+
+def test_published_result_survives_failed_native_flush(tmp_path, monkeypatch):
+    import os
+
+    from src.core.models import QABatchResult
+    from src.core.qa_engine import QAEngine
+
+    destination = tmp_path / "published-answer.json"
+    original = b'{"state":"previously-published"}\n'
+    destination.write_bytes(original)
+
+    def fail_flush(_file_descriptor):
+        raise OSError("synthetic disk flush failure")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(os, "fsync", fail_flush)
+        with pytest.raises(OSError, match="synthetic disk flush failure"):
+            QAEngine.output_results(QABatchResult(), str(destination))
+
+    assert destination.read_bytes() == original
+    assert [entry.name for entry in tmp_path.iterdir()] == [destination.name]

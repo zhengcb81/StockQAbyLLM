@@ -5,13 +5,13 @@ import json
 import os
 import re
 import sys
-import tempfile
 from contextlib import suppress
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from uuid import uuid4
 
+from src.storage.atomic_output import atomic_write_bytes
 from src.utils._execution_file_lock import owner_file_lock
 
 OWNER = "stockqa"
@@ -140,23 +140,6 @@ def _bytes(value):
     )
 
 
-def _atomic(path, body):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-        temporary = Path(stream.name)
-        try:
-            stream.write(body)
-            stream.flush()
-            os.fsync(stream.fileno())
-        except BaseException:
-            stream.close()
-            temporary.unlink(missing_ok=True)
-            raise
-    try:
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 def inbox(env):
     return Path(env.get("RESEARCH_FEEDBACK_DIR") or DEFAULT_INBOX)
 
@@ -198,9 +181,9 @@ def _write_native(directory, row, token, receipt):
     directory.mkdir(parents=True, exist_ok=True)
     name = directory / ("feedback-" + token)
     if receipt is not None:
-        _atomic(name.with_suffix(".cause.json"), _bytes(receipt))
-    _atomic(name.with_suffix(".jsonl"), _bytes(row) + b"\n")
-    _atomic(
+        atomic_write_bytes(name.with_suffix(".cause.json"), _bytes(receipt))
+    atomic_write_bytes(name.with_suffix(".jsonl"), _bytes(row) + b"\n")
+    atomic_write_bytes(
         name.with_suffix(".ready"),
         _bytes({k: row[k] for k in ("owner", "run_id", "attempt_id", "step_id")}),
     )

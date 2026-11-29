@@ -58,6 +58,7 @@ from src.interfaces.transport_outcome import (
 )
 from src.providers.llm_provider import LLMProvider
 from src.services.answer_generator import AnswerGenerator
+from src.storage.atomic_output import atomic_write_text
 from src.utils.llm_integration import OrderedSearchProviderCascade
 from src.utils.logger import (
     ObservedArgumentParser,
@@ -2299,7 +2300,7 @@ class LLMRunner:
             )
             encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True)
             Path(output).parent.mkdir(parents=True, exist_ok=True)
-            Path(output).write_text(encoded + "\n", encoding="utf8")
+            atomic_write_text(Path(output), encoded + "\n")
             print(encoded)
             return 0
         if shared_company_config is not None:
@@ -2684,13 +2685,13 @@ class LLMRunner:
                 report = approved_session.recovery_report()
                 destination = Path(output)
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_text(
+                atomic_write_text(
+                    destination,
                     json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2) + "\n",
-                    encoding="utf-8",
                 )
-                destination.with_suffix(destination.suffix + ".scope.json").write_text(
+                atomic_write_text(
+                    destination.with_suffix(destination.suffix + ".scope.json"),
                     json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2) + "\n",
-                    encoding="utf-8",
                 )
                 print(json.dumps(report, ensure_ascii=False, allow_nan=False))
                 return 0
@@ -3320,7 +3321,8 @@ class LLMRunner:
                 )
                 if approved_scope_report is not None:
                     destination = Path(output)
-                    destination.with_suffix(destination.suffix + ".scope.json").write_text(
+                    atomic_write_text(
+                        destination.with_suffix(destination.suffix + ".scope.json"),
                         json.dumps(
                             approved_scope_report,
                             ensure_ascii=False,
@@ -3328,7 +3330,6 @@ class LLMRunner:
                             indent=2,
                         )
                         + "\n",
-                        encoding="utf-8",
                     )
             elif require_search:
                 raise RuntimeError("quick-scan output binding: model policy is not bound")
@@ -3644,9 +3645,9 @@ class LLMRunner:
         }
         destination = Path(output)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.with_suffix(destination.suffix + ".scope.json").write_text(
+        atomic_write_text(
+            destination.with_suffix(destination.suffix + ".scope.json"),
             json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2) + "\n",
-            encoding="utf8",
         )
         print(json.dumps(report, ensure_ascii=False, allow_nan=False))
         return 0

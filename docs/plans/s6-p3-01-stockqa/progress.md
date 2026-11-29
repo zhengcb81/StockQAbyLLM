@@ -77,3 +77,9 @@
 - C:/Temp/s6a/qa31-proof/owner-recovery-role-red.xml reproduced a legitimate registered recovery failing while copying the full owner bundle merely to classify its mode. The engine now uses its small existing projection and calls the dedicated recovery authority. Existing readback proceeds without rechecking today's send authorization.
 - C:/Temp/s6a/qa31-proof/owner-recovery-role-green.xml records 125 passed and three optional original IQS scripts skips, including a frozen original-context integration, real paid-intent persistence, issuer scope and source architecture tests.
 - C:/Temp/s6a/qa31-proof/m10-owner-roles-metrics.json reports the largest individually declared port at 13 methods, one 55-member runtime cycle, 17 SQL waivers, largest file 5095 lines and largest function 882 lines. The aggregate compatibility surface stays available for old clients. No live provider work occurred.
+
+## Atomic report and feedback outputs
+
+- Prior candidate b40e4176730e3f36cd8e1779357f8d3385a8d7e3 passed all original applicable hooks and contains the original paid recovery proof.
+- C:/Temp/s6a/qa31-proof/native-atomic-output-red.xml demonstrated that the main result writer published and reported success without passing a required file flush. Existing reports now remain byte-identical after a failed sync and no sibling temporary file remains.
+- A broad combined diagnostics and smoke invocation reached its native timeout and generated no final pass receipt. The focused group in C:/Temp/s6a/qa31-proof/native-atomic-output-final.xml completed 163 passes across real published report and settings paths, existing feedback and cold diagnostics, original frozen-context integration and unchanged source checks.
