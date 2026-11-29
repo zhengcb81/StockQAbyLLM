@@ -34,7 +34,6 @@ STORE_SQL_ADAPTERS = {
     "utils/quick_scan_refresh_execution.py",
     "utils/quick_scan_refresh_inspect.py",
     "utils/quick_scan_provided_context.py",
-    "utils/quick_scan_research_output.py",
     "utils/quick_scan_research_session.py",
     "utils/quick_scan_saved_research_publication.py",
     "utils/quick_scan_work_store.py",

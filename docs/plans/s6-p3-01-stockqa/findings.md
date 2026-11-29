@@ -150,3 +150,11 @@ Cash status, acknowledged prepaid quota and unknown reservations were calculated
 Physical schema was assembled by importing live request, refresh, research and dispatch journals solely to reach their DDL. That made the original physical contract unavailable to a detached read-only process and left an unnecessary research output edge in the runtime cycle.
 
 Native storage now owns the original chronological SQL. The writer and physical-layout reader use that same program. Runtime journals and legacy consumers retain the public constants pointing at their native definitions. The exact test checks original bytes and paid state without importing any QuickScan application modules. The old layout test now checks the actual migration step and its published tuple identity rather than requiring the formerly cyclic import.
+
+## The paid visible archive belongs to the original ledger
+
+The utility adapter accepted an entire WorkStore to use a clock and obtain a validated native response. Providers imported that adapter solely for visible text normalization, which also loaded persistence state. The SQLite repository now validates the original attempt by its receipt and native phase or terminal outcome. Normal archive, recovery stage and original queries all use the same owner. The archived payload formats, digest basis and provider-reference ambiguity checks are unchanged. When both projections exist, they share the verified native source. Each read verifies the actual immutable receipt once per lookup.
+
+Visible JSON decoding and its privacy checks live in the interface layer and are shared by the provider and archive. The old versioned adapter remains a compatibility entry. Production provider, Store and session paths use the narrower interfaces directly. The observed persistence error can identify the provider attempt without the optional native ID. The original recovery index reconstructs both references and the pressure test checks the original single counted request.
+
+The existing visible-output body size and tool-count rules were carried forward. Their independent owning policy and the transport limits can be reviewed in the remaining M10 provider work. This slice changes ownership and cold replay, with the actual paid receipt and immutable database semantics intact.

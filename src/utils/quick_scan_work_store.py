@@ -67,6 +67,7 @@ from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
 from src.interfaces.quick_scan_work_values import validate_timestamp as _timestamp
 from src.interfaces.quick_scan_work_values import validate_transport_text as _safe_text
 from src.interfaces.sqlite_reader import CloseableSQLiteReader, SQLiteReadConnection
+from src.storage import research_output_repo
 from src.storage.attempt_repo import (
     freeze_resolution,
     persist_response,
@@ -478,12 +479,10 @@ class WorkLedgerReadQueries:
         Absence is unavailable, never permission to resend. A corrupt or
         ambiguous record raises instead of returning replay-safe content.
         """
-        from src.utils.quick_scan_research_output import (
-            api_research_output_read as read,
-        )
-
         with closing(self.__open_query_connection()) as connection:
-            return read(self, connection, reference)
+            if not connection.in_transaction:
+                connection.execute("BEGIN")
+            return research_output_repo.read_visible_output(connection, reference)
 
     def get_quick_scan_budget_status(
         self, policy_id: str, *, include_isolation: bool = False
@@ -875,19 +874,16 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         stage_for_recovery: bool = False,
     ) -> None:
         """Commit the original transport outcome with a replayable output in one transaction."""
-        from src.utils.quick_scan_research_output import (
-            api_research_output_persist,
-            api_research_output_stage,
-        )
-
         with self._transaction() as connection:
             if not record_response():
                 return  # The receipt was retained but the logical attempt is uncertain.
             persist = (
-                api_research_output_stage if stage_for_recovery else api_research_output_persist
+                research_output_repo.stage_visible_output
+                if stage_for_recovery
+                else research_output_repo.persist_visible_output
             )
             try:
-                persist(self, connection, attempt_id, visible_output)
+                persist(connection, attempt_id, visible_output, now=self.now())
             except Exception as error:
                 raise ResearchOutputProjectionError(
                     "could not project received research"

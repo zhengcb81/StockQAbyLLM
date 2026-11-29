@@ -19,6 +19,7 @@ from src.interfaces.model_resolution import (
 from src.interfaces.quick_scan_work_values import (
     WorkConflictError,
 )
+from src.storage.research_output_repo import read_visible_output
 from src.storage.work_schema_research import (
     DDL_RESEARCH_SESSION as DDL_RESEARCH_SESSION,
 )
@@ -199,7 +200,6 @@ def guard_turn(
     from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
 
     _sha256(intent_sha256, "research intent hash")
-    from .quick_scan_research_output import api_research_output_read as read
 
     row = connection.execute(
         "SELECT * FROM quick_scan_research_session WHERE session_id=?", (session_id,)
@@ -245,7 +245,7 @@ def guard_turn(
             or previous["phase"] != "response_available"
         ):
             _fail("previous_response_unknown_or_unusable")
-        output = read(store, connection, previous["attempt_id"])
+        output = read_visible_output(connection, previous["attempt_id"])
         if output is None:
             _fail("previous_visible_output_missing")
     return len(turns) + 1
@@ -273,8 +273,6 @@ def find_attempt_for_intent(store, session_id, intent_sha256):
 
     from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
 
-    from .quick_scan_research_output import api_research_output_read as read
-
     _sha256(intent_sha256, "research intent hash")
     with closing(store.connect()) as connection:
         row = connection.execute(
@@ -286,7 +284,7 @@ def find_attempt_for_intent(store, session_id, intent_sha256):
         attempt = connection.execute(
             "SELECT * FROM attempt WHERE attempt_id=?", (row["attempt_id"],)
         ).fetchone()
-        output = read(store, connection, row["attempt_id"])
+        output = read_visible_output(connection, row["attempt_id"])
         return {
             "attempt": {
                 key: attempt[key]

@@ -24,6 +24,10 @@ from src.interfaces.model_resolution import (
     model_resolution_sha256,
     normalize_model_resolution,
 )
+from src.interfaces.research_visible_output import (
+    public_final_output,
+    visible_output_sha256,
+)
 from src.utils.http_client import http_client_manager
 from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_work_transport import (
@@ -1657,13 +1661,6 @@ class LLMClient:
             result.execution_metadata["request_generation"] = _request_generation_metadata(data)
         visible = None
         if research_final_json or work_attempt is not None:
-            from src.utils.quick_scan_research_output import (
-                api_research_output_public_final as public_final_output,
-            )
-            from src.utils.quick_scan_research_output import (
-                api_research_output_visible_sha256 as visible_output_sha256,
-            )
-
             visible = public_final_output(result.content, credential=self.api_key)
             if visible is not None:
                 result.execution_metadata["research_visible_output_sha256"] = visible_output_sha256(
@@ -1893,13 +1890,6 @@ class AsyncLLMClient:
             result.execution_metadata["request_generation"] = _request_generation_metadata(data)
         visible = None
         if work_attempt is not None:
-            from src.utils.quick_scan_research_output import (
-                api_research_output_public_final as public_final_output,
-            )
-            from src.utils.quick_scan_research_output import (
-                api_research_output_visible_sha256 as visible_output_sha256,
-            )
-
             visible = public_final_output(result.content, credential=self.api_key)
             if visible is not None:
                 result.execution_metadata["research_visible_output_sha256"] = visible_output_sha256(

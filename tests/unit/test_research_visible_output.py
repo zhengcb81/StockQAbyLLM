@@ -143,14 +143,14 @@ def test_invalid_response_usage_is_charged_without_visible_output(tmp_path, tran
 def test_insert_failure_rolls_back_original_receipt_and_cost_without_repost(
     tmp_path, transport, monkeypatch
 ):
-    import src.utils.quick_scan_research_output as mod
+    import src.storage.research_output_repo as mod
 
     transport[0].payloads = [response()]
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise sqlite3.OperationalError("synthetic write failure")
 
-    monkeypatch.setattr(mod, "api_research_output_persist", fail)
+    monkeypatch.setattr(mod, "persist_visible_output", fail)
     with budget(tmp_path) as store:
         session = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS)
         with pytest.raises(QuickScanWorkPersistenceError) as error:
@@ -183,15 +183,15 @@ def test_insert_failure_rolls_back_original_receipt_and_cost_without_repost(
 def test_paid_output_projection_failure_recovers_durable_answer_without_repost(
     tmp_path, transport, monkeypatch
 ):
-    import src.utils.quick_scan_research_output as mod
+    import src.storage.research_output_repo as mod
 
     payload = response()
     transport[0].payloads = [payload]
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise sqlite3.OperationalError("synthetic final projection failure")
 
-    monkeypatch.setattr(mod, "api_research_output_persist", fail)
+    monkeypatch.setattr(mod, "persist_visible_output", fail)
     expected_content = payload["choices"][0]["message"]["content"]
     with budget(tmp_path) as store:
         with pytest.raises(QuickScanWorkPersistenceError) as error:
@@ -357,7 +357,7 @@ def test_mixed_normal_and_recovery_provider_id_is_still_ambiguous(tmp_path, tran
     import uuid
     from types import SimpleNamespace
 
-    import src.utils.quick_scan_research_output as output_module
+    import src.storage.research_output_repo as output_module
     from src.providers import llm_research_client as client_module
 
     monkeypatch.setattr(
@@ -366,17 +366,17 @@ def test_mixed_normal_and_recovery_provider_id_is_still_ambiguous(tmp_path, tran
         SimpleNamespace(uuid4=lambda: uuid.UUID("22222222-2222-4222-8222-222222222222")),
     )
 
-    original_persist = output_module.api_research_output_persist
+    original_persist = output_module.persist_visible_output
     calls = 0
 
-    def fail_second_projection(*args):
+    def fail_second_projection(*args, **kwargs):
         nonlocal calls
         calls += 1
         if calls == 2:
             raise sqlite3.OperationalError("synthetic projection write failure")
-        return original_persist(*args)
+        return original_persist(*args, **kwargs)
 
-    monkeypatch.setattr(output_module, "api_research_output_persist", fail_second_projection)
+    monkeypatch.setattr(output_module, "persist_visible_output", fail_second_projection)
     transport[0].payloads = [response(), response()]
     with budget(tmp_path) as store:
         first = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
@@ -408,17 +408,19 @@ def test_mixed_normal_and_recovery_provider_id_is_still_ambiguous(tmp_path, tran
 def test_failed_recovery_stage_rolls_back_paid_receipt_and_output_together(
     tmp_path, transport, monkeypatch
 ):
-    import src.utils.quick_scan_research_output as output_module
+    import src.storage.research_output_repo as output_module
 
     monkeypatch.setattr(
         output_module,
-        "api_research_output_persist",
-        lambda *args: (_ for _ in ()).throw(sqlite3.OperationalError("projection failed")),
+        "persist_visible_output",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            sqlite3.OperationalError("projection failed")
+        ),
     )
     monkeypatch.setattr(
         output_module,
-        "api_research_output_stage",
-        lambda *args: (_ for _ in ()).throw(sqlite3.OperationalError("journal failed")),
+        "stage_visible_output",
+        lambda *args, **kwargs: (_ for _ in ()).throw(sqlite3.OperationalError("journal failed")),
     )
     transport[0].payloads = [response()]
     with budget(tmp_path) as store:
@@ -531,16 +533,16 @@ def test_echoed_endpoint_credential_is_charged_but_never_persisted(tmp_path, tra
 def test_pack_insert_failure_retains_paid_answer_for_zero_request_recovery(
     pack, transport, monkeypatch
 ):
-    import src.utils.quick_scan_research_output as mod
+    import src.storage.research_output_repo as mod
     from src.providers import llm_research_client as research_mod
     from tests.unit.test_quick_scan_question_pack_transport import _bindings
 
     monkeypatch.setattr(research_mod, "utc_now", lambda: "2027-01-15T08:00:00Z")
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise sqlite3.OperationalError("synthetic output write failure")
 
-    monkeypatch.setattr(mod, "api_research_output_persist", fail)
+    monkeypatch.setattr(mod, "persist_visible_output", fail)
     transport[0].payloads = [response(actual_model="mimo-v2.6-flash")]
     c = client()
     c.model, c.provider_name, c.base_url = (
@@ -582,16 +584,16 @@ def test_pack_insert_failure_retains_paid_answer_for_zero_request_recovery(
 def test_work_insert_failure_rolls_back_original_response_and_cost(
     tmp_path, transport, monkeypatch
 ):
-    import src.utils.quick_scan_research_output as mod
+    import src.storage.research_output_repo as mod
     from src.utils.quick_scan_work_transport import bind_quick_scan_work
     from tests.unit.test_quick_scan_question_pack_store import _members
 
     transport[0].payloads = [response()]
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise sqlite3.OperationalError("synthetic output write failure")
 
-    monkeypatch.setattr(mod, "api_research_output_persist", fail)
+    monkeypatch.setattr(mod, "persist_visible_output", fail)
     with budget(tmp_path) as store:
         member = _members(store, count=1)[0]
         with bind_quick_scan_work(store, member["work_item_id"], member["lease"]):

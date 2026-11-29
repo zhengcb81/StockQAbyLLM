@@ -145,3 +145,9 @@ Budget reads now consume an already borrowed original SQLite snapshot or open th
 The native migration program owns the exact fresh layout and ordered historical upgrades. The original writer invokes that program with its existing record audit. Stable read snapshots verify physical SQLite layout through the same program without loading application journals.
 
 Remaining P3-01 implementation starts at deep record verification and the read inspector's dependency on WorkStore query implementation. Keep the original audit order, attempt and cash semantics and checkpoint dialects. After that, continue removing application SQL and import cycles and satisfy the M10 full release matrix.
+
+## Native paid research archive
+
+Keep settled visible evidence and recovery projection under the original SQLite owner. The existing writer supplies one native transaction and its clock. Storage binds output to the original attempt, receipt and recorded accounting. Cold readers validate both projection kinds on the same original read snapshot. The provider and storage share only visible-output value and JSON decoding contracts.
+
+Next, split research-session registration, exact turn-chain validation and the original attempt read from the ambient session coordinator. Authenticate the actual owner once, persist through a narrow native command, and read existing turns from original storage with no provider path. Keep lease and fee history exact across legacy and current entry points. Remaining owner cycles, source boundaries and installed M10 validation still apply.

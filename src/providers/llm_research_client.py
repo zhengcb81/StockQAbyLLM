@@ -20,6 +20,10 @@ from urllib.parse import urlsplit
 from jsonschema import Draft202012Validator, ValidationError
 
 from src.interfaces.model_resolution import model_resolution_sha256
+from src.interfaces.research_visible_output import (
+    normalize_visible_output,
+    visible_output_sha256,
+)
 from src.providers.llm_client import (
     SEARCH_MAX_OUTPUT_TOKENS,
     LLMTransportAttemptError,
@@ -715,10 +719,6 @@ class ResearchChatSession:
                 if not isinstance(message["reasoning_content"], (str, type(None))):
                     raise ValueError("research_reasoning_protocol_invalid")
                 private["reasoning_content"] = message["reasoning_content"]
-            from src.utils.quick_scan_research_output import (
-                api_research_output_normalize as normalize_visible_output,
-            )
-
             normalize_visible_output(
                 {"content": content, "tool_calls": tools, "finish_reason": finish}
             )
@@ -761,10 +761,6 @@ class ResearchChatSession:
                 receipt,
                 diagnostic,
             ) from error
-        from src.utils.quick_scan_research_output import (
-            api_research_output_visible_sha256 as visible_output_sha256,
-        )
-
         receipt["research_visible_output_sha256"] = visible_output_sha256(
             {"content": content, "tool_calls": tools, "finish_reason": finish}
         )
