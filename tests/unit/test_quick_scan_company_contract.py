@@ -154,6 +154,8 @@ def test_company_scan_contract_projects_only_registered_questions_and_owner_refs
     )
     monkeypatch.setattr(context, "_admitted_work", lambda _lifecycle: work)
 
+    monkeypatch.setattr(context, "owner_input_sources", lambda _owner: owner)
+
     result = context.company_scan_contract(object())
 
     assert result.requested_question_ids == ("Q1", "Q2")
@@ -207,6 +209,8 @@ def test_company_scan_contract_does_not_request_or_publish_host_release_path(mon
         provider_actual=lambda: "synthetic",
     )
     monkeypatch.setattr(context, "_admitted_work", lambda _lifecycle: work)
+
+    monkeypatch.setattr(context, "owner_input_sources", lambda _owner: owner)
 
     result = context.company_scan_contract(object())
 

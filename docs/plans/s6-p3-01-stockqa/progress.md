@@ -58,3 +58,9 @@
 - Prior candidate b7d1503a8c7b66e39789d077f7a0ec16d812aeb8 passed the original applicable hooks and contains the atomic native schema migration owner.
 - C:/Temp/s6a/qa31-proof/lifecycle-consumer-port-red.xml reproduces a read projection rejecting original approved inputs solely because their adapter cannot send or select routes.
 - C:/Temp/s6a/qa31-proof/lifecycle-consumer-port-green.xml records 133 passed on Windows. It covers original capability admission, mismatched owner and store rejection, open and recovered routes, answer-engine workflows, the original compatibility protocol and source boundaries. No network or production dispatch was used.
+
+## Owner input role and compatible extensions
+
+- Prior candidate b2c1c997490ff345d408f51cf142d50300be4d6a passed original applicable hooks and isolates real registration, routing and execution clients.
+- C:/Temp/s6a/qa31-proof/owner-source-role-red.xml and owner-source-extension-red.xml show the missing read-only capability and false refusal of one optional owner input extension. Existing prompt and company-contract calls now use a dedicated source role. It does not expose owner store, execution, or raw input operations.
+- C:/Temp/s6a/qa31-proof/owner-source-role-green.xml records 140 passed and three skips for unavailable optional IQS original scripts. A further 25 passed with the same three opt-in skips in owner-source-extension-green.xml cover safe additions and refusal when a required original is missing. The authorized source and data stay in the original owner.

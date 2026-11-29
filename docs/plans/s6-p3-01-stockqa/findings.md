@@ -51,3 +51,8 @@
 
 - The old lifecycle interface required a projection to supply all 16 operations. An authentic projected original binding was rejected before the owner accepted it. The reader now requires its original registration value. The engine and routing consumers depend on separate typed surfaces and no longer demand unrelated capabilities.
 - Existing original owner, store and immutable context checks still govern accepted input. The aggregate compatibility type remains for clients that explicitly use both roles. The production call sites no longer use it as their admission rule.
+
+## Owner inputs
+
+- The owner refresh handle gave read-only input consumers access to dispatch and history operations. Actual source projection now runs in a typed native role, extracted from the old implementation. The owner facade still preserves its original input calls for existing customers.
+- A matching original bundle with extra optional metadata was rejected just because the set was larger. The role now verifies the declared original files and returns only their stable hashes and context. Additional owner files do not expand authority or appear in the projection.

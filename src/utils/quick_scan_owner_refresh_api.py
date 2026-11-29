@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from importlib import import_module
 from types import MappingProxyType
+from typing import cast
 
 from src.interfaces.quick_scan_owner_refresh import (
     QUICK_SCAN_OWNER_REFRESH_PORT_PROTOCOL,
     QUICK_SCAN_OWNER_REFRESH_RUNTIME_PORT_PROTOCOL,
+    OwnerRefreshInputPort,
     OwnerRefreshRuntimeProjection,
     OwnerRefreshSnapshot,
     QuickScanOwnerRefreshPort,
@@ -136,6 +138,11 @@ def build_refresh_result(batch, owner_port, quick_scan_context):
     return _implementation().build_refresh_result(batch, owner_port, quick_scan_context)
 
 
+def owner_input_sources(owner_port) -> OwnerRefreshInputPort:
+    """Return the original owner's read-only input capability."""
+    return cast(OwnerRefreshInputPort, _implementation().owner_input_sources(owner_port))
+
+
 def original_semantic_resources(owner_port, context):
     """Return frozen answer semantics bound to this admitted owner."""
     return _implementation().original_semantic_resources(owner_port, context)
@@ -146,6 +153,7 @@ __all__ = [
     "QUICK_SCAN_OWNER_REFRESH_PORT_PROTOCOL",
     "QUICK_SCAN_OWNER_REFRESH_RUNTIME_PORT_PROTOCOL",
     "OwnerRefreshSnapshot",
+    "OwnerRefreshInputPort",
     "OwnerRefreshRuntimeProjection",
     "QuickScanOwnerRefreshRuntimePort",
     "QuickScanOwnerRefreshPort",
@@ -155,5 +163,6 @@ __all__ = [
     "supports_runtime_projection",
     "runtime_projection",
     "build_refresh_result",
+    "owner_input_sources",
     "original_semantic_resources",
 ]

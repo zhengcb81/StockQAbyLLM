@@ -61,3 +61,7 @@ Next split working lifecycle and owner-refresh capabilities by their real consum
 ## Consumer capabilities checkpoint
 
 The original company inputs, route coordinator and question engine now consume their own contracts. Existing clients can still use the aggregate compatibility contract. Continue applying the same design to the refresh session's owner-specific registration, dispatch, source and recovery responsibilities.
+
+## Original input capability checkpoint
+
+Prompt and company-contract callers consume the original owner's read-only identity, input references and frozen semantic resources. The compatibility facade delegates to the same role. The next boundary is live transport and paid continuation authority. Move the actual bound reservation scope into its transaction and keep cold recovery independent of send permission.

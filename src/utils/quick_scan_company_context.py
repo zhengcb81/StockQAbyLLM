@@ -14,6 +14,7 @@ from src.interfaces.quick_scan_company import (
     CompanyScanContract,
 )
 from src.interfaces.quick_scan_lifecycle import RegisteredWorkPort
+from src.utils.quick_scan_owner_refresh_api import owner_input_sources
 
 COMPANY_SCAN_TASK_PORT_PROTOCOL = "stockqa.company_scan_task_port/1.0.0"
 
@@ -139,7 +140,8 @@ def company_scan_contract(lifecycle):
         if isinstance(snapshot.entries.get(question_id), dict)
         and snapshot.entries[question_id].get("kind") == "work"
     )
-    identity = owner.identity_payload()
+    inputs = owner_input_sources(owner)
+    identity = inputs.identity_payload()
     if not isinstance(identity, dict):
         raise ValueError("original_native_identity_required")
     identity_projection = {
@@ -157,7 +159,7 @@ def company_scan_contract(lifecycle):
         question_contracts=question_contracts,
         module_locks=tuple(copy.deepcopy(module_locks)),
         identity_payload=identity_projection,
-        native_input_references=owner.native_input_references(),
+        native_input_references=inputs.native_input_references(),
         observation_context=copy.deepcopy(context),
         information_cutoff=cutoff,
         route_id=work.route_id,

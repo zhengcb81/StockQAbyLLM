@@ -265,6 +265,22 @@ def test_owner_port_exports_native_input_hashes_without_exposing_source_bytes():
     owner = _approved_owner(store)
     port = adapt_owner_refresh(owner)
 
+    inputs = quick_scan_owner_refresh_api.owner_input_sources(port)
+    assert inputs.identity_payload()["entity_id"] == "ENT_1"
+    assert inputs.native_input_references() == port.native_input_references()
+    for forbidden in (
+        "input_raw",
+        "store",
+        "check",
+        "execution_routes",
+        "claim_registered_question_batch",
+    ):
+        assert not hasattr(inputs, forbidden)
+    with pytest.raises(ValueError, match="owner_refresh_port_required"):
+        quick_scan_owner_refresh_api.owner_input_sources(
+            SimpleNamespace(identity_payload=lambda: {})
+        )
+
     references = port.native_input_references()
     assert set(references) == set(owner.input_raw)
     assert references["manifest.json"] == {
@@ -273,6 +289,8 @@ def test_owner_port_exports_native_input_hashes_without_exposing_source_bytes():
         "sha256": hashlib.sha256(owner.input_raw["manifest.json"]).hexdigest(),
     }
     assert port.identity_payload()["entity_id"] == "ENT_1"
+    owner.input_raw["optional-owner-metadata.json"] = b"synthetic owner extension"
+    assert inputs.native_input_references() == references
     assert not hasattr(port, "input_raw")
     assert not hasattr(port, "semantic_release_root")
     owner.input_raw["manifest.json"] = b"changed"
@@ -280,6 +298,9 @@ def test_owner_port_exports_native_input_hashes_without_exposing_source_bytes():
         references["manifest.json"]["sha256"]
         != hashlib.sha256(owner.input_raw["manifest.json"]).hexdigest()
     )
+    del owner.input_raw["questions.json"]
+    with pytest.raises(ValueError, match="owner_refresh_native_inputs_unavailable"):
+        inputs.native_input_references()
 
 
 def _original_iqs_root_or_skip(monkeypatch):

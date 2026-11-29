@@ -68,7 +68,10 @@ from src.utils.logger import (
     record_execution_failure,
 )
 from src.utils.quick_scan_cost_resolver import QuickScanCostResolver
-from src.utils.quick_scan_owner_refresh_api import validate_owner_refresh_session
+from src.utils.quick_scan_owner_refresh_api import (
+    owner_input_sources,
+    validate_owner_refresh_session,
+)
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
 from src.utils.quick_scan_result_proof import result_proof_port_for_store
 from src.utils.quick_scan_work_store import QuickScanWorkStore, WorkConflictError
@@ -945,7 +948,9 @@ class QuickScanWorkLifecycle:
                 # external search and MCP still authenticate at native intent.
                 validate_owner_refresh_session(self._owner_refresh)
                 context.enter_context(bind_owner_refresh_guard(self._owner_refresh))
-                context.enter_context(_owner_analysis_scope(self._owner_refresh))
+                context.enter_context(
+                    _owner_analysis_scope(owner_input_sources(self._owner_refresh))
+                )
             budget_authority = (
                 WorkBudgetAuthority.LEASE
                 if self._budget_policy is not None and not research_budget_managed
@@ -1161,7 +1166,7 @@ class QuickScanWorkLifecycle:
             # model permit still checks current permission before send intent.
             validate_owner_refresh_session(owner_refresh)
             context.enter_context(bind_owner_refresh_guard(owner_refresh))
-            context.enter_context(_owner_analysis_scope(owner_refresh))
+            context.enter_context(_owner_analysis_scope(owner_input_sources(owner_refresh)))
             context.enter_context(
                 bind_subject_dispatch_registrar(owner_refresh.register_subject_dispatch)
             )

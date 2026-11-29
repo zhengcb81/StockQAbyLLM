@@ -71,8 +71,20 @@ class QuickScanOwnerRefreshRuntimePort(Protocol):
     def runtime_projection(self) -> OwnerRefreshRuntimeProjection: ...
 
 
+class OwnerRefreshInputPort(Protocol):
+    """Detached subject, identity and original semantics supplied by the owner."""
+
+    def analysis_subject(self) -> Optional[dict]: ...
+
+    def identity_payload(self) -> dict: ...
+
+    def native_input_references(self) -> Dict[str, Dict[str, Any]]: ...
+
+    def original_semantic_resources(self, context: Mapping[str, Any]) -> Dict[str, Any]: ...
+
+
 @runtime_checkable
-class QuickScanOwnerRefreshPort(Protocol):
+class QuickScanOwnerRefreshPort(OwnerRefreshInputPort, Protocol):
     """Versioned integration seam for refresh approval and recovery workflows."""
 
     def snapshot(self) -> OwnerRefreshSnapshot: ...
@@ -129,19 +141,12 @@ class QuickScanOwnerRefreshPort(Protocol):
 
     def subject_dispatch_setup(self) -> dict: ...
 
-    def analysis_subject(self) -> Optional[dict]: ...
-
-    def identity_payload(self) -> dict: ...
-
-    def native_input_references(self) -> Dict[str, Dict[str, Any]]: ...
-
-    def original_semantic_resources(self, context: Mapping[str, Any]) -> Dict[str, Any]: ...
-
 
 __all__ = [
     "QUICK_SCAN_OWNER_REFRESH_PORT_PROTOCOL",
     "QUICK_SCAN_OWNER_REFRESH_RUNTIME_PORT_PROTOCOL",
     "OwnerRefreshSnapshot",
+    "OwnerRefreshInputPort",
     "OwnerRefreshRuntimeProjection",
     "QuickScanOwnerRefreshRuntimePort",
     "QuickScanOwnerRefreshPort",
