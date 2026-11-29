@@ -111,3 +111,7 @@ Continue with cold result-evidence projection currently importing the transport 
 The core projects result evidence through the actual original read port without importing transport execution. The live transport still resolves its admitted work before calling the shared projection. The native read-only ledger can verify the original attempt and external-use proof within one snapshot.
 
 The main company preflight now imports the canonical Question model from its newly independent core boundary. Continue with the remaining dependency from read-only quote policy to the full registration service and the remaining M10 release conditions.
+
+## Native deployment read boundaries
+
+Permissions-only quotes, registration, consent and recovery use the same immutable input bytes and native JSON decoder without importing the registration or live-session implementation. Keep the existing boundary and error types. Continue from the remaining SQLite work ledger, native budget read and raw journal owners. The exact combined deployment verification remains separate.

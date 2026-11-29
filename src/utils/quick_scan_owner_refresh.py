@@ -19,11 +19,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol, cast
 
+from src.storage.refresh_owner_wire import OwnerRefreshRejected as OwnerRefreshRejected
+from src.storage.refresh_owner_wire import read_owner_response
+from src.storage.refresh_owner_wire import read_owner_response as api_owner_refresh_read
 from src.utils.quick_scan_owner_process_env import (
     consent_subprocess_env,
     route_subprocess_env,
 )
-from src.utils.quick_scan_result_outbox import canonical_sha256, strict_json_loads
+from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 
 _CONFIG_KEYS = {
@@ -56,33 +59,16 @@ _SNAPSHOT_KEYS = (
 )
 
 
-class OwnerRefreshRejected(ValueError):
-    def __init__(self, reason: str):
-        self.reason = reason
-        super().__init__(reason)
-
-
 def _validate_schema(value: dict, name: str) -> None:
     from jsonschema import Draft202012Validator, ValidationError
 
-    schema = _read((Path(__file__).resolve().parents[1] / "config" / name).read_bytes())
+    schema = read_owner_response(
+        (Path(__file__).resolve().parents[1] / "config" / name).read_bytes()
+    )
     try:
         Draft202012Validator(schema).validate(value)
     except ValidationError as error:
         raise OwnerRefreshRejected("owner_refresh_schema_mismatch") from error
-
-
-def _read(raw: bytes) -> dict:
-    if not isinstance(raw, bytes) or len(raw) > 16 * 1024 * 1024:
-        raise OwnerRefreshRejected("owner_refresh_response_size")
-    try:
-        value = strict_json_loads(raw.decode("utf-8"))
-        canonical_sha256(value)
-    except (ValueError, UnicodeDecodeError, TypeError, RecursionError) as error:
-        raise OwnerRefreshRejected("owner_refresh_invalid_json") from error
-    if not isinstance(value, dict):
-        raise OwnerRefreshRejected("owner_refresh_invalid_json")
-    return value
 
 
 def _validate_owner_wire(value: dict, code_root: Path) -> None:
@@ -101,7 +87,7 @@ def _validate_owner_wire(value: dict, code_root: Path) -> None:
         "module-refresh.schema.json",
         "route-store-validation.schema.json",
     ):
-        schema = _read((Path(code_root) / "schemas/quick_scan" / name).read_bytes())
+        schema = read_owner_response((Path(code_root) / "schemas/quick_scan" / name).read_bytes())
         resources.append((schema["$id"], Resource.from_contents(schema)))
     try:
         Draft202012Validator(
@@ -117,7 +103,7 @@ class OwnerRefreshClient:
     """Explicit trusted configuration selects code/workspace, never JSON commands."""
 
     def __init__(self, config_path: Path, *, process_env: dict[str, str] | None = None):
-        self.config = _read(Path(config_path).read_bytes())
+        self.config = read_owner_response(Path(config_path).read_bytes())
         _validate_schema(self.config, "quick_scan_owner_refresh_config.schema.json")
         config = self.config
         if (
@@ -198,7 +184,7 @@ class OwnerRefreshClient:
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise OwnerRefreshRejected("owner_refresh_transport_unavailable") from error
-        receipt = _read(completed.stdout)
+        receipt = read_owner_response(completed.stdout)
         _validate_owner_wire(receipt, Path(c["iqs_code_root"]))
         if (
             completed.returncode != 0
@@ -274,8 +260,8 @@ class OwnerRefreshClient:
         try:
             raw = base64.b64decode(snap["manifest_raw_base64"], validate=True)
             route_raw = base64.b64decode(snap["route_raw_base64"], validate=True)
-            frozen = _read(raw)
-            route = _read(route_raw)
+            frozen = read_owner_response(raw)
+            route = read_owner_response(route_raw)
             binding = snap["subject_binding"]
             if (
                 hashlib.sha256(raw).hexdigest() != manifest["manifest_sha256"]
@@ -731,7 +717,7 @@ class OwnerRefreshSession:
             raise OwnerRefreshRejected("owner_refresh_reuse_corrupted")
         payload = original["payload"]
         scope = self.scope_bindings[qid]
-        frozen = _read(
+        frozen = read_owner_response(
             base64.b64decode(
                 cast(dict, self.current)["snapshot"]["manifest_raw_base64"], validate=True
             )
@@ -985,7 +971,6 @@ def build_refresh_result(batch, session: _RefreshResultSource, quick_scan_contex
 
 # Additive, versioned owner exports for cross-module consumers.
 MODULE_API_PROTOCOL = "stockqa.utils-quick_scan_owner_refresh-module/1.0.0"
-api_owner_refresh_read = _read
 MODULE_API_EXPORTS = frozenset(
     set(globals().get("MODULE_API_EXPORTS", ())) | {"api_owner_refresh_read"}
 )

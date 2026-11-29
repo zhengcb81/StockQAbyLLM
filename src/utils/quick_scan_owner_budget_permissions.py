@@ -14,18 +14,17 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
-from .logger import log_native_refusal
-from .quick_scan_owner_budget_continuation import accepted_control, canonical, digest
-from .quick_scan_owner_refresh import api_owner_refresh_read as _read
-from .quick_scan_refresh_admission import (
+from src.storage.refresh_admission_inputs import (
     CONFIG_KEYS,
     PATH_KEYS,
     ROOT_KEYS,
+    read_admission_snapshot,
+    verified_admission_path,
 )
-from .quick_scan_refresh_admission import (
-    api_refresh_admission_plain_path as _plain_path,
-)
-from .quick_scan_refresh_admission import api_refresh_admission_snapshot as _snapshot
+from src.storage.refresh_owner_wire import read_owner_response
+
+from .logger import log_native_refusal
+from .quick_scan_owner_budget_continuation import accepted_control, canonical, digest
 from .quick_scan_refresh_consent import (
     MAX_BYTES,
     OwnerConsentEndpoint,
@@ -41,7 +40,7 @@ def _log_subprocess_stderr(label: str, returncode: int, stderr: bytes | str | No
 
 def current_policy(config_path, request, *, ledger_path, budget_policy_file, process_env=None):
     config_path = Path(config_path)
-    config, config_raw = _snapshot(config_path)
+    config, config_raw = read_admission_snapshot(config_path)
     if (
         set(config) != CONFIG_KEYS
         or config["protocol"] != "stockqa.refresh_admission_config/1.0.0"
@@ -54,7 +53,7 @@ def current_policy(config_path, request, *, ledger_path, budget_policy_file, pro
     ):
         raise ValueError("owner_exposure_trusted_deployment_mismatch")
     for k in PATH_KEYS - {"work_store", "budget_policy_file"}:
-        _plain_path(config[k], directory=True)
+        verified_admission_path(config[k], directory=True)
     endpoint = OwnerConsentEndpoint({k: config[k] for k in ROOT_KEYS}, process_env=process_env)
     client = RefreshConsentClient(
         endpoint,
@@ -95,7 +94,7 @@ def current_policy(config_path, request, *, ledger_path, budget_policy_file, pro
             "owner_exposure_native_permissions_rejected", done.returncode, done.stderr
         )
         raise ValueError("owner_exposure_native_permissions_rejected")
-    result = _read(done.stdout)
+    result = read_owner_response(done.stdout)
     keys = {
         "protocol",
         "authority",
@@ -120,7 +119,9 @@ def current_policy(config_path, request, *, ledger_path, budget_policy_file, pro
         raise ValueError("owner_exposure_native_permissions_wire_invalid")
     policy = result["owner_policy"]
     schemas = [
-        _read((Path(source["iqs_code_root"]) / "schemas/quick_scan" / name).read_bytes())
+        read_owner_response(
+            (Path(source["iqs_code_root"]) / "schemas/quick_scan" / name).read_bytes()
+        )
         for name in (
             (
                 "refresh-v1.5.schema.json"
@@ -146,7 +147,7 @@ def current_policy(config_path, request, *, ledger_path, budget_policy_file, pro
         or Path(qa["budget_policy_file"]).resolve() != Path(budget_policy_file).resolve()
         or Path(qa["admission_config"]).resolve() != config_path.resolve()
         or Path(qa["code_root"]).resolve() != Path(__file__).resolve().parents[2]
-        or _snapshot(config_path)[1] != config_raw
+        or read_admission_snapshot(config_path)[1] != config_raw
     ):
         raise ValueError("owner_exposure_native_policy_deployment_changed")
     state = result["owner_state"]

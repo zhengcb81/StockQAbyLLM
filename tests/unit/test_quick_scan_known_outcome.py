@@ -104,9 +104,9 @@ def fixture(
         members.append(dict(work_item_id=item["work_item_id"], lease=lease))
     pack = _prepare(store, members)
     if freeze:
-        with store._transaction() as con:
+        with store.transaction() as con:
             for member in pack["members"]:
-                item = store._item(con, member["work_item_id"])
+                item = store.item_in_transaction(con, member["work_item_id"])
                 attempt = con.execute(
                     "SELECT * FROM attempt WHERE attempt_id=?", (member["attempt_id"],)
                 ).fetchone()

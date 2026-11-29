@@ -7,10 +7,8 @@ This service only registers work; the original runner still owns execution.
 
 import copy
 import hashlib
-import os
 import re
 import sqlite3
-import stat
 import tempfile
 import threading
 import time
@@ -20,6 +18,24 @@ from pathlib import Path
 from typing import cast
 
 from src.storage.identity_snapshot import parse_identity_snapshot
+from src.storage.refresh_admission_inputs import (
+    CONFIG_KEYS,
+)
+from src.storage.refresh_admission_inputs import MAX_BYTES as MAX_BYTES
+from src.storage.refresh_admission_inputs import (
+    PATH_KEYS,
+    ROOT_KEYS,
+)
+from src.storage.refresh_admission_inputs import AdmissionRejected as AdmissionRejected
+from src.storage.refresh_admission_inputs import read_admission_snapshot
+from src.storage.refresh_admission_inputs import (
+    read_admission_snapshot as api_refresh_admission_snapshot,
+)
+from src.storage.refresh_admission_inputs import safe_read as safe_read
+from src.storage.refresh_admission_inputs import verified_admission_path
+from src.storage.refresh_admission_inputs import (
+    verified_admission_path as api_refresh_admission_plain_path,
+)
 
 from . import quick_scan_refresh_admission_journal as journal
 from .quick_scan_owner_refresh import OwnerRefreshClient
@@ -28,24 +44,9 @@ from .quick_scan_refresh_consent import OwnerConsentEndpoint, RefreshConsentClie
 from .quick_scan_result_outbox import (
     canonical_bytes,
     canonical_sha256,
-    strict_json_loads,
 )
 from .quick_scan_work_store import SCHEMA_VERSION, QuickScanWorkStore
 
-MAX_BYTES = 8 * 1024 * 1024
-ROOT_KEYS = {
-    "stockwiki_code_root",
-    "stockwiki_workspace_root",
-    "iqs_code_root",
-    "iqs_release_root",
-}
-PATH_KEYS = ROOT_KEYS | {
-    "execution_inputs_root",
-    "work_store",
-    "budget_policy_file",
-    "runs_dir",
-}
-CONFIG_KEYS = PATH_KEYS | {"protocol", "consumer_id"}
 _INPUT_FILENAMES = {
     "manifest": "manifest.json",
     "identity_snapshot": "identity.json",
@@ -60,65 +61,6 @@ def execution_input_paths(inputs_root, subject_ref):
     """Return the original admission input locations for a frozen subject."""
     directory = Path(inputs_root) / ("subject_" + canonical_sha256(subject_ref))
     return {role: directory / filename for role, filename in _INPUT_FILENAMES.items()}
-
-
-class AdmissionRejected(ValueError):
-    def __init__(self, reason):
-        self.reason = reason
-        super().__init__(reason)
-
-
-def _plain_path(path, *, directory=False):
-    """Check before resolve/open, including Windows junction ancestors."""
-    path = Path(path).absolute()
-    try:
-        for current in (path, *path.parents):
-            info = current.lstat()
-            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
-                raise AdmissionRejected("refresh_admission_link_forbidden")
-        if directory:
-            if not stat.S_ISDIR(path.lstat().st_mode):
-                raise AdmissionRejected("refresh_admission_directory_required")
-        else:
-            info = path.lstat()
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise AdmissionRejected("refresh_admission_regular_input_required")
-    except OSError as error:
-        raise AdmissionRejected("refresh_admission_input_unavailable") from error
-    return path
-
-
-def _snapshot(path):
-    path = _plain_path(path)
-    try:
-        before = path.lstat()
-        with path.open("rb") as stream:
-            opened = os.fstat(stream.fileno())
-            raw = stream.read(MAX_BYTES + 1)
-        after = path.lstat()
-        keys = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_nlink")
-        if (
-            len(raw) > MAX_BYTES
-            or len(raw) != before.st_size
-            or any(
-                getattr(before, k) != getattr(opened, k) or getattr(before, k) != getattr(after, k)
-                for k in keys
-            )
-            or getattr(after, "st_file_attributes", 0) & 0x400
-        ):
-            raise AdmissionRejected("refresh_admission_input_changed_or_too_large")
-        document = strict_json_loads(raw.decode("utf-8"))
-        if not isinstance(document, dict):
-            raise AdmissionRejected("refresh_admission_object_required")
-        return document, raw
-    except (OSError, UnicodeError, ValueError) as error:
-        if isinstance(error, AdmissionRejected):
-            raise
-        raise AdmissionRejected("refresh_admission_strict_input_required") from error
-
-
-def safe_read(path):
-    return _snapshot(path)[0]
 
 
 def match_question(item, bundle, *, information_cutoff):
@@ -159,7 +101,7 @@ class RefreshAdmissionService:
         self.allow_unknown_only = allow_unknown_only
         self.recovery_work_item_ids, self.remaining_work_item_ids = [], []
         self.config_path = Path(config_path).absolute()
-        self.config, self.config_raw = _snapshot(self.config_path)
+        self.config, self.config_raw = read_admission_snapshot(self.config_path)
         c = self.config
         if (
             set(c) != CONFIG_KEYS
@@ -171,13 +113,13 @@ class RefreshAdmissionService:
             raise AdmissionRejected("refresh_admission_deployment_invalid")
         for key in PATH_KEYS - {"work_store", "budget_policy_file"}:
             if key != "runs_dir" or not recovery_only:
-                _plain_path(c[key], directory=True)
-        _plain_path(c["work_store"])
+                verified_admission_path(c[key], directory=True)
+        verified_admission_path(c["work_store"])
         # Historical received data does not spend today's budget.
         self.budget: dict | None
         self.budget_raw: bytes | None
         self.budget, self.budget_raw = (
-            (None, None) if recovery_only else _snapshot(c["budget_policy_file"])
+            (None, None) if recovery_only else read_admission_snapshot(c["budget_policy_file"])
         )
         self.environment = process_env
         self.endpoint = OwnerConsentEndpoint({k: c[k] for k in ROOT_KEYS}, process_env=process_env)
@@ -192,14 +134,14 @@ class RefreshAdmissionService:
         self._ledger_ready()
 
     def _ledger_ready(self):
-        path = _plain_path(self.store.path)
+        path = verified_admission_path(self.store.path)
         # A live SQLite writer legitimately retains WAL/SHM. Read committed
         # state through SQLite's own snapshot/locking, never immutable=1 or a
         # copied main file that silently omits the WAL. Path guards still apply.
         for suffix in ("-wal", "-shm", "-journal"):
             sidecar = Path(str(path) + suffix)
             if sidecar.exists() or sidecar.is_symlink():
-                _plain_path(sidecar)
+                verified_admission_path(sidecar)
         try:
             with closing(
                 sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, isolation_level=None)
@@ -237,8 +179,8 @@ class RefreshAdmissionService:
 
         paths = execution_input_paths(self.config["execution_inputs_root"], ref)
         directory = paths["manifest"].parent
-        _plain_path(directory, directory=True)
-        snapshots = {path.name: _snapshot(path) for path in paths.values()}
+        verified_admission_path(directory, directory=True)
+        snapshots = {path.name: read_admission_snapshot(path) for path in paths.values()}
         identity_filename = paths["identity_snapshot"].name
         identity = parse_identity_snapshot(
             snapshots[identity_filename][1], expected_entity_id=ref["entity_id"]
@@ -283,13 +225,13 @@ class RefreshAdmissionService:
 
     def _inputs_unchanged(self, bundles):
         if not getattr(self, "recovery_only", False) and (
-            _snapshot(self.config_path)[1] != self.config_raw
-            or _snapshot(self.config["budget_policy_file"])[1] != self.budget_raw
+            read_admission_snapshot(self.config_path)[1] != self.config_raw
+            or read_admission_snapshot(self.config["budget_policy_file"])[1] != self.budget_raw
         ):
             raise AdmissionRejected("refresh_admission_deployment_changed")
         for bundle in bundles.values():
             for name, (_, raw) in bundle["snapshots"].items():
-                if _snapshot(bundle["directory"] / name)[1] != raw:
+                if read_admission_snapshot(bundle["directory"] / name)[1] != raw:
                     raise AdmissionRejected("refresh_admission_execution_input_changed")
 
     def _proof_inputs(self, proof):
@@ -616,9 +558,6 @@ class RefreshAdmissionService:
 
 # Additive, versioned owner exports for cross-module consumers.
 MODULE_API_PROTOCOL = "stockqa.utils-quick_scan_refresh_admission-module/1.0.0"
-api_refresh_admission_plain_path = _plain_path
-api_refresh_admission_snapshot = _snapshot
 MODULE_API_EXPORTS = frozenset(
-    set(globals().get("MODULE_API_EXPORTS", ()))
-    | {"api_refresh_admission_plain_path", "api_refresh_admission_snapshot"}
+    {"api_refresh_admission_plain_path", "api_refresh_admission_snapshot"}
 )

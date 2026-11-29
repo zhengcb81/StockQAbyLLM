@@ -14,6 +14,29 @@ from src.utils.quick_scan_refresh_admission import (
 )
 
 
+def test_frozen_deployment_readers_own_bytes_without_a_registration_service(tmp_path):
+    from src.storage.refresh_admission_inputs import read_admission_snapshot
+    from src.storage.refresh_owner_wire import OwnerRefreshRejected, read_owner_response
+    from src.utils.quick_scan_owner_refresh import api_owner_refresh_read
+
+    path = tmp_path / "deployment.json"
+    raw = b'{ "consumer_id" : "fixture", "enabled" : true }\n'
+    path.write_bytes(raw)
+    parsed, frozen_bytes = read_admission_snapshot(path)
+    assert parsed == {"consumer_id": "fixture", "enabled": True}
+    assert frozen_bytes == raw
+    assert safe_read(path) == parsed
+    assert api_owner_refresh_read is read_owner_response
+    assert read_owner_response(frozen_bytes) == parsed
+
+    duplicate = b'{"consumer_id":"a","consumer_id":"b"}'
+    path.write_bytes(duplicate)
+    with pytest.raises(AdmissionRejected, match="strict_input_required"):
+        read_admission_snapshot(path)
+    with pytest.raises(OwnerRefreshRejected, match="invalid_json"):
+        read_owner_response(duplicate)
+
+
 def test_missing_config_or_unknown_permission_key_never_creates_ledger(tmp_path):
     path = tmp_path / "config.json"
     with pytest.raises(AdmissionRejected):

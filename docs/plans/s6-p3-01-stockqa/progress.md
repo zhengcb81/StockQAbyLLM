@@ -125,3 +125,12 @@
 - C:/Temp/s6a/qa31-proof/work-result-cold-proof-final.xml records 12 passes including genuine original SQLite cold proof, current saved receipt checks, refusal of caller-provided drift and unchanged scripted request counts and budget state.
 - C:/Temp/s6a/qa31-proof/work-result-cold-public.xml exposed the previous native manifest NameError, which was reproduced in a new positive test recorded in bound-manifest-runtime-red.xml. C:/Temp/s6a/qa31-proof/work-result-cold-entry-fixed.xml records 58 Windows passes after removing the erroneous type indirection. Both actual company entry cold-to-warm shapes pass with unchanged original authority, and the existing source gate remains enabled.
 - C:/Temp/s6a/qa31-proof/strict-subset-scc-c18-receipt.json records the strict 39-to-32 decrease with no additional legacy allowance or scan exclusions. Hosted exact deployment, complete matrix and the remaining runtime/SQL boundaries stay open. No vendor acquisition, charges or production files were written.
+
+## Native deployment snapshots and owner wire
+
+- Prior clean candidate 324469f49f80d60777b5064a70c89d6f14a1f8ee passed original hooks and carries the real company entry cold/warm repair.
+- C:/Temp/s6a/qa31-proof/native-admission-inputs-red.xml reproduced the missing independent native readers.
+- C:/Temp/s6a/qa31-proof/native-admission-inputs-green.xml records 90 Windows passes. It covers exact frozen bytes, duplicate-key refusal, existing read-only budget checks, consent subprocess isolation and original control decisions.
+- C:/Temp/s6a/qa31-proof/native-admission-inputs-contract.xml records three Windows passes for the unchanged S6 production-source scan and original reactivated lease recovery.
+- C:/Temp/s6a/qa31-proof/strict-subset-scc-c19-receipt.json independently verifies the existing runtime cycle members narrowed from 32 to 30. No source scan area or other legacy record changed. The remaining 30-member cycle, 17 application SQL adapter waivers and maximum file 4881 still require work. No production files, provider requests or paid operations were involved.
+- C:/Temp/s6a/qa31-proof/native-admission-inputs-replay.xml records 22 additional Windows passes with the actual prior work decision and received-checkpoint recovery. The first decision replay selected an older test fixture using the removed private row accessor. The fixture now creates the same durable subject receipt through the existing transaction contract and all previous decision assertions are retained.

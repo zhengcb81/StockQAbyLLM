@@ -104,3 +104,9 @@ The unchanged scanner matches cycle membership exactly. All 39 remaining members
 The result serializer loaded the entire live transport runtime to validate already recorded evidence. Its owner read also acquired a writer-capable connection. The cold projection now only receives a read port and the ledger checks the native original HTTP response and its actual use in one read transaction. The actual public entry and live transport use the same attribution rules.
 
 Running both public CLI warm recovery cases found an earlier positive-path gap in the extracted company input handler. Parsing valid structured JSON and binding its manifest evaluated Question at runtime even though it was imported only for typing. After cutting the result-to-transport cycle, the input handler can use the actual domain type directly. The redundant type parameter is gone. The positive regression executes native JSON loading and the real entry tests execute the existing external/hybrid query fixtures.
+
+## Reusable frozen input and wire readers
+
+The permissions-only reader used a full mutable registration module for path and snapshot validation and pulled in a live owner session solely to decode its JSON. The snapshot reader now owns the counted read, file identity and exact bytes. Its wire counterpart owns the provider-neutral decode and original error class. Real callers use those reader APIs directly. Existing versioned compatibility exports still resolve to the same underlying read operations.
+
+This preserves strict input and native refusal handling while removing an application dependency from quote, consent and decision authority. No result allowance or new caller permission was introduced.

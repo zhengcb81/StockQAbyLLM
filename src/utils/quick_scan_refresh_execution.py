@@ -24,12 +24,15 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.quick_scan_work_values import (
     canonical_bindings as _canonical_bindings,
 )
+from src.storage.refresh_admission_inputs import read_admission_snapshot
 
 from .logger import record_execution_failure
 from .quick_scan_owner_refresh import OwnerRefreshRejected, public_observation_reference
-from .quick_scan_refresh_admission import AdmissionRejected, RefreshAdmissionService
-from .quick_scan_refresh_admission import api_refresh_admission_snapshot as _snapshot
-from .quick_scan_refresh_admission import match_question
+from .quick_scan_refresh_admission import (
+    AdmissionRejected,
+    RefreshAdmissionService,
+    match_question,
+)
 from .quick_scan_refresh_batch import SPEC_FIELDS
 from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
 from .quick_scan_work_store import (
@@ -202,7 +205,7 @@ def prepare_execution(
     }
     if set(input_paths) != expected:
         raise AdmissionRejected("refresh_execution_complete_inputs_required")
-    raw = {name: _snapshot(path)[1] for name, path in input_paths.items()}
+    raw = {name: read_admission_snapshot(path)[1] for name, path in input_paths.items()}
     selected = {
         key: bundle
         for key, bundle in bundles.items()
@@ -718,7 +721,7 @@ class ApprovedRefreshSession:
                 if not re.fullmatch(r"[a-f0-9]{64}\.final\.json", path.name):
                     continue
                 try:
-                    doc, raw = _snapshot(path)
+                    doc, raw = read_admission_snapshot(path)
                 except (ValueError, OSError):
                     continue  # Unrelated damaged captures are not this pack's response.
                 if (
@@ -750,13 +753,14 @@ class ApprovedRefreshSession:
                     raise AdmissionRejected("received_checkpoint_original_body_binding_mismatch")
                 matches.setdefault(final_sha, (path, raw, text))
             replay_path: Path | None
+            replay_raw: bytes | None
             if visible is not None:
                 text = visible["visible_output"]["content"]
-                replay_path, raw = None, None
+                replay_path, replay_raw = None, None
             else:
                 if len(matches) != 1:
                     raise AdmissionRejected("received_checkpoint_unique_original_body_required")
-                replay_path, raw, text = next(iter(matches.values()))
+                replay_path, replay_raw, text = next(iter(matches.values()))
             identity_doc = strict_json_loads(self.input_raw["identity.json"].decode("utf8"))
             parsed = LLMResponseParser().parse_question_pack_response(
                 text,
@@ -773,7 +777,10 @@ class ApprovedRefreshSession:
                 decode_error = None
                 try:
                     with store.transaction():
-                        if replay_path is not None and _snapshot(replay_path)[1] != raw:
+                        if (
+                            replay_path is not None
+                            and read_admission_snapshot(replay_path)[1] != replay_raw
+                        ):
                             raise AdmissionRejected("received_checkpoint_original_body_changed")
                         wid = member["work_item_id"]
                         qid = member["question_id"]
@@ -844,7 +851,10 @@ class ApprovedRefreshSession:
                             standard_answer=body,
                             _recovery_session=self,
                         )
-                        if replay_path is not None and _snapshot(replay_path)[1] != raw:
+                        if (
+                            replay_path is not None
+                            and read_admission_snapshot(replay_path)[1] != replay_raw
+                        ):
                             raise AdmissionRejected("received_checkpoint_original_body_changed")
                         self.validate_session()
                     # Publish progress only after this member transaction commits.
@@ -1231,7 +1241,7 @@ class ApprovedRefreshSession:
     def _ordered_route_config(config_file, selected):
         from src.providers.llm_client import resolve_search_endpoint
 
-        document = _snapshot(config_file)[0]
+        document = read_admission_snapshot(config_file)[0]
         projection = {}
         try:
             for target in selected:

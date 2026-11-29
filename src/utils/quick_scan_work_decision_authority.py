@@ -13,6 +13,7 @@ from pathlib import Path
 from src.interfaces.quick_scan_work_values import (
     budget_policy_projection as _budget_policy_projection,
 )
+from src.storage.refresh_owner_wire import read_owner_response
 
 from .logger import log_native_refusal
 from .quick_scan_known_outcome_journal import (
@@ -20,7 +21,6 @@ from .quick_scan_known_outcome_journal import (
     OwnerWorkDecisionGrant,
 )
 from .quick_scan_owner_refresh import OwnerRefreshRejected
-from .quick_scan_owner_refresh import api_owner_refresh_read as _read
 from .quick_scan_refresh_consent import OwnerConsentEndpoint, RefreshConsentClient
 from .quick_scan_refresh_inspect import ReadOnlyWorkView
 from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
@@ -168,7 +168,7 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
             )
             raise OwnerRefreshRejected("owner_work_native_rejected")
         try:
-            value = _read(result.stdout)
+            value = read_owner_response(result.stdout)
             self._validate(value)
             if value["admission_mode"] != mode:
                 raise ValueError("owner_work_native_mode_mismatch")
@@ -212,10 +212,10 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
             if row is None:
                 return False
             from .quick_scan_known_outcome_journal import (
-                api_known_outcome_journal_read as _read,
+                api_known_outcome_journal_read as read_known_outcome,
             )
 
-            document = _read(view, con, row)
+            document = read_known_outcome(view, con, row)
             confirmation = value["confirmation"]
             expected_grant = dict(
                 owner_store_id=confirmation["owner_store_id"],
@@ -516,7 +516,9 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
             )
         ):
             raise ValueError("owner_work_qa_deployment_mismatch")
-        budget = _budget_policy_projection(_read(self.budget_policy_file.read_bytes()))
+        budget = _budget_policy_projection(
+            read_owner_response(self.budget_policy_file.read_bytes())
+        )
         route = budget["route_identity"].get(qa["route_id"])
         if (
             route is None
@@ -600,7 +602,7 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
         native = inspect_publication(
             self.work_store,
             request,
-            policy=_read(self.budget_policy_file.read_bytes()),
+            policy=read_owner_response(self.budget_policy_file.read_bytes()),
             task_bundle=Path(cap["task_bundle"]["path"]).read_bytes(),
             deployment=cap["deployment"],
         )

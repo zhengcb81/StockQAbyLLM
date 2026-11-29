@@ -18,10 +18,10 @@ from pathlib import Path
 from src.interfaces.quick_scan_work_values import (
     budget_policy_projection as _budget_policy_projection,
 )
+from src.storage.refresh_owner_wire import read_owner_response
 
 from .quick_scan_owner_process_env import consent_subprocess_env
 from .quick_scan_owner_refresh import OwnerRefreshClient, OwnerRefreshRejected
-from .quick_scan_owner_refresh import api_owner_refresh_read as _read
 from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
 
 MAX_BYTES = 8 * 1024 * 1024
@@ -147,7 +147,7 @@ class RefreshConsentClient:
             raise OwnerRefreshRejected(f"refresh_consent_{operation}_unavailable") from error
         if completed.returncode != 0 or len(completed.stdout) > MAX_BYTES:
             raise OwnerRefreshRejected(f"refresh_consent_{operation}_rejected")
-        return _read(completed.stdout)
+        return read_owner_response(completed.stdout)
 
     def _validate_frozen_record(self, original):
         # StockWiki owns the authenticated record and current permissions. IQS
@@ -262,7 +262,9 @@ class RefreshConsentClient:
         budget = (
             None
             if mode == "paid_response_recovery"
-            else _budget_policy_projection(_read(self.budget_policy_file.read_bytes()))
+            else _budget_policy_projection(
+                read_owner_response(self.budget_policy_file.read_bytes())
+            )
         )
         qa = (
             receipt["delegation"]["binding"]["qa"]
