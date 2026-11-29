@@ -27,3 +27,10 @@
 - The prior isolated head is f4591771e8bca0defc978d61fc7900a45930f17c. Its original pre-commit checks passed using the verified private no-window console.
 - C:/Temp/s6a/qa31-proof/outbox-read-owner-red.xml reproduces a delivered item whose event replay opens the writer engine even though all inputs are persisted. The delivery owner now commits send intent, confirmed-not-sent, exact ACK and associated events using the existing engine and one original database.
 - C:/Temp/s6a/qa31-proof/outbox-owner-ratchet-final.xml records 205 passed on Windows. It includes existing outbox and work-ledger history tests, live WAL, read-only replay and the unchanged module/anti-trick scanners. The first run's only scanner finding was a deferred import to the new owner. It was replaced with a direct lower-layer dependency. Mypy checked 140 source files. No downloads or payments occurred.
+
+## Dispatch snapshot and ordered recovery
+
+- Prior isolated candidate 1b537eedbee987a3774a064443700f97cfde751d contains the delivery and read ownership work. All applicable pre-commit checks completed under the native no-window console.
+- C:/Temp/s6a/qa31-proof/dispatch-input-authority-red.xml reproduces a changed caller-owned context rejecting the original approval. Dispatch now owns its copy of accepted values. Ordered routes are constructed from explicit inputs and the original owner.
+- C:/Temp/s6a/qa31-proof/dispatch-input-authority-green.xml has 145 passed and one skip for the optional three-component host. The separate scoped test in dispatch-original-route-green.xml checked original quota and owner identity with no new budget, file reads or paid calls.
+- The unchanged current S6 scan reports one 55-module strongly connected component, largest file 6000 lines, largest function 882 lines, largest port 27 methods, and 18 raw Store SQL waivers. Phase 3 remains open.

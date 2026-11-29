@@ -26,3 +26,8 @@
 - The original Store read facade accepted a writer opener for all inherited queries. Delivery event replay reached the writer engine and had no corresponding ReadOnlyWorkView operation. The shared native SQLite opener now uses mode=ro and query_only, retains committed WAL state, and returns delivery events from a single ordered SELECT.
 - C06 send transitions, ACK and work state originally shared the large work-store class. The delivery dispatch repository now owns actual SQL transitions and calls the work-item repository in the same transaction for terminal settlement. The original consumer binding, byte and hash validation, idempotency, stale state refusal and retry rules stay in place.
 - Public v1 compatibility names are retained where declared. The internal owner refresh journal uses the lower-level storage read contract directly. No scanner exemptions or unrelated permission rules were added.
+
+## Route input ownership
+
+- Mutating a caller's original nested document after the lifecycle accepted it changed the current dispatch view. This caused an unrelated owner hash comparison to reject the original case. The lifecycle now takes its own value snapshot of caller-owned settings, identity, scopes and evidence reference DTOs.
+- Fallback reused a shallow clone of the whole live runner. An approved route now builds a new scope with the same sealed owner and original ledger. Recovery retains the original provider/model/quota identity without obtaining a new spending plan.

@@ -317,7 +317,7 @@ class QuickScanWorkLifecycle:
         self._entity_id = entity_id
         self._run_id = run_id
         self._scan_id = scan_id
-        self._identity = dict(identity)
+        self._identity = copy.deepcopy(identity)
         self._generation = generation
         self._lease_seconds = validate_work_lease_seconds(lease_seconds)
         self._routing_fingerprint = routing_fingerprint
@@ -328,17 +328,17 @@ class QuickScanWorkLifecycle:
         self._model_resolution = normalize_model_resolution(model_resolution)
         self._scope = scope
         self._scope_id = scope_id or entity_id
-        self._budget_policy = budget_policy
-        self._budget_route = budget_route
+        self._budget_policy = copy.deepcopy(budget_policy)
+        self._budget_route = copy.deepcopy(budget_route)
         self._deadline = deadline
-        self._c06_authority = c06_authority
+        self._c06_authority = copy.deepcopy(c06_authority)
         # Q10 complete path: the frozen owner context travels with the run so a
         # durable standard answer can be bound to it before anything is saved.
-        self._observation_context = observation_context
+        self._observation_context = copy.deepcopy(observation_context)
         # Q13: the frozen manifest may bind a question to a different scope or
         # a newer generation than the run default; both stay per-question and
         # never rebind an already-frozen work item.
-        self._scope_by_question = dict(scope_by_question or {})
+        self._scope_by_question = copy.deepcopy(scope_by_question or {})
         self._generation_by_question = dict(generation_by_question or {})
         self._routing_fingerprint_by_question = dict(routing_fingerprint_by_question or {})
         self._external_retrieval: dict[str, Any] | None
@@ -359,8 +359,6 @@ class QuickScanWorkLifecycle:
                 raise ValueError(
                     "external retrieval requires the complete transport-managed runtime binding"
                 )
-            import copy
-
             self._external_retrieval = {
                 **external_retrieval,
                 "model_policy": copy.deepcopy(external_retrieval["model_policy"]),
@@ -458,18 +456,44 @@ class QuickScanWorkLifecycle:
         target = target_matches[0]
         if (client.provider_name, client.model) != (target["provider"], target["model"]):
             raise ValueError("shared_company_original_client_mismatch")
-        clone = copy.copy(self)
-        clone._route_id = route["id"]
-        clone._provider_name = route["provider_config_ref"]
-        clone._model_requested = route["model"]
-        clone._model_resolution = normalize_model_resolution(route.get("model_resolution"))
-        clone._budget_route = dict(
+        route_budget = {
+            "route_id": route["id"],
+            "provider": route["provider_config_ref"],
+            "model_requested": route["model"],
+            "quota_group": route["quota_group"],
+        }
+        bound = QuickScanWorkLifecycle(
+            self._store,
+            entity_id=self._entity_id,
+            run_id=self._run_id,
+            scan_id=self._scan_id,
+            identity=self._identity,
+            generation=self._generation,
+            lease_seconds=self._lease_seconds,
+            routing_fingerprint=self._routing_fingerprint,
             route_id=route["id"],
-            provider=route["provider_config_ref"],
+            provider_name=route["provider_config_ref"],
             model_requested=route["model"],
-            quota_group=route["quota_group"],
+            scope=self._scope,
+            scope_id=self._scope_id,
+            budget_policy=self._budget_policy,
+            budget_route=route_budget if self._budget_policy is not None else None,
+            deadline=self._deadline,
+            c06_authority=self._c06_authority,
+            scope_by_question=self._scope_by_question,
+            generation_by_question=self._generation_by_question,
+            routing_fingerprint_by_question=self._routing_fingerprint_by_question,
+            transport_managed=self._transport_managed,
+            observation_context=self._observation_context,
+            model_resolution=route.get("model_resolution"),
+            external_retrieval=self._external_retrieval,
+            owner_refresh_session=owner,
         )
-        return clone
+        if self._budget_policy is None:
+            # A recovery-only owner can identify its original route without
+            # obtaining another budget or permission to send.
+            bound._budget_route = route_budget
+        return bound
 
     def _dispatch_binding(self, question_id: str) -> tuple[str, str, int]:
         """Resolve one question's frozen scope and generation (Q13).

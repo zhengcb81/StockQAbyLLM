@@ -937,6 +937,41 @@ def test_company_scan_input_projection_is_detached_and_has_no_io(monkeypatch):
     projected.observation_context["questions"]["Q1"]["provider"] = "changed"
     assert owner.entries["Q1"]["kind"] == "work" and owner.plan["model"] == "original"
     assert lifecycle.registered_research_work().observation_context["questions"]["Q1"] == {}
+    # The original caller keeps the original document object. Mutating it cannot
+    # change the dispatch context accepted by the lifecycle.
+    context["questions"]["Q1"]["provider"] = "caller-changed-after-binding"
+    assert company_scan_inputs(port).observation_context["questions"]["Q1"] == {}
+    # A recovery-only route carries original identity but no new spending plan.
+    owner.recovery_only = True
+    owner.proof = {
+        "request": {"protocol": "iqs.refresh_request/1.6.0"},
+        "preview": {
+            "ordered_route_targets": [
+                {
+                    "route_id": "recovered-route",
+                    "provider_config_ref": "original-account",
+                    "provider": "mimo",
+                    "model": "paid-model",
+                }
+            ]
+        },
+    }
+    recovered = lifecycle.for_approved_company_route(
+        {
+            "id": "recovered-route",
+            "provider_config_ref": "original-account",
+            "model": "paid-model",
+            "quota_group": "original-quota",
+        },
+        SimpleNamespace(provider_name="mimo", model="paid-model"),
+    )
+    original = lifecycle.registered_research_work()
+    resumed = recovered.registered_research_work()
+    assert original.route_id == "r" and original.budget_route is None
+    assert resumed.route_id == "recovered-route" and resumed.budget_policy is None
+    assert resumed.budget_route["quota_group"] == "original-quota"
+    assert resumed.owner is original.owner and resumed.store is original.store
+    assert resumed.observation_context == original.observation_context
     with pytest.raises(ValueError, match="original_native_lifecycle_required"):
         company_scan_inputs(SimpleNamespace(**vars(lifecycle)))
     lifecycle._owner_refresh = SimpleNamespace(**vars(owner))

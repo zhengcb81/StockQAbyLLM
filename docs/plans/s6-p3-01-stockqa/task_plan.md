@@ -37,3 +37,9 @@ The isolated start is b66f3eff and the first architecture candidate is 478bfeff.
 The original delivery dispatch, confirmed-not-sent transition, immutable ACK and event append now use the dedicated SQLite delivery owner. The related work-item status and event update stay in that transaction. Read-only closure uses the original ledger and can replay delivery events without taking a writer capability.
 
 Remaining work includes immutable runner route construction, native owner ports for the remaining journals, removal of raw cross-area connections, settings and diagnostics completion, and final architecture CI and native E2E. Existing historical schemas and external protocols are preserved.
+
+## Dispatch input ownership checkpoint
+
+Ordered routes are recreated from explicit owner, ledger, run, scope and immutable input authority. Recovery-only dispatch can carry its existing quota and route references without installing a new budget. The larger carrier and runner split remains open.
+
+Use the current S6 scanner as a ratchet during subsequent domain extraction. Shrink the WorkStore and runner by moving actual code and state to owner packages. The final checkpoint still requires zero runtime cycles or bypasses and the remaining M10 package, logs and real cross-owner acceptance.
