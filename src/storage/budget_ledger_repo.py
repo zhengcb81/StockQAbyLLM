@@ -22,6 +22,31 @@ from src.storage.budget_journal import (
 from src.storage.work_schema_migrations import SchemaValidator
 
 
+def validate_original_decision_policy(
+    con: SQLiteReadConnection, policy: dict, physical: dict
+) -> None:
+    projected = budget_policy_projection(policy)
+    stored = con.execute(
+        "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?",
+        (projected["policy_id"],),
+    ).fetchone()
+    if (
+        stored is None
+        or stored["policy_snapshot_sha256"] != projected["policy_snapshot_sha256"]
+        or stored["policy_version"] != projected["policy_version"]
+        or physical["budget_policy_id"] != projected["policy_id"]
+        or physical["budget_currency"] != projected["currency"]
+    ):
+        raise ValueError("owner_work_deployment_policy_changed")
+    route = projected["route_identity"].get(physical["route_id"])
+    if (
+        route is None
+        or route["provider_config_ref"] != physical["route_provider"]
+        or route["model"] != physical["model_requested"]
+    ):
+        raise ValueError("owner_work_deployment_route_changed")
+
+
 def read_budget_status(
     connection: SQLiteReadConnection,
     policy_id: str,

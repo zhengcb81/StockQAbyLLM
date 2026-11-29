@@ -18,6 +18,7 @@ from typing import Callable
 
 from src.storage import research_checkpoint_repo
 from src.storage.attempt_repo import read_final_checkpoint_response
+from src.storage.budget_ledger_repo import validate_original_decision_policy
 from src.utils.quick_scan_component_api import supports_public_api_operations
 
 from .quick_scan_known_outcome_journal import (
@@ -439,13 +440,22 @@ def require_saved_publication_authority(
     return request
 
 
+def derive_publication_inspection(path, intent, *, policy, task_path, deployment):
+    native_dependencies(deployment)
+    view = ReadOnlyWorkView(path)
+    task_bundle = task_path.read_bytes()
+    value = derive_publication(
+        view,
+        task_bundle,
+        sdk_id=intent["sdk_id"],
+        idempotency_key=intent["idempotency_key"],
+    )
+    return inspect_publication(path, value["request"], policy=policy, task_bundle=task_bundle)
+
+
 def inspect_publication(path, request, *, policy, task_bundle, deployment=None):
     if deployment is not None:
         native_dependencies(deployment)
-    from .quick_scan_work_decision_inspect import (
-        api_work_decision_inspect_policy_matches as _policy_matches,
-    )
-
     view = ReadOnlyWorkView(path)
     pub = request.get("publication", {})
     value = derive_publication(
@@ -459,7 +469,7 @@ def inspect_publication(path, request, *, policy, task_bundle, deployment=None):
     with closing(view.connect()) as con:
         con.execute("BEGIN")
         for member in value["members"]:
-            _policy_matches(con, policy, member["physical"])
+            validate_original_decision_policy(con, policy, member["physical"])
     return dict(
         protocol="stockqa.work_decision_inspection/1.2.0",
         request=copy.deepcopy(request),

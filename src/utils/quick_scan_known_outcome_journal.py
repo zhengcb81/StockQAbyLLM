@@ -15,7 +15,7 @@ from abc import ABC, abstractmethod
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from typing import NoReturn, cast
+from typing import Callable, NoReturn, cast
 
 from src.interfaces.quick_scan_work_values import (
     Lease,
@@ -556,7 +556,7 @@ def read_native_owner_work_decision(con: SQLiteReadConnection, row: sqlite3.Row)
     return cast(dict, document)
 
 
-def _existing(store, con, work_id, key, request):
+def read_existing_owner_resolution(con: SQLiteReadConnection, work_id, key, request):
     row = con.execute(
         "SELECT * FROM quick_scan_owner_work_decision WHERE work_item_id=? AND idempotency_key=?",
         (work_id, key),
@@ -656,9 +656,8 @@ def terminal_received_failure(con, item, attempt, reason):
     )
 
 
-def resolution_request(
-    store,
-    con,
+def read_resolution_request(
+    con: SQLiteReadConnection,
     work_item_id,
     *,
     attempt_id,
@@ -766,8 +765,7 @@ def resolve(
 ):
     with store.transaction() as con:
         now = store.now()
-        request, item = resolution_request(
-            store,
+        request, item = read_resolution_request(
             con,
             work_item_id,
             attempt_id=attempt_id,
@@ -779,7 +777,7 @@ def resolve(
             diagnostic=diagnostic,
             now=now,
         )
-        old = _existing(store, con, work_item_id, idempotency_key, request)
+        old = read_existing_owner_resolution(con, work_item_id, idempotency_key, request)
         grant = _authorize(owner_authority, request, now)
         commit_now = store.now()
         if not math.isfinite(commit_now) or commit_now < now:
@@ -823,8 +821,8 @@ def resolve(
 
 
 def _derive_retry_request(
-    store,
-    con,
+    con: SQLiteReadConnection,
+    read_checkpoint: Callable[[str], dict | None],
     work_item_id,
     *,
     purpose,
@@ -911,7 +909,7 @@ def _derive_retry_request(
     else:
         if checkpoint is None or item["status"] not in {"result_ready", "delivered"}:
             raise WorkConflictError("owner_work_lawful_checkpoint_required")
-        saved = store.get_answer_checkpoint(work_item_id)
+        saved = read_checkpoint(work_item_id)
         if saved is None or checkpoint["attempt_id"] != attempt["attempt_id"]:
             raise WorkConflictError("owner_work_checkpoint_attempt_mismatch")
         answer = saved["payload"]["answer"]
@@ -952,9 +950,9 @@ def _derive_retry_request(
     return request, item, None
 
 
-def retry_request(
-    store,
-    con,
+def read_retry_request(
+    con: SQLiteReadConnection,
+    read_checkpoint: Callable[[str], dict | None],
     work_item_id,
     *,
     purpose,
@@ -964,8 +962,8 @@ def retry_request(
     now,
 ):
     request, item, _ = _derive_retry_request(
-        store,
         con,
+        read_checkpoint,
         work_item_id,
         purpose=purpose,
         retry_after_seconds=retry_after_seconds,
@@ -989,8 +987,8 @@ def retry(
     with store.transaction() as con:
         now = store.now()
         request, _, old = _derive_retry_request(
-            store,
             con,
+            store.get_answer_checkpoint,
             work_item_id,
             purpose=purpose,
             retry_after_seconds=retry_after_seconds,
@@ -1049,11 +1047,22 @@ def unusable_checkpoint_proof(_store, con, item, attempt):
     return _unusable_checkpoint_proof(con, item, attempt)
 
 
+def existing_owner_resolution(store, con, work_id, key, request):
+    return read_existing_owner_resolution(con, work_id, key, request)
+
+
+def resolution_request(store, con, work_item_id, **options):
+    return read_resolution_request(con, work_item_id, **options)
+
+
+def retry_request(store, con, work_item_id, **options):
+    return read_retry_request(con, store.get_answer_checkpoint, work_item_id, **options)
+
+
 # Versioned cross-module contract. Consumers use only names listed here.
 MODULE_API_PROTOCOL = "stockqa.known-outcome-journal-module/1.3.0"
 derive_physical_receipt = _physical
 read_owner_work_decision = _read
-existing_owner_resolution = _existing
 physical_attempt_projection = _physical
 api_known_outcome_journal_authorize = _authorize
 api_known_outcome_journal_physical = _physical
@@ -1072,7 +1081,10 @@ MODULE_API_EXPORTS = frozenset(
         "get",
         "physical_attempt_projection",
         "projection",
+        "read_existing_owner_resolution",
         "read_native_owner_work_decision",
+        "read_resolution_request",
+        "read_retry_request",
         "read_owner_retry_projection",
         "read_owner_work_decision",
         "resolution_request",

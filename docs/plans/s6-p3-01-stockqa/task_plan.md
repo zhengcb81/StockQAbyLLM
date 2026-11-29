@@ -173,3 +173,10 @@ The direct read dependency on the write-facade module remains open. Move the dur
 - [x] Move deep ledger audit, checkpoint reads and archived research checkpoint proof to storage. The read side uses the existing evidence protocol and the writer uses the same check order and physical schema.
 - [x] Separate the persisted research-intent codec from the write binding and the refresh admission value contract from the writing batch. Use fresh native cold read and original regression tests to check the common root.
 - [ ] ROOT independent review and matching Windows/Linux hosted CI. General refresh and work-decision inspectors still use the legacy query facade. Two old dependency components and the remaining M10 installation and source-size work stay open.
+
+## Native work-decision history
+
+- [x] Freeze a settled historical attempt and recorded logical resolution with the existing writer. Reproduce failure when the actual read entry cannot load legacy refresh or WorkStore modules.
+- [x] Route known-response resolution and retry lookups through one native read snapshot, sharing the original receipt, checkpoint, budget and lease validators. Preserve existing callers and response protocols.
+- [x] Verify historical fee and subject receipt remain unchanged after cold read. Compare the unchanged source scanner with the base inventory.
+- [ ] ROOT review and hosted comparison on this candidate. General refresh, the owner-control projection and saved research publication still use the legacy read facade. P3-01 and the full M10 exit remain open.

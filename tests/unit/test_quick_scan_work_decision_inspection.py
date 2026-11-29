@@ -184,3 +184,95 @@ def test_unknown_physical_result_cannot_be_promoted_by_a_readonly_intent(tmp_pat
     with pytest.raises(WorkConflictError):
         derive_work_decision(store.path, intent, policy=policy, clock=lambda: clock[0])
     assert store.path.read_bytes() == before
+
+
+def test_cold_public_decision_recovers_original_paid_attempt_without_write_owners(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    from tests.unit.test_quick_scan_known_outcome import immutable
+
+    store, clock, members, pack, receipt, policy, request = source(tmp_path)
+    resolution = resolve(store, members, pack, receipt)
+    intent = dict(
+        kind="retry_decision",
+        work_item_id=request["work_item_id"],
+        idempotency_key="retry-cold-original",
+        purpose="retry_unusable_answer",
+        retry_after_seconds=60,
+        comparison_controls=None,
+    )
+    physical_before = immutable(store)
+    budget_before = store.get_quick_scan_budget_status("pack-policy")
+    database_before = store.path.read_bytes()
+    assert budget_before["spent_micros"] == request["physical"]["actual_cost_micros"] == 20000
+    assert budget_before["requests"] == 1
+
+    command = """
+import importlib.abc
+import json
+import socket
+import sqlite3
+import sys
+
+class BlockWriteOwners(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in {
+            'src.utils.quick_scan_work_store',
+            'src.utils.quick_scan_refresh_inspect',
+        } or fullname.startswith('src.providers'):
+            raise AssertionError('read loaded write-side dependency: ' + fullname)
+
+connect = sqlite3.connect
+
+def read_only(database, *args, **kwargs):
+    # Native layout validation builds the expected schema in transient memory.
+    if database != ':memory:':
+        assert kwargs.get('uri') and str(database).endswith('?mode=ro'), database
+    return connect(database, *args, **kwargs)
+
+def no_writer(*args, **kwargs):
+    raise AssertionError('inspection attempted to construct a writer or open a socket')
+
+sys.meta_path.insert(0, BlockWriteOwners())
+sqlite3.connect = read_only
+socket.create_connection = no_writer
+from src.storage.sqlite_engine import WriteSQLiteEngine
+WriteSQLiteEngine.__init__ = no_writer
+from src.utils.quick_scan_work_decision_inspect import derive_work_decision, inspect_work_decision
+
+fixture = json.load(sys.stdin)
+options = dict(policy=fixture['policy'], clock=lambda: fixture['now'])
+checked = inspect_work_decision(fixture['path'], fixture['request'], **options)
+retry = derive_work_decision(fixture['path'], fixture['intent'], **options)
+print(json.dumps([checked, retry]))
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", command],
+        input=json.dumps(
+            dict(path=str(store.path), policy=policy, now=clock[0], request=request, intent=intent)
+        ),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=25,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert result.returncode == 0, result.stderr
+    checked, retry = json.loads(result.stdout)
+    assert checked["request"] == request
+    assert checked["request_sha256"] == canonical_sha256(request)
+    assert retry["request"]["physical"] == request["physical"]
+    assert retry["request"]["source_resolution_id"] == resolution["decision_id"]
+    assert retry["request"]["target_generation"] == 2
+    assert checked["subject_dispatch_receipt"] == retry["subject_dispatch_receipt"]
+    assert (
+        checked["subject_dispatch_receipt"]["receipt_sha256"]
+        == request["physical"]["subject_dispatch_receipt_sha256"]
+    )
+    for proof in (checked, retry):
+        assert proof["API_requests"] == proof["database_writes"] == 0
+    assert store.path.read_bytes() == database_before
+    assert immutable(store) == physical_before
+    assert store.get_quick_scan_budget_status("pack-policy") == budget_before

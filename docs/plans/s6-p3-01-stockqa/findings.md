@@ -187,3 +187,11 @@ The complete read inspector still inherits the older query facade and runs the s
 The frozen SQLite receipt was readable in a detached process until the loader refused WorkStore. The C06 command built its view through the refresh inspector, and the shared query class pulled in the writing facade. The application also validated archived research checkpoints by entering its own view merely to read original visible output and observation context.
 
 The C06 entry now opens the storage owner's existing native read snapshot directly. Deep record checks and physical version checks retain their existing order. The original published research checkpoint reads the archive and bound context on the supplied transaction. The former research-intent module supplied its codec from a file that also authorized writing. The persisted refresh admission journal imported a batch executor for a field set. Both shared values now live outside the workflow. This removed real back edges and kept native checks from moving into a larger cycle.
+
+## Work-decision evidence loaded the refresh and write facade
+
+The known-response and retry read operations loaded a broad refresh query view to open an original ledger, then read attempts, dispatch receipts and the policy directly. That view loads the writer module even when the caller only needs proof from an already settled attempt. The first actual cold-process regression failed before it could query the intact original.
+
+The decision evidence repository now opens one read-only native snapshot. Existing journal preflight shares the attempt, lease, resolution and checkpoint rules between reads and commands. Read-side checkpoint and dispatch proof use the same snapshot, and the storage budget owner validates the original policy for both decision and saved-publication inspection.
+
+The original decision facade leaves the existing 13-member source component. Three SQL findings in that facade disappear. The ratchet retains the smaller pre-existing component and removes only findings changed by the decision slice, with the scanner and source roots intact. Other refresh projections, legacy journal SQL and full P3-01 acceptance do not follow from this change.

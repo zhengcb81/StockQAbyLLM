@@ -230,7 +230,7 @@
     {
       "rule": "AT-01",
       "path": "src/utils/quick_scan_delivery_seal.py",
-      "signal": "import-cycle:src.utils.quick_scan_delivery_seal,src.utils.quick_scan_owner_budget_continuation,src.utils.quick_scan_owner_budget_continuation_v15,src.utils.quick_scan_owner_budget_permissions,src.utils.quick_scan_owner_refresh,src.utils.quick_scan_refresh_consent,src.utils.quick_scan_refresh_inspect,src.utils.quick_scan_research_intent,src.utils.quick_scan_research_session,src.utils.quick_scan_saved_research_publication,src.utils.quick_scan_work_decision_inspect,src.utils.quick_scan_work_store,src.utils.quick_scan_work_transport",
+      "signal": "import-cycle:src.utils.quick_scan_delivery_seal,src.utils.quick_scan_owner_budget_continuation,src.utils.quick_scan_owner_budget_continuation_v15,src.utils.quick_scan_owner_budget_permissions,src.utils.quick_scan_owner_refresh,src.utils.quick_scan_refresh_consent,src.utils.quick_scan_refresh_inspect,src.utils.quick_scan_research_intent,src.utils.quick_scan_research_session,src.utils.quick_scan_saved_research_publication,src.utils.quick_scan_work_store,src.utils.quick_scan_work_transport",
       "count": 1
     },
     {
@@ -489,12 +489,6 @@
       "count": 1,
       "path": "src/utils/quick_scan_known_outcome_journal.py",
       "rule": "AT-02",
-      "signal": "private-alias:existing_owner_resolution"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_known_outcome_journal.py",
-      "rule": "AT-02",
       "signal": "private-alias:physical_attempt_projection"
     },
     {
@@ -628,12 +622,6 @@
       "path": "src/utils/quick_scan_result_outbox.py",
       "rule": "AT-02",
       "signal": "private-alias:api_result_outbox_safe_token"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_work_decision_inspect.py",
-      "rule": "AT-02",
-      "signal": "private-alias:api_work_decision_inspect_policy_matches"
     },
     {
       "count": 1,
@@ -2187,12 +2175,6 @@
       "count": 1,
       "path": "src/utils/quick_scan_saved_research_publication.py",
       "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_work_decision_inspect"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_saved_research_publication.py",
-      "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_work_store"
     },
     {
@@ -2284,12 +2266,6 @@
       "path": "src/utils/quick_scan_work_decision_authority.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_saved_research_publication"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_work_decision_inspect.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_known_outcome_journal"
     },
     {
       "count": 2,
@@ -2702,12 +2678,6 @@
     {
       "count": 3,
       "path": "src/utils/quick_scan_work_decision_authority.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 3,
-      "path": "src/utils/quick_scan_work_decision_inspect.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
     },

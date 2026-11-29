@@ -236,3 +236,10 @@ The wider mixed module suite reached the private launcher's ceiling and was excl
 - The directional evidence in c06-old-scc-strict-delta.json compares the exact clean parent to the isolated result. The original 21-member component split into the two older-member groups of 13 and 6. Two members and three original internal edges disappeared, with zero additions. Only the corresponding legacy inventory entry was updated. The scan rules, source selection and non-cycle inventory are unchanged. The measured maximum file fell from 3959 to 3717 lines.
 - The focused native C06, frozen archive, exact schema, historical migration rollback, refresh, work decision, concurrency and original contract group passed 135 tests in 66.95 seconds. See c06-native-cold-final.xml. Hosted and independent review stay open.
 - Final formatted C06, original archive and existing public/architecture checks passed all 47 tests in 37.60 seconds. Black, isort, mypy (175 source files) and Bandit also passed. See c06-exact-final-frozen.xml and the c06-*-final-check runner receipts.
+
+## Native work-decision history
+
+- Isolated checkout C:/Temp/s6a/qasv based on df1a381489b9655cf3316bf2f17ad8f76df6de53. The original inspection entry fails under the cold writer-import control. See C:/Temp/s6a/qasv-proof/red.xml.
+- The same read entries return the exact original physical proof and recorded resolution. The native synthetic fixture contains one already-settled request and 20,000 micros. The test forbids the old refresh view and writer, requires mode=ro for all file-backed SQLite opens and compares stored receipt, budget and ledger bytes. The cold run and unchanged source ratchet both passed. See exact.xml and its private runner receipt.
+- Source comparison records the strictly smaller existing 13-to-12 member component and the removed direct facade queries in ownership-static-delta.json. Hosted testing and independent review remain at ROOT.
+- The matching singleton, older v18 quote, compact checkpoint CLI, settled-attempt writer and versioned contracts passed nine targeted cases. See compat.xml.
