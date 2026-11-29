@@ -2,7 +2,7 @@
 
 import re
 
-from src.utils import quick_scan_work_store as module
+from src.storage import work_schema_program as module
 
 
 def remove_c06_additions(connection, *, after_version=13):
@@ -12,7 +12,7 @@ def remove_c06_additions(connection, *, after_version=13):
     # only the pragma while retaining newer tables is not an old database.
     for version in range(module.SCHEMA_VERSION, after_version, -1):
 
-        for statement in reversed(getattr(module, f"_DDL_V{version}_ADDITIONS")):
+        for statement in reversed(getattr(module, f"DDL_V{version}_ADDITIONS")):
             if version == 26:
                 # All supported historical fixtures predate the v23 research
                 # intent table itself. Its later DROP also removes this column.
@@ -27,7 +27,7 @@ def remove_c06_additions(connection, *, after_version=13):
             connection.execute(f"DROP {match[1]} {match[2]}")
     if after_version < 21 <= module.SCHEMA_VERSION:
         # v21 replaced a v13 trigger rather than adding a distinct name.
-        connection.execute(module._MCP_GUARD_OLD)
+        connection.execute(module.MCP_GUARD_OLD)
     if module.SCHEMA_VERSION >= 25 and after_version < 25:
         # v25 widened a CHECK constraint by table copy, which the additive loop
         # cannot undo. Recreate the pre-v25 checkpoint table with its old rows.
@@ -35,8 +35,8 @@ def remove_c06_additions(connection, *, after_version=13):
             "CREATE TEMP TABLE checkpoint_before_v25 AS SELECT * FROM answer_checkpoint"
         )
         connection.execute("DROP TABLE answer_checkpoint")
-        connection.execute(module._DDL_CHECKPOINT_V11)
-        for statement in module._DDL_V2_ADDITIONS[1:]:
+        connection.execute(module.DDL_CHECKPOINT_V11)
+        for statement in module.DDL_V2_ADDITIONS[1:]:
             connection.execute(statement)
         connection.execute("INSERT INTO answer_checkpoint SELECT * FROM checkpoint_before_v25")
         connection.execute("DROP TABLE checkpoint_before_v25")

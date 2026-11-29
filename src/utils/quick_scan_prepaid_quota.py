@@ -22,66 +22,7 @@ from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError,
     BudgetPolicyConflict,
 )
-
-DDL_V21_ADDITIONS: tuple[str, ...] = (
-    """CREATE TABLE quick_scan_quota_account (
-      account_group TEXT PRIMARY KEY, config_json TEXT NOT NULL, credential_env TEXT NOT NULL UNIQUE,
-      max_quota_micros INTEGER NOT NULL CHECK(max_quota_micros>0))""",
-    """CREATE TABLE quick_scan_quota_route (
-      policy_id TEXT NOT NULL REFERENCES quick_scan_budget_policy(policy_id),
-      policy_version TEXT NOT NULL, route_id TEXT NOT NULL, quota_group TEXT NOT NULL,
-      account_group TEXT NOT NULL REFERENCES quick_scan_quota_account(account_group),
-      search_policy_sha256 TEXT NOT NULL CHECK(length(search_policy_sha256)=64),
-      PRIMARY KEY(policy_id,policy_version,route_id,search_policy_sha256))""",
-    """CREATE TABLE quick_scan_quota_reservation (
-      budget_attempt_id TEXT PRIMARY KEY REFERENCES quick_scan_budget_attempt(budget_attempt_id),
-      account_group TEXT NOT NULL REFERENCES quick_scan_quota_account(account_group),
-      category TEXT NOT NULL CHECK(category IN ('search_tool','protocol_control')),
-      reserved_quota_micros INTEGER NOT NULL CHECK(reserved_quota_micros>=0))""",
-    """CREATE TABLE quick_scan_quota_proof (
-      budget_attempt_id TEXT PRIMARY KEY REFERENCES quick_scan_quota_reservation(budget_attempt_id),
-      receipt_sha256 TEXT NOT NULL CHECK(length(receipt_sha256)=64),
-      actual_quota_micros INTEGER NOT NULL CHECK(actual_quota_micros>=0),
-      recorded_at REAL NOT NULL)""",
-)
-DDL_V21_ADDITIONS += tuple(
-    f"CREATE TRIGGER {table}_no_{action.lower()} BEFORE {action} ON {table} "
-    "BEGIN SELECT RAISE(ABORT,'quota components are immutable'); END"
-    for table in (
-        "quick_scan_quota_account",
-        "quick_scan_quota_route",
-        "quick_scan_quota_reservation",
-        "quick_scan_quota_proof",
-    )
-    for action in ("UPDATE", "DELETE")
-)
-DDL_V21_ADDITIONS += (
-    """CREATE TRIGGER quick_scan_quota_reservation_insert_guard BEFORE INSERT ON quick_scan_quota_reservation
-    BEGIN SELECT RAISE(ABORT,'invalid native quota reservation') WHERE NOT EXISTS (
-      SELECT 1 FROM quick_scan_budget_attempt b JOIN quick_scan_quota_route r
-      ON b.policy_id=r.policy_id AND b.policy_version=r.policy_version AND b.route_id=r.route_id
-      WHERE b.budget_attempt_id=NEW.budget_attempt_id AND b.status='in_flight'
-      AND b.work_attempt_id IS NULL AND b.model_requested='external_retrieval_v1'
-      AND b.provider='zai_mcp_streamable' AND b.quota_group=r.quota_group
-      AND r.account_group=NEW.account_group)
-      OR (NEW.category='protocol_control' AND NEW.reserved_quota_micros!=0)
-      OR (NEW.category='search_tool' AND NEW.reserved_quota_micros!=1200000); END""",
-    """CREATE TRIGGER quick_scan_quota_proof_insert_guard BEFORE INSERT ON quick_scan_quota_proof
-    BEGIN SELECT RAISE(ABORT,'invalid native quota proof') WHERE NOT EXISTS (
-      SELECT 1 FROM quick_scan_quota_reservation q JOIN quick_scan_budget_attempt b USING(budget_attempt_id)
-      WHERE q.budget_attempt_id=NEW.budget_attempt_id AND b.status='response_unpriced'
-      AND b.actual_cost_micros IS NULL AND b.in_flight=0 AND b.http_status_code BETWEEN 200 AND 299
-      AND NEW.actual_quota_micros=q.reserved_quota_micros AND (
-        (q.category='protocol_control' AND EXISTS (
-          SELECT 1 FROM quick_scan_mcp_stage s JOIN quick_scan_mcp_dispatch d USING(stage_id)
-          JOIN quick_scan_mcp_result r USING(stage_id) WHERE s.budget_attempt_id=b.budget_attempt_id
-          AND r.receipt_sha256=NEW.receipt_sha256 AND json_extract(r.receipt_json,'$.parse_status')='ok'))
-        OR (q.category='search_tool' AND EXISTS (
-          SELECT 1 FROM quick_scan_external_operation o JOIN quick_scan_external_dispatch d USING(operation_id)
-          JOIN quick_scan_external_result r USING(operation_id) JOIN quick_scan_mcp_search_binding m USING(operation_id)
-          WHERE o.budget_attempt_id=b.budget_attempt_id AND r.receipt_sha256=NEW.receipt_sha256
-          AND json_extract(r.receipt_json,'$.parse_status') IN ('ok','empty'))))); END""",
-)
+from src.storage.work_schema_external import DDL_V21_ADDITIONS as DDL_V21_ADDITIONS
 
 
 def configure(store, budget_policy, search_policy):

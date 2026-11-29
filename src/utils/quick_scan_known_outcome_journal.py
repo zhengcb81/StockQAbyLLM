@@ -30,6 +30,7 @@ from src.storage.delivery_outbox_repo import (
     read_delivery_block_proof,
 )
 from src.storage.work_item_repo import read_work_item
+from src.storage.work_schema_control import DDL_V19_ADDITIONS as DDL_V19_ADDITIONS
 
 from .quick_scan_provided_context import (
     api_provided_context_read_sources as read_sources,
@@ -38,22 +39,6 @@ from .quick_scan_result_outbox import (
     canonical_bytes,
     canonical_sha256,
     strict_json_loads,
-)
-
-DDL_V19_ADDITIONS = (
-    """CREATE TABLE quick_scan_owner_work_decision (
-        decision_id TEXT PRIMARY KEY, work_item_id TEXT NOT NULL REFERENCES work_item(work_item_id),
-        attempt_id TEXT NOT NULL REFERENCES attempt(attempt_id),
-        kind TEXT NOT NULL CHECK(kind IN ('known_response_resolution','retry_decision')),
-        idempotency_key TEXT NOT NULL,
-        document_json TEXT NOT NULL CHECK(json_valid(document_json)), document_sha256 TEXT NOT NULL,
-        decided_at REAL NOT NULL, UNIQUE(work_item_id,idempotency_key))""",
-    """CREATE TRIGGER quick_scan_owner_work_decision_no_update
-       BEFORE UPDATE ON quick_scan_owner_work_decision
-       BEGIN SELECT RAISE(ABORT,'owner work decision is immutable'); END""",
-    """CREATE TRIGGER quick_scan_owner_work_decision_no_delete
-       BEFORE DELETE ON quick_scan_owner_work_decision
-       BEGIN SELECT RAISE(ABORT,'owner work decision is immutable'); END""",
 )
 
 

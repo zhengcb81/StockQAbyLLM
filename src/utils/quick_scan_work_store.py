@@ -17,7 +17,6 @@ import threading
 import time
 import uuid
 from contextlib import closing, contextmanager
-from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Sequence, cast
 
@@ -103,7 +102,6 @@ from src.storage.research_intent_repo import (
 )
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine as ReadOnlySQLiteEngine
 from src.storage.sqlite_engine import WriteSQLiteEngine, open_owned_read_connection
-from src.storage.uncertain_budget_repo import DDL_V20_ADDITIONS as _DDL_V20_ADDITIONS
 from src.storage.uncertain_budget_repo import amend_research_budget, seal_uncertain
 from src.storage.work_archive_repo import WorkArchiveQueries
 from src.storage.work_item_repo import (
@@ -113,203 +111,35 @@ from src.storage.work_item_repo import (
     claim_pending,
     read_work_item,
 )
-from src.storage.work_schema_base import DDL_V1 as _DDL_V1
-from src.storage.work_schema_base import DDL_V2_ADDITIONS as _DDL_V2_ADDITIONS
-from src.storage.work_schema_base import DDL_V3_ADDITIONS as _DDL_V3_ADDITIONS
-from src.storage.work_schema_base import DDL_V4_ADDITIONS as _DDL_V4_ADDITIONS
-from src.storage.work_schema_base import DDL_V5_ADDITIONS as _DDL_V5_ADDITIONS
-from src.storage.work_schema_base import DDL_V6_ADDITIONS as _DDL_V6_ADDITIONS
-from src.storage.work_schema_base import DDL_V7_ADDITIONS as _DDL_V7_ADDITIONS
-from src.storage.work_schema_base import DDL_V8_ADDITIONS as _DDL_V8_ADDITIONS
 from src.storage.work_schema_base import (
     READ_ONLY_SCHEMA_VERSIONS as READ_ONLY_SCHEMA_VERSIONS,
 )
 from src.storage.work_schema_base import SCHEMA_VERSION as SCHEMA_VERSION
-from src.storage.work_schema_migrations import (
-    WorkSchemaLayout,
-    WorkSchemaPlan,
-    expand_checkpoint_schema,
-    initialize_work_ledger,
-    migrate_consumer_binding,
-    migrate_initial_checkpoint,
-    migrate_original_delivery_revisions,
-    migrate_terminal_budget,
-)
-from src.utils.quick_scan_external_journal import DDL_V9_ADDITIONS as _DDL_V9_ADDITIONS
-from src.utils.quick_scan_external_journal import (
-    DDL_V10_ADDITIONS as _DDL_V10_ADDITIONS,
+from src.storage.work_schema_program import (
+    initialize_native_work_ledger,
+    verify_work_ledger_layout,
 )
 from src.utils.quick_scan_external_journal import (
     assert_scope_resolved,
     build_external_request_context,
 )
-from src.utils.quick_scan_known_outcome_journal import (
-    DDL_V19_ADDITIONS as _DDL_V19_ADDITIONS,
-)
-from src.utils.quick_scan_mcp_journal import DDL_V13_ADDITIONS as _DDL_V13_ADDITIONS
 from src.utils.quick_scan_mcp_journal import begin as begin_mcp
-from src.utils.quick_scan_owner_refresh_journal import (
-    api_owner_refresh_journal_bind as bind_owner_refresh,
-)
-from src.utils.quick_scan_owner_refresh_journal import (
-    api_owner_refresh_journal_ddl_v14 as _DDL_V14_ADDITIONS,
-)
-from src.utils.quick_scan_prepaid_quota import DDL_V21_ADDITIONS as _DDL_V21_ADDITIONS
-from src.utils.quick_scan_question_pack_journal import (
-    api_question_pack_journal_ddl_v17 as _DDL_V17_ADDITIONS,
-)
-from src.utils.quick_scan_question_pack_journal import (
-    read_question_pack,
-)
-from src.utils.quick_scan_refresh_admission_journal import (
-    DDL_V16_ADDITIONS as _DDL_V16_ADDITIONS,
-)
-from src.utils.quick_scan_subject_journal import DDL_V15_ADDITIONS as _DDL_V15_ADDITIONS
-
-_MCP_GUARD_OLD = next(
-    s
-    for s in _DDL_V13_ADDITIONS
-    if s.startswith("CREATE TRIGGER quick_scan_mcp_search_insert_guard ")
-)
-_MCP_GUARD_V21 = _MCP_GUARD_OLD.replace(
-    "AND b.status='settled'",
-    "AND (b.status='settled' OR EXISTS(SELECT 1 FROM quick_scan_quota_proof qp WHERE qp.budget_attempt_id=b.budget_attempt_id))",
-)
-_DDL_V21_ADDITIONS += (_MCP_GUARD_V21,)
-from src.utils.quick_scan_external_continuation import (
-    DDL_V22_ADDITIONS as _DDL_V22_ADDITIONS,
-)
-from src.utils.quick_scan_owner_budget_continuation import (
-    DDL_V24_ADDITIONS as _DDL_V24_ADDITIONS,
-)
 from src.utils.quick_scan_owner_budget_continuation import (
     reserve_projection,
     risk_hold_total,
 )
 from src.utils.quick_scan_owner_refresh_journal import (
+    api_owner_refresh_journal_bind as bind_owner_refresh,
+)
+from src.utils.quick_scan_owner_refresh_journal import (
     api_owner_refresh_journal_read as read_reservation_binding,
 )
-from src.utils.quick_scan_research_output import (
-    api_research_output_ddl_v23 as _DDL_V23_ADDITIONS,
-)
-from src.utils.quick_scan_research_output import (
-    api_research_output_ddl_v27 as _DDL_V27_ADDITIONS,
+from src.utils.quick_scan_question_pack_journal import (
+    read_question_pack,
 )
 
 WORK_STORE_API_PROTOCOL = "stockqa.quick_scan_work_store/1.4.0"
-# v25 is a table-copy migration, not an additive DDL release; the historical
-# fixture helper still asks every later version for its additions tuple.
-_DDL_V25_ADDITIONS: tuple[str, ...] = ()
-_DDL_V26_ADDITIONS = (
-    "ALTER TABLE quick_scan_research_intent ADD COLUMN provided_context_json TEXT",
-)
 _REQUEST_KEY = re.compile(r"^REQ_[a-f0-9]{64}$")
-_DDL_CHECKPOINT_V11 = _DDL_V2_ADDITIONS[0].replace(
-    "CHECK (checkpoint_schema_version = 1)",
-    "CHECK (checkpoint_schema_version IN (1,2))",
-)
-
-_DDL_CHECKPOINT_V25 = _DDL_CHECKPOINT_V11.replace("IN (1,2)", "IN (1,2,3)")
-
-# Preserve the historical receipt hash recipe. Native event metadata has its
-# own immutable binding to the actual HTTP response, never fabricated at resume.
-_DDL_V12_ADDITIONS = (
-    """CREATE TABLE quick_scan_native_search_events (
-        attempt_id TEXT PRIMARY KEY REFERENCES quick_scan_attempt_response(attempt_id),
-        native_receipt_sha256 TEXT NOT NULL CHECK(length(native_receipt_sha256)=64),
-        response_sha256 TEXT NOT NULL CHECK(length(response_sha256)=64),
-        events_json TEXT NOT NULL CHECK(length(events_json)<=60000),
-        events_sha256 TEXT NOT NULL CHECK(length(events_sha256)=64)
-    )""",
-    """CREATE TRIGGER quick_scan_native_events_insert_guard BEFORE INSERT ON quick_scan_native_search_events
-        BEGIN SELECT RAISE(ABORT,'native events without matching HTTP response') WHERE NOT EXISTS (
-            SELECT 1 FROM quick_scan_attempt_response r WHERE r.attempt_id=NEW.attempt_id
-            AND r.receipt_sha256=NEW.native_receipt_sha256 AND r.response_sha256=NEW.response_sha256); END""",
-    """CREATE TRIGGER quick_scan_native_events_no_update BEFORE UPDATE ON quick_scan_native_search_events
-        BEGIN SELECT RAISE(ABORT,'native events are immutable'); END""",
-    """CREATE TRIGGER quick_scan_native_events_no_delete BEFORE DELETE ON quick_scan_native_search_events
-        BEGIN SELECT RAISE(ABORT,'native events are immutable'); END""",
-)
-
-_DDL_V18_ADDITIONS = (
-    """CREATE TRIGGER quick_scan_work_event_no_update BEFORE UPDATE ON work_event
-        BEGIN SELECT RAISE(ABORT,'work events are immutable'); END""",
-    """CREATE TRIGGER quick_scan_work_event_no_delete BEFORE DELETE ON work_event
-        BEGIN SELECT RAISE(ABORT,'work events are immutable'); END""",
-)
-
-_DDL = (
-    _DDL_V1
-    + (_DDL_CHECKPOINT_V25,)
-    + _DDL_V2_ADDITIONS[1:]
-    + _DDL_V3_ADDITIONS
-    + _DDL_V4_ADDITIONS
-    + _DDL_V5_ADDITIONS
-    + _DDL_V6_ADDITIONS
-    + _DDL_V7_ADDITIONS
-    + _DDL_V8_ADDITIONS
-    + _DDL_V9_ADDITIONS
-    + _DDL_V10_ADDITIONS
-    + _DDL_V12_ADDITIONS
-    + tuple(s for s in _DDL_V13_ADDITIONS if s != _MCP_GUARD_OLD)
-    + _DDL_V14_ADDITIONS
-    + _DDL_V15_ADDITIONS
-    + _DDL_V16_ADDITIONS
-    + _DDL_V17_ADDITIONS
-    + _DDL_V18_ADDITIONS
-    + _DDL_V19_ADDITIONS
-    + _DDL_V20_ADDITIONS
-    + _DDL_V21_ADDITIONS
-    + _DDL_V22_ADDITIONS
-    + _DDL_V23_ADDITIONS
-    + _DDL_V24_ADDITIONS
-    + _DDL_V26_ADDITIONS
-    + _DDL_V27_ADDITIONS
-)
-
-
-_WORK_SCHEMA_PLAN = WorkSchemaPlan(
-    version=SCHEMA_VERSION,
-    original_schema=_DDL_V1,
-    fresh_schema=_DDL,
-    steps={
-        2: partial(migrate_initial_checkpoint, statements=_DDL_V2_ADDITIONS),
-        3: _DDL_V3_ADDITIONS,
-        4: partial(migrate_terminal_budget, statements=_DDL_V4_ADDITIONS),
-        5: _DDL_V5_ADDITIONS,
-        6: partial(migrate_original_delivery_revisions, statements=_DDL_V6_ADDITIONS),
-        7: partial(migrate_consumer_binding, statements=_DDL_V7_ADDITIONS),
-        8: _DDL_V8_ADDITIONS,
-        9: _DDL_V9_ADDITIONS,
-        10: _DDL_V10_ADDITIONS,
-        11: partial(
-            expand_checkpoint_schema,
-            checkpoint=_DDL_CHECKPOINT_V11,
-            remaining=_DDL_V2_ADDITIONS[1:],
-        ),
-        12: _DDL_V12_ADDITIONS,
-        13: _DDL_V13_ADDITIONS,
-        14: _DDL_V14_ADDITIONS,
-        15: _DDL_V15_ADDITIONS,
-        16: _DDL_V16_ADDITIONS,
-        17: _DDL_V17_ADDITIONS,
-        18: _DDL_V18_ADDITIONS,
-        19: _DDL_V19_ADDITIONS,
-        20: _DDL_V20_ADDITIONS,
-        21: ("DROP TRIGGER quick_scan_mcp_search_insert_guard", *_DDL_V21_ADDITIONS),
-        22: _DDL_V22_ADDITIONS,
-        23: _DDL_V23_ADDITIONS,
-        24: _DDL_V24_ADDITIONS,
-        25: partial(
-            expand_checkpoint_schema,
-            checkpoint=_DDL_CHECKPOINT_V25,
-            remaining=_DDL_V2_ADDITIONS[1:],
-        ),
-        26: _DDL_V26_ADDITIONS,
-        27: _DDL_V27_ADDITIONS,
-    },
-)
-_WORK_SCHEMA_LAYOUT = WorkSchemaLayout(_WORK_SCHEMA_PLAN)
 
 
 #: The exact field set of the historical COMPACT v1 observation. A package
@@ -431,7 +261,7 @@ class WorkLedgerReadQueries:
         Read-only previews inspect their requested rows and live budget in the
         same transaction. They do not re-audit every historical answer/package.
         """
-        _WORK_SCHEMA_LAYOUT.verify(connection, schema_version=schema_version)
+        verify_work_ledger_layout(connection, schema_version=schema_version)
         if not audit_records:
             return
         if schema_version >= 22:
@@ -1006,7 +836,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
 
     @classmethod
     def _initialize(cls, connection: sqlite3.Connection) -> None:
-        initialize_work_ledger(connection, _WORK_SCHEMA_PLAN, cls._validate_schema)
+        initialize_native_work_ledger(connection, cls._validate_schema)
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:

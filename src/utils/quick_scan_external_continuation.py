@@ -23,18 +23,7 @@ from src.storage.uncertain_budget_repo import (
     normalize_independent_task,
     register_task,
 )
-
-DDL_V22_ADDITIONS = (
-    """CREATE TABLE quick_scan_external_research_admission (
-        policy_id TEXT NOT NULL,task_id TEXT NOT NULL,task_sha256 TEXT NOT NULL,
-        registration_json TEXT NOT NULL,registration_sha256 TEXT NOT NULL,
-        created_at REAL NOT NULL,PRIMARY KEY(policy_id,task_id),
-        FOREIGN KEY(policy_id,task_id) REFERENCES quick_scan_research_task(policy_id,task_id))""",
-    """CREATE TRIGGER quick_scan_external_research_admission_no_update BEFORE UPDATE ON quick_scan_external_research_admission
-        BEGIN SELECT RAISE(ABORT,'external research admission is immutable'); END""",
-    """CREATE TRIGGER quick_scan_external_research_admission_no_delete BEFORE DELETE ON quick_scan_external_research_admission
-        BEGIN SELECT RAISE(ABORT,'external research admission is immutable'); END""",
-)
+from src.storage.work_schema_external import DDL_V22_ADDITIONS as DDL_V22_ADDITIONS
 
 
 def _sha(value):

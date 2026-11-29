@@ -8,21 +8,8 @@ from dataclasses import dataclass
 from typing import Callable
 
 from src.interfaces.sqlite_reader import CloseableSQLiteReader
-
-RESEARCH_INTENT_SCHEMA = (
-    """CREATE TABLE quick_scan_research_intent (
-        task_sha256 TEXT NOT NULL,
-        intent_sha256 TEXT NOT NULL,
-        native_attempt_id TEXT NOT NULL REFERENCES quick_scan_budget_attempt(budget_attempt_id),
-        request_payload_sha256 TEXT NOT NULL,
-        work_item_ids_json TEXT NOT NULL,
-        binding_sha256 TEXT NOT NULL,
-        PRIMARY KEY(task_sha256,intent_sha256),
-        UNIQUE(native_attempt_id))""",
-    """CREATE TRIGGER quick_scan_research_intent_no_update BEFORE UPDATE ON quick_scan_research_intent
-        BEGIN SELECT RAISE(ABORT,'research intent is immutable'); END""",
-    """CREATE TRIGGER quick_scan_research_intent_no_delete BEFORE DELETE ON quick_scan_research_intent
-        BEGIN SELECT RAISE(ABORT,'research intent is immutable'); END""",
+from src.storage.work_schema_research import (
+    RESEARCH_INTENT_SCHEMA as RESEARCH_INTENT_SCHEMA,
 )
 
 

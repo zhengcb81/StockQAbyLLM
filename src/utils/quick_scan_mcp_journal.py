@@ -43,6 +43,7 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.budget_journal import ensure_policy, record_outcome
+from src.storage.work_schema_external import DDL_V13_ADDITIONS as DDL_V13_ADDITIONS
 from src.utils.quick_scan_prepaid_quota import (
     projection,
     record_tx,
@@ -59,87 +60,6 @@ PROTOCOL_VERSION = "2025-03-26"
 SUPPORTED_PROTOCOLS = frozenset({"2025-03-26", "2024-11-05"})
 APPROVED_SEARCH_TOOLS = frozenset({"webSearchPrime", "web_search_prime"})
 STAGES = ("initialize", "initialized", "discovery")
-DDL_V13_ADDITIONS = (
-    """CREATE TABLE quick_scan_mcp_stage (
-        stage_id TEXT PRIMARY KEY,
-        sequence_key TEXT NOT NULL CHECK(length(sequence_key)=64),
-        stage TEXT NOT NULL CHECK(stage IN ('initialize','initialized','discovery')),
-        work_item_id TEXT NOT NULL REFERENCES work_item(work_item_id),
-        budget_attempt_id TEXT NOT NULL UNIQUE REFERENCES quick_scan_budget_attempt(budget_attempt_id),
-        lease_epoch INTEGER NOT NULL CHECK(lease_epoch>=1),
-        lease_token TEXT NOT NULL,
-        metadata_json TEXT NOT NULL CHECK(length(metadata_json)<=30000),
-        metadata_sha256 TEXT NOT NULL CHECK(length(metadata_sha256)=64),
-        created_at REAL NOT NULL,
-        UNIQUE(sequence_key,stage)
-    )""",
-    """CREATE TRIGGER quick_scan_mcp_stage_insert_guard BEFORE INSERT ON quick_scan_mcp_stage
-        BEGIN SELECT RAISE(ABORT,'invalid MCP control intent') WHERE NOT EXISTS (
-            SELECT 1 FROM work_item w,quick_scan_budget_attempt b
-            WHERE w.work_item_id=NEW.work_item_id AND w.status='leased'
-            AND w.lease_epoch=NEW.lease_epoch AND w.lease_token=NEW.lease_token
-            AND w.lease_expires_at>NEW.created_at
-            AND b.budget_attempt_id=NEW.budget_attempt_id AND b.work_attempt_id IS NULL
-            AND b.model_requested='external_retrieval_v1' AND b.status='in_flight'); END""",
-    """CREATE TRIGGER quick_scan_mcp_stage_no_update BEFORE UPDATE ON quick_scan_mcp_stage
-        BEGIN SELECT RAISE(ABORT,'MCP stages are immutable'); END""",
-    """CREATE TRIGGER quick_scan_mcp_stage_no_delete BEFORE DELETE ON quick_scan_mcp_stage
-        BEGIN SELECT RAISE(ABORT,'MCP stages are immutable'); END""",
-    """CREATE TABLE quick_scan_mcp_dispatch (
-        stage_id TEXT PRIMARY KEY REFERENCES quick_scan_mcp_stage(stage_id),
-        sent_at REAL NOT NULL
-    )""",
-    """CREATE TRIGGER quick_scan_mcp_dispatch_insert_guard BEFORE INSERT ON quick_scan_mcp_dispatch
-        BEGIN SELECT RAISE(ABORT,'invalid MCP control dispatch') WHERE NOT EXISTS (
-            SELECT 1 FROM quick_scan_mcp_stage s JOIN work_item w USING(work_item_id)
-            JOIN quick_scan_budget_attempt b USING(budget_attempt_id)
-            WHERE s.stage_id=NEW.stage_id AND w.status='leased'
-            AND w.lease_epoch=s.lease_epoch AND w.lease_token=s.lease_token
-            AND w.lease_expires_at>NEW.sent_at AND b.status='in_flight'); END""",
-    """CREATE TRIGGER quick_scan_mcp_dispatch_no_update BEFORE UPDATE ON quick_scan_mcp_dispatch
-        BEGIN SELECT RAISE(ABORT,'MCP dispatches are immutable'); END""",
-    """CREATE TRIGGER quick_scan_mcp_dispatch_no_delete BEFORE DELETE ON quick_scan_mcp_dispatch
-        BEGIN SELECT RAISE(ABORT,'MCP dispatches are immutable'); END""",
-    """CREATE TABLE quick_scan_mcp_result (
-        stage_id TEXT PRIMARY KEY REFERENCES quick_scan_mcp_stage(stage_id),
-        receipt_json TEXT NOT NULL CHECK(length(receipt_json)<=60000),
-        receipt_sha256 TEXT NOT NULL CHECK(length(receipt_sha256)=64),
-        control_json TEXT NOT NULL CHECK(length(control_json)<=2500),
-        control_sha256 TEXT NOT NULL CHECK(length(control_sha256)=64),
-        charge_json TEXT NOT NULL,
-        recorded_at REAL NOT NULL,
-        late INTEGER NOT NULL CHECK(late IN (0,1))
-    )""",
-    """CREATE TRIGGER quick_scan_mcp_result_insert_guard BEFORE INSERT ON quick_scan_mcp_result
-        BEGIN SELECT RAISE(ABORT,'MCP result without dispatch and outcome') WHERE NOT EXISTS (
-            SELECT 1 FROM quick_scan_mcp_stage s JOIN quick_scan_mcp_dispatch d USING(stage_id)
-            JOIN quick_scan_budget_attempt b USING(budget_attempt_id)
-            WHERE s.stage_id=NEW.stage_id AND b.status!='in_flight'); END""",
-    """CREATE TRIGGER quick_scan_mcp_result_no_update BEFORE UPDATE ON quick_scan_mcp_result
-        BEGIN SELECT RAISE(ABORT,'MCP results are immutable'); END""",
-    """CREATE TRIGGER quick_scan_mcp_result_no_delete BEFORE DELETE ON quick_scan_mcp_result
-        BEGIN SELECT RAISE(ABORT,'MCP results are immutable'); END""",
-    """CREATE TABLE quick_scan_mcp_search_binding (
-        operation_id TEXT PRIMARY KEY REFERENCES quick_scan_external_operation(operation_id),
-        sequence_key TEXT NOT NULL CHECK(length(sequence_key)=64),
-        metadata_json TEXT NOT NULL CHECK(length(metadata_json)<=2000),
-        metadata_sha256 TEXT NOT NULL CHECK(length(metadata_sha256)=64),
-        created_at REAL NOT NULL
-    )""",
-    """CREATE TRIGGER quick_scan_mcp_search_insert_guard BEFORE INSERT ON quick_scan_mcp_search_binding
-        BEGIN SELECT RAISE(ABORT,'invalid MCP search binding') WHERE NOT EXISTS (
-            SELECT 1 FROM quick_scan_external_operation o JOIN quick_scan_budget_attempt b USING(budget_attempt_id)
-            WHERE o.operation_id=NEW.operation_id AND o.cache_key=NEW.sequence_key AND b.status='in_flight'
-            AND NOT EXISTS(SELECT 1 FROM quick_scan_external_dispatch WHERE operation_id=NEW.operation_id))
-            OR (SELECT COUNT(*) FROM quick_scan_mcp_stage s JOIN quick_scan_mcp_result r USING(stage_id)
-                JOIN quick_scan_budget_attempt b USING(budget_attempt_id) WHERE s.sequence_key=NEW.sequence_key
-                AND b.status='settled' AND r.late=0 AND json_extract(r.receipt_json,'$.parse_status')='ok'
-                AND json_extract(r.receipt_json,'$.outcome')='response_available')!=3; END""",
-    """CREATE TRIGGER quick_scan_mcp_search_no_update BEFORE UPDATE ON quick_scan_mcp_search_binding
-        BEGIN SELECT RAISE(ABORT,'MCP search bindings are immutable'); END""",
-    """CREATE TRIGGER quick_scan_mcp_search_no_delete BEFORE DELETE ON quick_scan_mcp_search_binding
-        BEGIN SELECT RAISE(ABORT,'MCP search bindings are immutable'); END""",
-)
 
 
 def _message(stage: str, stage_id: str) -> dict:

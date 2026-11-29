@@ -281,30 +281,30 @@ def test_readonly_v22_remains_supported_without_migration(tmp_path):
     import hashlib
     import re
 
+    from src.storage.work_schema_program import (
+        DDL_CHECKPOINT_V11,
+        DDL_V2_ADDITIONS,
+        DDL_V24_ADDITIONS,
+    )
     from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
     from src.utils.quick_scan_research_output import DDL_V23_ADDITIONS
-    from src.utils.quick_scan_work_store import (
-        _DDL_CHECKPOINT_V11,
-        _DDL_V2_ADDITIONS,
-        _DDL_V24_ADDITIONS,
-    )
 
     with budget(tmp_path) as store:
         expected = store.get_quick_scan_budget_status("research-test")
     with sqlite3.connect(store.path) as connection:
-        for statement in reversed((*DDL_V23_ADDITIONS, *_DDL_V24_ADDITIONS)):
+        for statement in reversed((*DDL_V23_ADDITIONS, *DDL_V24_ADDITIONS)):
             kind, name = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement).groups()
             connection.execute("DROP " + kind + " " + name)
         connection.execute("DROP TABLE quick_scan_research_visible_output_recovery")
         connection.execute("DROP TRIGGER answer_checkpoint_no_update")
         connection.execute("DROP TRIGGER answer_checkpoint_no_delete")
         connection.execute("ALTER TABLE answer_checkpoint RENAME TO answer_checkpoint_v25_original")
-        connection.execute(_DDL_CHECKPOINT_V11)
+        connection.execute(DDL_CHECKPOINT_V11)
         connection.execute(
             "INSERT INTO answer_checkpoint SELECT * FROM answer_checkpoint_v25_original"
         )
         connection.execute("DROP TABLE answer_checkpoint_v25_original")
-        for statement in _DDL_V2_ADDITIONS[1:]:
+        for statement in DDL_V2_ADDITIONS[1:]:
             connection.execute(statement)
         connection.execute("PRAGMA user_version=22")
     before = hashlib.sha256(store.path.read_bytes()).hexdigest()

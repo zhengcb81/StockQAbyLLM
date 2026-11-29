@@ -139,3 +139,9 @@ Next, build the real read-only inspector from a standalone native schema verifie
 ## Native budget read ownership
 
 Budget reads now consume an already borrowed original SQLite snapshot or open the read snapshot within their owning query. They retain the existing registered legacy schema validator and do not need the active writer instance. Continue to separate the read verifier and immutable migration declarations from the application facade before extracting all remaining journal roles and checking the exact combined deployment.
+
+## Detached physical migration lifecycle
+
+The native migration program owns the exact fresh layout and ordered historical upgrades. The original writer invokes that program with its existing record audit. Stable read snapshots verify physical SQLite layout through the same program without loading application journals.
+
+Remaining P3-01 implementation starts at deep record verification and the read inspector's dependency on WorkStore query implementation. Keep the original audit order, attempt and cash semantics and checkpoint dialects. After that, continue removing application SQL and import cycles and satisfy the M10 full release matrix.

@@ -8,27 +8,14 @@ import copy
 import math
 import re
 
+from src.storage.work_schema_control import DDL_V16_ADDITIONS as DDL_V16_ADDITIONS
+
 from .quick_scan_result_outbox import (
     canonical_bytes,
     canonical_sha256,
     strict_json_loads,
 )
 
-DDL_V16_ADDITIONS = (
-    """CREATE TABLE quick_scan_refresh_admission (
-        confirmation_id TEXT PRIMARY KEY,
-        input_sha256 TEXT NOT NULL,
-        input_json TEXT NOT NULL,
-        receipt_sha256 TEXT NOT NULL,
-        receipt_json TEXT NOT NULL,
-        registered_at REAL NOT NULL)""",
-    """CREATE TRIGGER quick_scan_refresh_admission_no_update
-       BEFORE UPDATE ON quick_scan_refresh_admission
-       BEGIN SELECT RAISE(ABORT,'refresh admission is immutable'); END""",
-    """CREATE TRIGGER quick_scan_refresh_admission_no_delete
-       BEFORE DELETE ON quick_scan_refresh_admission
-       BEGIN SELECT RAISE(ABORT,'refresh admission is immutable'); END""",
-)
 ACTION_FIELDS = {
     "confirmation_id",
     "confirmation_sha256",

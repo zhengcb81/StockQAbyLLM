@@ -19,35 +19,10 @@ from src.interfaces.model_resolution import (
 from src.interfaces.quick_scan_work_values import (
     WorkConflictError,
 )
-
-DDL_RESEARCH_SESSION = (
-    """CREATE TABLE quick_scan_research_session (
-        session_id TEXT PRIMARY KEY,
-        work_item_id TEXT NOT NULL REFERENCES work_item(work_item_id),
-        lease_epoch INTEGER NOT NULL,
-        lease_token TEXT NOT NULL,
-        registration_json TEXT NOT NULL,
-        registration_sha256 TEXT NOT NULL,
-        created_at REAL NOT NULL,
-        UNIQUE(work_item_id,lease_epoch))""",
-    """CREATE TABLE quick_scan_research_turn (
-        session_id TEXT NOT NULL REFERENCES quick_scan_research_session(session_id),
-        turn_index INTEGER NOT NULL CHECK(turn_index>=1),
-        attempt_id TEXT NOT NULL UNIQUE REFERENCES attempt(attempt_id),
-        request_cache_key TEXT NOT NULL,
-        intent_sha256 TEXT NOT NULL,
-        PRIMARY KEY(session_id,turn_index),
-        UNIQUE(session_id,intent_sha256),
-        UNIQUE(session_id,request_cache_key))""",
-    """CREATE TRIGGER quick_scan_research_session_no_update BEFORE UPDATE ON quick_scan_research_session
-        BEGIN SELECT RAISE(ABORT,'research session is immutable'); END""",
-    """CREATE TRIGGER quick_scan_research_session_no_delete BEFORE DELETE ON quick_scan_research_session
-        BEGIN SELECT RAISE(ABORT,'research session is immutable'); END""",
-    """CREATE TRIGGER quick_scan_research_turn_no_update BEFORE UPDATE ON quick_scan_research_turn
-        BEGIN SELECT RAISE(ABORT,'research turn is immutable'); END""",
-    """CREATE TRIGGER quick_scan_research_turn_no_delete BEFORE DELETE ON quick_scan_research_turn
-        BEGIN SELECT RAISE(ABORT,'research turn is immutable'); END""",
+from src.storage.work_schema_research import (
+    DDL_RESEARCH_SESSION as DDL_RESEARCH_SESSION,
 )
+
 _ACTIVE: contextvars.ContextVar[tuple | None] = contextvars.ContextVar(
     "native_research_session", default=None
 )

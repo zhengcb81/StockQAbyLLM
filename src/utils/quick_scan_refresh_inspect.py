@@ -18,6 +18,7 @@ from src.interfaces.execution_evidence import ExecutionEvidenceSnapshot
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.execution_evidence_repo import SQLiteExecutionEvidenceSnapshot
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine
+from src.storage.work_schema_program import verify_work_ledger_layout
 from src.utils.quick_scan_refresh_admission_journal import read_record
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_store import (
@@ -89,9 +90,7 @@ class ReadOnlyWorkView(WorkLedgerReadQueries):
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version not in READ_ONLY_SCHEMA_VERSIONS:
             raise ValueError("refresh_executor_schema_unavailable")
-        WorkLedgerReadQueries.validate_schema(
-            connection, schema_version=version, audit_records=False
-        )
+        verify_work_ledger_layout(connection, schema_version=version)
 
     def connect(self):
         return self.__engine.connect()

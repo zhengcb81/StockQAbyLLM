@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from src.interfaces.quick_scan_work_values import (
     WorkConflictError,
 )
+from src.storage.work_schema_control import DDL_V15_ADDITIONS as DDL_V15_ADDITIONS
 
 from .quick_scan_result_outbox import (
     canonical_bytes,
@@ -16,22 +17,6 @@ from .quick_scan_result_outbox import (
     strict_json_loads,
 )
 from .quick_scan_subject_context import CONTEXT_SCHEMA, validate_subject_binding
-
-DDL_V15_ADDITIONS = (
-    """CREATE TABLE quick_scan_subject_send_receipt (
-        attempt_id TEXT PRIMARY KEY REFERENCES attempt(attempt_id),
-        work_item_id TEXT NOT NULL REFERENCES work_item(work_item_id),
-        receipt_id TEXT NOT NULL UNIQUE,
-        receipt_sha256 TEXT NOT NULL,
-        receipt_json TEXT NOT NULL,
-        received_at REAL NOT NULL)""",
-    """CREATE TRIGGER quick_scan_subject_send_receipt_no_update
-       BEFORE UPDATE ON quick_scan_subject_send_receipt
-       BEGIN SELECT RAISE(ABORT,'subject send receipt is immutable'); END""",
-    """CREATE TRIGGER quick_scan_subject_send_receipt_no_delete
-       BEFORE DELETE ON quick_scan_subject_send_receipt
-       BEGIN SELECT RAISE(ABORT,'subject send receipt is immutable'); END""",
-)
 
 
 def bound_context(connection, item):

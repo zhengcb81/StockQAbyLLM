@@ -413,7 +413,8 @@ def test_research_and_context_adapter_consumers_import_only_owner_exports():
     assert not violations, violations
 
 
-def test_research_output_schema_composes_only_versioned_owner_apis():
+def test_research_output_schema_keeps_the_native_step_and_versioned_owner_exports():
+    from src.storage.work_schema_program import WORK_SCHEMA_PLAN
     from src.utils import (
         quick_scan_research_intent,
         quick_scan_research_output,
@@ -441,21 +442,25 @@ def test_research_output_schema_composes_only_versioned_owner_apis():
         "api_research_output_stage",
     } <= quick_scan_research_output.MODULE_API_EXPORTS
 
-    # The adapter composes the other owners through their declared exports.
-    imported = set()
-    for node in ast.walk(_tree(Path(quick_scan_research_output.__file__))):
-        if isinstance(node, ast.ImportFrom):
-            module_name = _imported_module(Path(quick_scan_research_output.__file__), node)
-            if module_name in {
-                "src.utils.quick_scan_research_intent",
-                "src.utils.quick_scan_research_session",
-            }:
-                imported.update(alias.name for alias in node.names)
-    assert {
-        "api_research_session_ddl_v23",
-        "api_research_intent_ddl_v23",
-    } <= imported
-    assert not {"DDL_RESEARCH_SESSION", "DDL_RESEARCH_INTENT"} & imported
+    # The native program publishes the same frozen bytes once. Keeping a
+    # historical export must not require importing the live journal owners.
+    step = WORK_SCHEMA_PLAN.steps[23]
+    assert step is quick_scan_research_output.api_research_output_ddl_v23
+    assert WORK_SCHEMA_PLAN.steps[27] is quick_scan_research_output.api_research_output_ddl_v27
+    tail = (
+        quick_scan_research_session.api_research_session_ddl_v23
+        + quick_scan_research_intent.api_research_intent_ddl_v23
+    )
+    assert step[-len(tail) :] == tail
+    own_path = Path(quick_scan_research_output.__file__)
+    assert not {
+        _imported_module(own_path, node)
+        for node in ast.walk(_tree(own_path))
+        if isinstance(node, ast.ImportFrom)
+    } & {
+        "src.utils.quick_scan_research_intent",
+        "src.utils.quick_scan_research_session",
+    }
 
 
 def test_transport_codec_facade_preserves_store_validation_semantics():

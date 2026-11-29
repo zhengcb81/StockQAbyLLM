@@ -10,48 +10,8 @@ import hashlib
 import json
 from typing import Any
 
-DDL_V23_ADDITIONS: tuple[str, ...] = (
-    """CREATE TABLE quick_scan_research_visible_output (
-        attempt_id TEXT PRIMARY KEY REFERENCES quick_scan_attempt_response(attempt_id),
-        schema_version INTEGER NOT NULL CHECK(schema_version=1),
-        provider_attempt_id TEXT NOT NULL,
-        receipt_sha256 TEXT NOT NULL,
-        request_payload_sha256 TEXT NOT NULL,
-        response_sha256 TEXT NOT NULL,
-        actual_model TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        payload_sha256 TEXT NOT NULL,
-        recorded_at REAL NOT NULL)""",
-    """CREATE TRIGGER quick_scan_research_visible_output_no_update BEFORE UPDATE ON quick_scan_research_visible_output
-        BEGIN SELECT RAISE(ABORT,'research visible output is immutable'); END""",
-    """CREATE TRIGGER quick_scan_research_visible_output_no_delete BEFORE DELETE ON quick_scan_research_visible_output
-        BEGIN SELECT RAISE(ABORT,'research visible output is immutable'); END""",
-)
-
-DDL_V27_ADDITIONS: tuple[str, ...] = (
-    """CREATE TABLE quick_scan_research_visible_output_recovery (
-        attempt_id TEXT PRIMARY KEY REFERENCES quick_scan_attempt_response(attempt_id),
-        schema_version INTEGER NOT NULL CHECK(schema_version=1),
-        receipt_sha256 TEXT NOT NULL CHECK(length(receipt_sha256)=64),
-        response_sha256 TEXT NOT NULL CHECK(length(response_sha256)=64),
-        payload_json TEXT NOT NULL,
-        payload_sha256 TEXT NOT NULL CHECK(length(payload_sha256)=64),
-        recorded_at REAL NOT NULL)""",
-    """CREATE TRIGGER quick_scan_research_output_recovery_insert_guard
-        BEFORE INSERT ON quick_scan_research_visible_output_recovery
-        BEGIN SELECT RAISE(ABORT,'research output recovery is not bound to its receipt')
-        WHERE NOT EXISTS (
-            SELECT 1 FROM quick_scan_attempt_response r
-            WHERE r.attempt_id=NEW.attempt_id
-            AND r.receipt_sha256=NEW.receipt_sha256
-            AND r.response_sha256=NEW.response_sha256); END""",
-    """CREATE TRIGGER quick_scan_research_output_recovery_no_update
-        BEFORE UPDATE ON quick_scan_research_visible_output_recovery
-        BEGIN SELECT RAISE(ABORT,'research output recovery is immutable'); END""",
-    """CREATE TRIGGER quick_scan_research_output_recovery_no_delete
-        BEFORE DELETE ON quick_scan_research_visible_output_recovery
-        BEGIN SELECT RAISE(ABORT,'research output recovery is immutable'); END""",
-)
+from src.storage.work_schema_research import DDL_V23_ADDITIONS as DDL_V23_ADDITIONS
+from src.storage.work_schema_research import DDL_V27_ADDITIONS as DDL_V27_ADDITIONS
 
 
 def _canonical(value):
@@ -381,18 +341,9 @@ def _read_projected_output(store, connection, row) -> dict | None:
     return payload
 
 
-from .quick_scan_research_session import api_research_session_ddl_v23
-
-DDL_V23_ADDITIONS += api_research_session_ddl_v23
-
 from src.interfaces.quick_scan_work_values import (
     WorkConflictError,
 )
-
-from .quick_scan_research_intent import api_research_intent_ddl_v23
-
-DDL_V23_ADDITIONS += api_research_intent_ddl_v23
-
 
 # Versioned persistence-adapter API. These operations run inside the caller's
 # original WorkStore transaction so a charged provider receipt and its safe

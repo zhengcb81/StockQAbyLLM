@@ -851,13 +851,13 @@ def _q10_reconstruct_old_schema(connection, version):
 
 def _q11_reconstruct_legacy_checkpoint_table(connection):
     """Older schemas contain the original version=1 CHECK, not the v11 DDL."""
-    from src.utils.quick_scan_work_store import _DDL_V2_ADDITIONS
+    from src.storage.work_schema_base import DDL_V2_ADDITIONS
 
     connection.execute(
         "CREATE TEMP TABLE checkpoint_legacy_rows AS SELECT * FROM answer_checkpoint"
     )
     connection.execute("DROP TABLE answer_checkpoint")
-    for statement in _DDL_V2_ADDITIONS:
+    for statement in DDL_V2_ADDITIONS:
         connection.execute(statement)
     connection.execute("INSERT INTO answer_checkpoint SELECT * FROM checkpoint_legacy_rows")
     connection.execute("DROP TABLE checkpoint_legacy_rows")

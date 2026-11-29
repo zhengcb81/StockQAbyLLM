@@ -58,6 +58,8 @@ from src.storage.external_request_repo import (
 from src.storage.uncertain_budget_repo import (
     normalize_independent_task,
 )
+from src.storage.work_schema_external import DDL_V9_ADDITIONS as DDL_V9_ADDITIONS
+from src.storage.work_schema_external import DDL_V10_ADDITIONS as DDL_V10_ADDITIONS
 from src.utils.quick_scan_external_read import build_external_question_context
 from src.utils.quick_scan_prepaid_quota import (
     projection,
@@ -70,95 +72,6 @@ if TYPE_CHECKING:
 
     from src.storage.budget_ledger_repo import BudgetLedgerRepository
     from src.utils.quick_scan_work_store import QuickScanWorkStore
-
-DDL_V9_ADDITIONS = (
-    """CREATE TABLE quick_scan_external_operation (
-        operation_id TEXT PRIMARY KEY,
-        cache_key TEXT NOT NULL UNIQUE CHECK(length(cache_key)=64),
-        corpus_key TEXT NOT NULL CHECK(length(corpus_key)=64),
-        work_item_id TEXT NOT NULL REFERENCES work_item(work_item_id),
-        budget_attempt_id TEXT NOT NULL UNIQUE REFERENCES quick_scan_budget_attempt(budget_attempt_id),
-        lease_epoch INTEGER NOT NULL CHECK(lease_epoch>=1),
-        lease_token TEXT NOT NULL,
-        context_json TEXT NOT NULL,
-        context_sha256 TEXT NOT NULL CHECK(length(context_sha256)=64),
-        created_at REAL NOT NULL
-    )""",
-    """CREATE TRIGGER quick_scan_external_operation_insert_guard
-        BEFORE INSERT ON quick_scan_external_operation BEGIN
-        SELECT RAISE(ABORT,'invalid external search intent') WHERE NOT EXISTS (
-            SELECT 1 FROM work_item w,quick_scan_budget_attempt b
-            WHERE w.work_item_id=NEW.work_item_id AND w.status='leased'
-            AND w.lease_epoch=NEW.lease_epoch AND w.lease_token=NEW.lease_token
-            AND w.lease_expires_at>NEW.created_at
-            AND b.budget_attempt_id=NEW.budget_attempt_id AND b.work_attempt_id IS NULL
-            AND b.model_requested='external_retrieval_v1' AND b.status='in_flight'); END""",
-    """CREATE TRIGGER quick_scan_external_operation_no_update BEFORE UPDATE ON quick_scan_external_operation
-        BEGIN SELECT RAISE(ABORT,'external operations are immutable'); END""",
-    """CREATE TRIGGER quick_scan_external_operation_no_delete BEFORE DELETE ON quick_scan_external_operation
-        BEGIN SELECT RAISE(ABORT,'external operations are immutable'); END""",
-    """CREATE TABLE quick_scan_external_dispatch (
-        operation_id TEXT PRIMARY KEY REFERENCES quick_scan_external_operation(operation_id),
-        sent_at REAL NOT NULL
-    )""",
-    """CREATE TRIGGER quick_scan_external_dispatch_insert_guard BEFORE INSERT ON quick_scan_external_dispatch
-        BEGIN SELECT RAISE(ABORT,'invalid external search dispatch') WHERE NOT EXISTS (
-            SELECT 1 FROM quick_scan_external_operation o
-            JOIN work_item w USING(work_item_id)
-            JOIN quick_scan_budget_attempt b USING(budget_attempt_id)
-            WHERE o.operation_id=NEW.operation_id AND w.status='leased'
-            AND w.lease_epoch=o.lease_epoch AND w.lease_token=o.lease_token
-            AND w.lease_expires_at>NEW.sent_at AND b.status='in_flight'); END""",
-    """CREATE TRIGGER quick_scan_external_dispatch_no_update BEFORE UPDATE ON quick_scan_external_dispatch
-        BEGIN SELECT RAISE(ABORT,'external dispatches are immutable'); END""",
-    """CREATE TRIGGER quick_scan_external_dispatch_no_delete BEFORE DELETE ON quick_scan_external_dispatch
-        BEGIN SELECT RAISE(ABORT,'external dispatches are immutable'); END""",
-    """CREATE TABLE quick_scan_external_result (
-        operation_id TEXT PRIMARY KEY REFERENCES quick_scan_external_operation(operation_id),
-        receipt_json TEXT NOT NULL,
-        receipt_sha256 TEXT NOT NULL CHECK(length(receipt_sha256)=64),
-        input_receipt_sha256 TEXT NOT NULL CHECK(length(input_receipt_sha256)=64),
-        charge_json TEXT NOT NULL,
-        retained_entry_chars INTEGER NOT NULL CHECK(retained_entry_chars>=0),
-        entries_retention_truncated INTEGER NOT NULL CHECK(entries_retention_truncated IN (0,1)),
-        recorded_at REAL NOT NULL,
-        late INTEGER NOT NULL CHECK(late IN (0,1))
-    )""",
-    """CREATE TRIGGER quick_scan_external_result_insert_guard BEFORE INSERT ON quick_scan_external_result
-        BEGIN SELECT RAISE(ABORT,'external result without dispatch and outcome') WHERE NOT EXISTS (
-            SELECT 1 FROM quick_scan_external_operation o
-            JOIN quick_scan_external_dispatch d USING(operation_id)
-            JOIN quick_scan_budget_attempt b USING(budget_attempt_id)
-            WHERE o.operation_id=NEW.operation_id AND b.status!='in_flight'); END""",
-    """CREATE TRIGGER quick_scan_external_result_no_update BEFORE UPDATE ON quick_scan_external_result
-        BEGIN SELECT RAISE(ABORT,'external results are immutable'); END""",
-    """CREATE TRIGGER quick_scan_external_result_no_delete BEFORE DELETE ON quick_scan_external_result
-        BEGIN SELECT RAISE(ABORT,'external results are immutable'); END""",
-)
-
-DDL_V10_ADDITIONS = (
-    """CREATE TABLE quick_scan_external_use_intent (
-        attempt_id TEXT PRIMARY KEY REFERENCES attempt(attempt_id),
-        work_item_id TEXT NOT NULL REFERENCES work_item(work_item_id),
-        use_id TEXT NOT NULL UNIQUE,
-        metadata_json TEXT NOT NULL CHECK(length(metadata_json)<=30000),
-        metadata_sha256 TEXT NOT NULL CHECK(length(metadata_sha256)=64),
-        created_at REAL NOT NULL
-    )""",
-    """CREATE TRIGGER quick_scan_external_use_insert_guard BEFORE INSERT ON quick_scan_external_use_intent
-        BEGIN SELECT RAISE(ABORT,'invalid external context use intent') WHERE NOT EXISTS (
-            SELECT 1 FROM attempt a JOIN work_item w USING(work_item_id)
-            WHERE a.attempt_id=NEW.attempt_id AND a.work_item_id=NEW.work_item_id
-            AND a.phase='prepared' AND w.status='leased' AND w.lease_expires_at>NEW.created_at
-            AND w.lease_epoch=json_extract(NEW.metadata_json,'$.lease_epoch')
-            AND w.lease_token=json_extract(NEW.metadata_json,'$.lease_token')
-            AND a.prompt_sha256=json_extract(NEW.metadata_json,'$.prompt_sha256'));
-        END""",
-    """CREATE TRIGGER quick_scan_external_use_no_update BEFORE UPDATE ON quick_scan_external_use_intent
-        BEGIN SELECT RAISE(ABORT,'external context use intents are immutable'); END""",
-    """CREATE TRIGGER quick_scan_external_use_no_delete BEFORE DELETE ON quick_scan_external_use_intent
-        BEGIN SELECT RAISE(ABORT,'external context use intents are immutable'); END""",
-)
 
 
 def _corpus_key(context: dict) -> str:

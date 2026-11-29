@@ -16,24 +16,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-DDL_V24_ADDITIONS = (
-    (
-        """CREATE TABLE quick_scan_owner_continuation_cell (
-        policy_id TEXT NOT NULL REFERENCES quick_scan_budget_policy(policy_id),
-        acceptance_ref TEXT NOT NULL, cell_key TEXT NOT NULL,
-        confirmation_id TEXT NOT NULL REFERENCES quick_scan_refresh_admission(confirmation_id),
-        owner_policy_sha256 TEXT NOT NULL,
-        work_item_ids_json TEXT NOT NULL CHECK(json_valid(work_item_ids_json)),
-        cell_json TEXT NOT NULL CHECK(json_valid(cell_json)),
-        control_json TEXT NOT NULL CHECK(json_valid(control_json)),
-        PRIMARY KEY(policy_id,acceptance_ref,cell_key), UNIQUE(policy_id,cell_key))""",
-    )
-    + tuple(
-        f"CREATE TRIGGER quick_scan_owner_continuation_cell_no_{action} BEFORE {action.upper()} ON quick_scan_owner_continuation_cell "
-        "BEGIN SELECT RAISE(ABORT,'owner continuation cells are immutable'); END"
-        for action in ("update", "delete")
-    )
-)
+from src.storage.work_schema_external import DDL_V24_ADDITIONS as DDL_V24_ADDITIONS
 
 
 def canonical(value):

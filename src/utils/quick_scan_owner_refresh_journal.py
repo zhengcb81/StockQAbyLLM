@@ -19,19 +19,8 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.delivery_outbox_repo import read_delivery_record, read_delivery_row
 from src.storage.work_item_repo import read_work_item
+from src.storage.work_schema_control import DDL_V14_ADDITIONS as DDL_V14_ADDITIONS
 
-DDL_V14_ADDITIONS = (
-    """CREATE TABLE quick_scan_owner_refresh_binding (
-        work_item_id TEXT PRIMARY KEY REFERENCES work_item(work_item_id),
-        binding_key TEXT NOT NULL UNIQUE,
-        binding_json TEXT NOT NULL,
-        binding_sha256 TEXT NOT NULL
-    )""",
-    """CREATE TRIGGER quick_scan_owner_refresh_no_update BEFORE UPDATE ON quick_scan_owner_refresh_binding
-        BEGIN SELECT RAISE(ABORT,'owner refresh binding is immutable'); END""",
-    """CREATE TRIGGER quick_scan_owner_refresh_no_delete BEFORE DELETE ON quick_scan_owner_refresh_binding
-        BEGIN SELECT RAISE(ABORT,'owner refresh binding is immutable'); END""",
-)
 _KEYS = {
     "protocol",
     "subject_key",

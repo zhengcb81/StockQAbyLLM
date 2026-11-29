@@ -3289,7 +3289,7 @@ def test_external_checkpoint_requires_owner_proof_without_native_downgrade(
 
 def _install_checkpoint_v10(store):
     """Install exact historical checkpoint DDL; preserve existing v1 bytes."""
-    from src.utils.quick_scan_work_store import _DDL_V2_ADDITIONS
+    from src.storage.work_schema_base import DDL_V2_ADDITIONS
 
     with closing(store._connect()) as connection, connection:
         _remove_mcp_additions(connection)
@@ -3298,7 +3298,7 @@ def _install_checkpoint_v10(store):
             "CREATE TEMP TABLE checkpoint_original_rows AS SELECT * FROM answer_checkpoint"
         )
         connection.execute("DROP TABLE answer_checkpoint")
-        for statement in _DDL_V2_ADDITIONS:
+        for statement in DDL_V2_ADDITIONS:
             connection.execute(statement)
         connection.execute("INSERT INTO answer_checkpoint SELECT * FROM checkpoint_original_rows")
         connection.execute("DROP TABLE checkpoint_original_rows")

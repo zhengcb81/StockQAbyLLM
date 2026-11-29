@@ -144,3 +144,9 @@ A decision created when a source had no standard answer must be reproduced again
 ## One fee projection for native inspectors
 
 Cash status, acknowledged prepaid quota and unknown reservations were calculated inside the shared work facade even though they only read native budget tables. The actual SQL now lives with its budget owner. Borrowed native snapshots keep their transaction, so readers do not seek a newer value while validating the original fee history. Legacy v18 still requires genuine schema verification before interpreting absent quota and seal rows.
+
+## The migration catalog belongs to SQLite storage
+
+Physical schema was assembled by importing live request, refresh, research and dispatch journals solely to reach their DDL. That made the original physical contract unavailable to a detached read-only process and left an unnecessary research output edge in the runtime cycle.
+
+Native storage now owns the original chronological SQL. The writer and physical-layout reader use that same program. Runtime journals and legacy consumers retain the public constants pointing at their native definitions. The exact test checks original bytes and paid state without importing any QuickScan application modules. The old layout test now checks the actual migration step and its published tuple identity rather than requiring the formerly cyclic import.

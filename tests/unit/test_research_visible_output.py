@@ -290,9 +290,9 @@ def test_v22_migration_preserves_original_receipt_without_backfill(tmp_path, tra
         original = conn.execute("SELECT * FROM quick_scan_attempt_response").fetchall()
         import re
 
-        from src.utils.quick_scan_work_store import _DDL_V24_ADDITIONS
+        from src.storage.work_schema_program import DDL_V24_ADDITIONS
 
-        for statement in reversed(_DDL_V24_ADDITIONS):
+        for statement in reversed(DDL_V24_ADDITIONS):
             kind, name = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement).groups()
             conn.execute("DROP " + kind + " IF EXISTS " + name)
         conn.execute("DROP TABLE IF EXISTS quick_scan_owner_continuation_cell")
@@ -301,15 +301,15 @@ def test_v22_migration_preserves_original_receipt_without_backfill(tmp_path, tra
         conn.execute("DROP TABLE quick_scan_research_turn")
         conn.execute("DROP TABLE quick_scan_research_session")
         conn.execute("DROP TABLE quick_scan_research_visible_output")
-        from src.utils.quick_scan_work_store import (
-            _DDL_CHECKPOINT_V11,
-            _DDL_V2_ADDITIONS,
+        from src.storage.work_schema_program import (
+            DDL_CHECKPOINT_V11,
+            DDL_V2_ADDITIONS,
         )
 
         assert conn.execute("SELECT count(*) FROM answer_checkpoint").fetchone()[0] == 0
         conn.execute("DROP TABLE answer_checkpoint")
-        conn.execute(_DDL_CHECKPOINT_V11)
-        for statement in _DDL_V2_ADDITIONS[1:]:
+        conn.execute(DDL_CHECKPOINT_V11)
+        for statement in DDL_V2_ADDITIONS[1:]:
             conn.execute(statement)
         conn.execute("PRAGMA user_version=22")
     reopened = QuickScanWorkStore(store.path)
