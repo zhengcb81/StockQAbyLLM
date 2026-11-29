@@ -116,3 +116,7 @@ This preserves strict input and native refusal handling while removing an applic
 The original owner repeated every historic table, trigger and index in a second nominal map. The replacement applies the same frozen migration steps to an isolated in-memory SQLite reference and uses its native layout for exact inspection. No runner or durable database is opened to generate the reference. Compilation happens once per process; record-level audits and transaction semantics are still in the original path.
 
 Three old rollback fixtures previously changed mutable descriptors or patched a removed private migration. They now deny a specific real SQLite DDL operation. Each asserts that the intended late action was reached and that the original version and full dump are recovered.
+
+## Source matching and journal dependency direction
+
+The cold external journal obtained the real attempt decoder through a compatibility alias on the upper WorkStore class. Several native journals also loaded the entire application facade solely for a canonical value, error or policy projection. Real readers now call the actual attempt owner and import the original shared types directly. The same source-matching implementation is used during acquisition and verified cold replay, so host/path/as-of attribution remains unchanged.

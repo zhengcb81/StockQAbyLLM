@@ -195,8 +195,6 @@ def _source(store, connection, attempt_id):
 
 
 def persist(store, connection, attempt_id, visible_output):
-    from .quick_scan_work_store import WorkConflictError
-
     output = normalize(visible_output)
     source = _source(store, connection, attempt_id)
     receipt = source["receipt"]
@@ -240,8 +238,6 @@ def persist(store, connection, attempt_id, visible_output):
 
 def stage(store, connection, attempt_id, visible_output):
     """Durably retain a safe paid answer before a retryable projection attempt."""
-    from .quick_scan_work_store import WorkConflictError
-
     output = normalize(visible_output)
     source = _source(store, connection, attempt_id)
     output_sha256 = visible_output_sha256(output)
@@ -388,6 +384,10 @@ def _read_projected_output(store, connection, row) -> dict | None:
 from .quick_scan_research_session import api_research_session_ddl_v23
 
 DDL_V23_ADDITIONS += api_research_session_ddl_v23
+
+from src.interfaces.quick_scan_work_values import (
+    WorkConflictError,
+)
 
 from .quick_scan_research_intent import api_research_intent_ddl_v23
 

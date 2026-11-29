@@ -9,12 +9,11 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-from datetime import date, datetime, timezone
-from email.utils import parsedate_to_datetime
+from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlsplit
 
 from src.config.quick_scan_search_policy import SearchPolicy, execution_query_plans
+from src.core.quick_scan_external_match import bind_external_candidate
 from src.utils.quick_scan_external_journal import (
     MODEL_BUDGET_LABEL,
     assert_external_operation_reusable,
@@ -99,75 +98,6 @@ def _canonical(value: Any) -> str:
     return json.dumps(
         value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
     )
-
-
-def _publication_date(value: Any) -> str | None:
-    """Accept actual ISO/RFC dates, never a guessed first-ten-character prefix."""
-    if not isinstance(value, str) or not 1 <= len(value) <= 100 or value != value.strip():
-        return None
-    try:
-        if len(value) == 10:
-            parsed = date.fromisoformat(value)
-            return parsed.isoformat() if parsed.isoformat() == value else None
-        try:
-            instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError:
-            instant = parsedate_to_datetime(value)
-        if instant.tzinfo is None:
-            return None
-        return instant.astimezone(timezone.utc).date().isoformat()
-    except (TypeError, ValueError, OverflowError):
-        return None
-
-
-def _origin_binding(url: str, bindings: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Use exact host and canonical path segments, not query target or suffix."""
-    try:
-        parts = urlsplit(url)
-        if (
-            parts.scheme != "https"
-            or not parts.hostname
-            or parts.username is not None
-            or parts.password is not None
-            or parts.port not in {None, 443}
-        ):
-            return None
-        path = parts.path or "/"
-        if (
-            any(ord(c) < 33 or c in "\\%" for c in path)
-            or "//" in path
-            or any(part in {".", ".."} for part in path.split("/"))
-        ):
-            return None
-    except ValueError:
-        return None
-    host = parts.hostname[4:] if parts.hostname.startswith("www.") else parts.hostname
-    for binding in bindings:
-        prefix = binding["path_prefix"]
-        bound_host = binding["host"][4:] if binding["host"].startswith("www.") else binding["host"]
-        if host == bound_host and (
-            prefix == "/"
-            or path == prefix
-            or path.startswith(prefix if prefix.endswith("/") else prefix + "/")
-        ):
-            return binding
-    return None
-
-
-def _bound_candidate(
-    entry: dict[str, Any], plan: dict[str, Any]
-) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    binding = _origin_binding(entry["url"], plan["entity_domain_bindings"])
-    published = _publication_date(entry.get("published_at"))
-    if (
-        binding is None
-        or published is None
-        or published > plan["information_as_of"]
-        or not isinstance(entry.get("snippet"), str)
-        or not entry["snippet"].strip()
-    ):
-        return None
-    return dict(entry, entity_id=plan["entity_id"], published_at=published), binding
 
 
 def build_external_question_context(
@@ -296,7 +226,7 @@ def build_external_question_context(
             }
         )
         for entry in receipt["entries"]:
-            bound = _bound_candidate(entry, plan)
+            bound = bind_external_candidate(entry, plan)
             if bound is None:
                 continue
             candidate, binding = bound
@@ -452,7 +382,9 @@ def _eligible_priced_record(record: dict[str, Any], policy: SearchPolicy, now: f
         if error.reason in {"external_search_failed", "external_evidence_insufficient"}:
             return False  # A paid, terminal failure is never replayed as a new request.
         raise ExternalRetrievalBlocked(error.reason) from error
-    return any(_bound_candidate(entry, record["plan"]) is not None for entry in receipt["entries"])
+    return any(
+        bind_external_candidate(entry, record["plan"]) is not None for entry in receipt["entries"]
+    )
 
 
 def _settle_mcp_controls(
@@ -762,4 +694,3 @@ def retrieve_external_question_context(
 # Versioned cross-module contract. Consumers use these exports, never owner internals.
 MODULE_API_PROTOCOL = "stockqa.external-context-module/1.0.0"
 MODULE_API_EXPORTS = frozenset(["bind_external_candidate"])
-bind_external_candidate = _bound_candidate

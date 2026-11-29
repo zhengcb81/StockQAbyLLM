@@ -6,6 +6,10 @@ import copy
 import json
 from datetime import datetime, timezone
 
+from src.interfaces.quick_scan_work_values import (
+    WorkConflictError,
+)
+
 from .quick_scan_result_outbox import (
     canonical_bytes,
     canonical_sha256,
@@ -196,8 +200,6 @@ def receipt_record(connection, row) -> dict:
 
 
 def guard_send(connection, item, attempt_id):
-    from .quick_scan_work_store import WorkConflictError
-
     context = bound_context(connection, item)
     from .quick_scan_owner_refresh_journal import (
         api_owner_refresh_journal_read as owner_binding,

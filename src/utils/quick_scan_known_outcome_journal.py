@@ -17,6 +17,12 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import NoReturn
 
+from src.interfaces.quick_scan_work_values import (
+    Lease,
+    LeaseFencedError,
+    WorkConflictError,
+)
+
 from .quick_scan_result_outbox import (
     canonical_bytes,
     canonical_sha256,
@@ -158,7 +164,6 @@ def _single_physical(store, con, item, attempt):
         guard_response,
         receipt_record,
     )
-    from .quick_scan_work_store import WorkConflictError
 
     aid = attempt["attempt_id"]
     intent = con.execute(
@@ -283,7 +288,6 @@ def _physical(store, con, item, attempt):
         guard_response,
         receipt_record,
     )
-    from .quick_scan_work_store import WorkConflictError
 
     latest = con.execute(
         "SELECT attempt_id FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
@@ -440,7 +444,6 @@ def unusable_checkpoint_proof(store, con, item, attempt):
 
     Only metadata/hashes enter authority. No old artifact is modified or promoted.
     """
-    from .quick_scan_work_store import WorkConflictError
 
     def reject() -> NoReturn:
         raise WorkConflictError("owner_work_unusable_checkpoint_required")
@@ -527,8 +530,6 @@ def unusable_checkpoint_proof(store, con, item, attempt):
 
 
 def _read(store, con, row):
-    from .quick_scan_work_store import WorkConflictError
-
     document = strict_json_loads(row["document_json"])
     protocol = document.get("protocol")
     target = document.get("grant", {}).get("comparison_target")
@@ -575,8 +576,6 @@ def _read(store, con, row):
 
 
 def _existing(store, con, work_id, key, request):
-    from .quick_scan_work_store import WorkConflictError
-
     row = con.execute(
         "SELECT * FROM quick_scan_owner_work_decision WHERE work_item_id=? AND idempotency_key=?",
         (work_id, key),
@@ -690,8 +689,6 @@ def resolution_request(
     diagnostic=None,
     now,
 ):
-    from .quick_scan_work_store import Lease, LeaseFencedError, WorkConflictError
-
     _safe(work_item_id, "work_id")
     _safe(attempt_id, "attempt_id")
     _safe(idempotency_key, "idempotency_key")
@@ -786,8 +783,6 @@ def resolve(
     idempotency_key,
     diagnostic=None,
 ):
-    from .quick_scan_work_store import LeaseFencedError, WorkConflictError
-
     with store.transaction() as con:
         now = store.now()
         request, item = resolution_request(
@@ -857,8 +852,6 @@ def retry_request(
     comparison_controls=None,
     now,
 ):
-    from .quick_scan_work_store import WorkConflictError
-
     _safe(work_item_id, "work_id")
     _safe(idempotency_key, "idempotency_key")
     if (

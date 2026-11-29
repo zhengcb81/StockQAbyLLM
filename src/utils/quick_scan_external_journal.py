@@ -15,10 +15,22 @@ from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
+from src.core.quick_scan_external_match import bind_external_candidate
 from src.interfaces.model_resolution import (
     model_resolution_allowed,
 )
+from src.interfaces.quick_scan_work_values import (
+    BudgetAdmissionError,
+    Lease,
+    LeaseFencedError,
+    WorkConflictError,
+    budget_policy_projection,
+    canonical_source_urls,
+    cost_to_micros,
+    validate_transport_text,
+)
 from src.interfaces.sqlite_reader import SQLiteReadConnection
+from src.storage.attempt_repo import response_record
 from src.storage.budget_journal import record_outcome
 from src.storage.uncertain_budget_repo import (
     normalize_independent_task,
@@ -34,7 +46,7 @@ if TYPE_CHECKING:
     import sqlite3
 
     from src.storage.budget_ledger_repo import BudgetLedgerRepository
-    from src.utils.quick_scan_work_store import Lease, QuickScanWorkStore
+    from src.utils.quick_scan_work_store import QuickScanWorkStore
 
 MODEL_BUDGET_LABEL = "external_retrieval_v1"  # Internal budget label, never an answer model.
 ENDPOINTS = {
@@ -620,8 +632,6 @@ def validate_tables(connection: SQLiteReadConnection) -> None:
 
 
 def _reusable(record: dict, now: float) -> None:
-    from src.utils.quick_scan_work_store import BudgetAdmissionError
-
     if not accounted(record) or record["result"] is None:
         raise BudgetAdmissionError.for_rule("external_search_unresolved")
     result = record["result"]
@@ -749,8 +759,6 @@ def _resumable_unsent(record: dict, work_item_id: str, lease: "Lease") -> bool:
 
 
 def _assert_no_unknown_scope(connection: "sqlite3.Connection", context: dict) -> None:
-    from src.utils.quick_scan_work_store import BudgetAdmissionError
-
     item = context["work_fingerprint"]
     for row in connection.execute(
         "SELECT o.* FROM quick_scan_external_operation o JOIN work_item w USING(work_item_id) WHERE w.entity_id=? AND w.scope=? AND w.scope_id=?",
@@ -794,8 +802,6 @@ def lookup(
     Known failures remain available for the coordinator to price and skip;
     this is neither a successful-evidence verdict nor permission to send.
     """
-    from src.utils.quick_scan_work_store import budget_policy_projection
-
     normalized = budget_policy_projection(policy)
     with closing(store.connect()) as connection:
         context = _request_context(
@@ -901,8 +907,6 @@ def begin(
 
 
 def consume(store: "QuickScanWorkStore", operation_id: str, *, budget_attempt_id: str) -> None:
-    from src.utils.quick_scan_work_store import Lease, WorkConflictError
-
     with store.transaction() as connection:
         row = connection.execute(
             "SELECT * FROM quick_scan_external_operation WHERE operation_id=?", (operation_id,)
@@ -929,8 +933,6 @@ def consume(store: "QuickScanWorkStore", operation_id: str, *, budget_attempt_id
                 (record["context"]["route"]["provider"],),
             ).fetchone()[0]
             if last is not None and store.now() - last < 0.2:
-                from src.utils.quick_scan_work_store import BudgetAdmissionError
-
                 raise BudgetAdmissionError.for_rule("deepseek_account_rate_wait")
         connection.execute(
             "INSERT INTO quick_scan_external_dispatch (operation_id,sent_at) VALUES (?,?)",
@@ -956,14 +958,6 @@ def record_result(
     actual_cost: Any = None,
     cost_source_ref: str | None = None,
 ) -> dict:
-    from src.utils.quick_scan_work_store import (
-        Lease,
-        LeaseFencedError,
-        WorkConflictError,
-        cost_to_micros,
-        validate_transport_text,
-    )
-
     micros = (
         None if actual_cost is None else cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
     )
@@ -1074,8 +1068,6 @@ _USE_KEYS = frozenset(
 
 def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     """Read immutable intent, derive proof only from the existing actual response."""
-    from src.utils.quick_scan_work_store import QuickScanWorkStore
-
     meta = strict_search_json(row["metadata_json"])
     schema = meta.get("schema") if isinstance(meta, dict) else None
     keys = (
@@ -1180,15 +1172,10 @@ def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         ):
             raise ValueError("external context use retrieval binding mismatch")
         if "source_urls" in meta:
-            from src.utils.quick_scan_external_context import bind_external_candidate
-            from src.utils.quick_scan_work_store import canonical_source_urls
-
             for entry in result["receipt"].get("entries", []):
                 if bind_external_candidate(entry, record["plan"]) is not None:
                     eligible_urls.update(canonical_source_urls([entry["url"]]))
     if "source_urls" in meta:
-        from src.utils.quick_scan_work_store import canonical_source_urls
-
         urls = meta["source_urls"]
         if not urls or canonical_source_urls(urls) != urls or not set(urls) <= eligible_urls:
             raise ValueError(
@@ -1199,7 +1186,7 @@ def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     ).fetchone()
     proof = None
     if response_row is not None and attempt["phase"] in {"response_available", "completed"}:
-        response = QuickScanWorkStore.response_record(connection, response_row)
+        response = response_record(connection, response_row)
         original = response["receipt"]
         allowed = model_resolution_allowed(
             response["provider"],
@@ -1260,7 +1247,6 @@ def record_use(
     prompt_text_sha256: str,
 ) -> dict:
     from src.utils.quick_scan_external_context import build_external_question_context
-    from src.utils.quick_scan_work_store import WorkConflictError
 
     context = build_external_question_context(
         store,
@@ -1272,8 +1258,6 @@ def record_use(
     )
     if context["context_sha256"] != context_sha256:
         raise ValueError("external context changed before answer send")
-    from src.utils.quick_scan_work_store import canonical_source_urls
-
     meta = {
         "schema": "stockqa.external_context_use_intent/1.1.0",
         "attempt_id": attempt_id,

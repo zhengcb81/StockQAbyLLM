@@ -13,6 +13,9 @@ import re
 import sqlite3
 from typing import Any
 
+from src.interfaces.quick_scan_work_values import (
+    WorkConflictError,
+)
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.delivery_outbox_repo import read_delivery_record, read_delivery_row
 
@@ -214,7 +217,7 @@ def native_control(connection, item, binding, *, now=None, require_ready=False):
         api_known_outcome_journal_read as _read,
     )
     from .quick_scan_work_control import project_owner_control
-    from .quick_scan_work_store import QuickScanWorkStore, WorkConflictError
+    from .quick_scan_work_store import QuickScanWorkStore
 
     control = binding["owner_control"]
     try:
@@ -427,8 +430,6 @@ def guard_unresolved(
                 # successor resolved this one historical block. Current owner
                 # consent, freshness, budgets and all other work still apply.
                 continue
-        from src.utils.quick_scan_work_store import WorkConflictError
-
         raise WorkConflictError("owner_refresh_prior_work_unresolved")
 
 
@@ -440,8 +441,6 @@ def bind(
     new_item: bool,
     now=None,
 ) -> None:
-    from src.utils.quick_scan_work_store import WorkConflictError
-
     text, digest = normalize(binding, item)
     old = read(connection, item["work_item_id"])
     if old is not None:
@@ -486,8 +485,6 @@ def guard_send(connection: sqlite3.Connection, item: dict, *, now=None) -> None:
             ),
         ).fetchone()
         if bound is not None:
-            from src.utils.quick_scan_work_store import WorkConflictError
-
             raise WorkConflictError("owner_refresh_prior_work_unresolved")
 
 

@@ -10,6 +10,15 @@ from __future__ import annotations
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
 
+from src.interfaces.quick_scan_work_values import (
+    BudgetAdmissionError,
+    Lease,
+    LeaseFencedError,
+    WorkConflictError,
+    budget_policy_projection,
+    cost_to_micros,
+    validate_transport_text,
+)
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.budget_journal import ensure_policy, record_outcome
 from src.utils.quick_scan_external_journal import (
@@ -38,7 +47,7 @@ if TYPE_CHECKING:
     import sqlite3
 
     from src.storage.budget_ledger_repo import BudgetLedgerRepository
-    from src.utils.quick_scan_work_store import Lease, QuickScanWorkStore
+    from src.utils.quick_scan_work_store import QuickScanWorkStore
 
 PROTOCOL_VERSION = "2025-03-26"
 SUPPORTED_PROTOCOLS = frozenset({"2025-03-26", "2024-11-05"})
@@ -374,8 +383,6 @@ def validate_tables(connection: SQLiteReadConnection) -> None:
 
 
 def assert_no_unknown_scope(connection: "sqlite3.Connection", context: dict) -> None:
-    from src.utils.quick_scan_work_store import BudgetAdmissionError
-
     item = context["work_fingerprint"]
     for row in connection.execute(
         "SELECT s.* FROM quick_scan_mcp_stage s JOIN work_item w USING(work_item_id) WHERE w.entity_id=? AND w.scope=? AND w.scope_id=?",
@@ -403,11 +410,6 @@ def begin(
     policy: dict,
     **request: Any,
 ) -> dict:
-    from src.utils.quick_scan_work_store import (
-        BudgetAdmissionError,
-        budget_policy_projection,
-    )
-
     if stage not in STAGES or request.get("provider") != "zai_mcp_streamable":
         raise ValueError("unsupported MCP control route/stage")
     normalized = budget_policy_projection(policy)
@@ -496,8 +498,6 @@ def begin(
 
 
 def consume(store: "QuickScanWorkStore", stage_id: str, *, budget_attempt_id: str) -> None:
-    from src.utils.quick_scan_work_store import Lease, WorkConflictError
-
     with store.transaction() as connection:
         row = connection.execute(
             "SELECT * FROM quick_scan_mcp_stage WHERE stage_id=?", (stage_id,)
@@ -541,14 +541,6 @@ def record_result(
     actual_cost: Any = None,
     cost_source_ref: str | None = None,
 ) -> dict:
-    from src.utils.quick_scan_work_store import (
-        Lease,
-        LeaseFencedError,
-        WorkConflictError,
-        cost_to_micros,
-        validate_transport_text,
-    )
-
     micros = (
         None if actual_cost is None else cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
     )
@@ -626,8 +618,6 @@ def get_binding(store: "QuickScanWorkStore", sequence_key: str) -> dict:
 
 
 def _binding(connection: SQLiteReadConnection, sequence_key: str, *, now: float) -> dict:
-    from src.utils.quick_scan_work_store import BudgetAdmissionError
-
     validate_sha256(sequence_key)
     records = []
     for stage in STAGES:

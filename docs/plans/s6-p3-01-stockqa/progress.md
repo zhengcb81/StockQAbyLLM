@@ -141,3 +141,11 @@
 - The isolated pre-implementation probe C:/Temp/s6a/qa31-proof/check-native-schema-layout-c20.py exercised all 27 actual baseline upgrades through SQLite 3.51.0. Each matched the prior inspection recipe, and the fresh and fully upgraded layouts matched.
 - C:/Temp/s6a/qa31-proof/work-schema-plan-layout-red.xml reproduced the missing migration-derived shape. C:/Temp/s6a/qa31-proof/work-schema-plan-layout-migration-final.xml records 20 native Windows passes covering legacy physical layouts, real rollback for three specific DDL operations and original cold evidence.
 - C:/Temp/s6a/qa31-proof/work-schema-plan-layout-contract.xml records 29 Windows passes on existing versioned boundaries and the unchanged source gate. C:/Temp/s6a/qa31-proof/work-schema-plan-layout-c20-metrics.json records the largest file at 4629 lines, with the existing 30-member cycle and 17 raw SQL allowances still open. No real original, provider or external charge was touched.
+
+## Actual native journal dependencies
+
+- Prior clean candidate 4fb13c26a7a834a39b9cfa077ceabd2885a3bb80 passed original hooks and carries the native schema ownership and explicit rollback proof.
+- C:/Temp/s6a/qa31-proof/ledger-canonical-journal-red.xml reproduces the independent cold read failing when the application response alias is unavailable. C:/Temp/s6a/qa31-proof/ledger-canonical-source-match-red.xml reproduces the missing independent origin/cutoff matcher.
+- C:/Temp/s6a/qa31-proof/ledger-canonical-journal-external-final.xml records 12 passes including the original query/mixed source cold proof, exact prior paid recovery and detached source matching.
+- C:/Temp/s6a/qa31-proof/ledger-canonical-journal-settled.xml records 116 Windows passes across native prepaid quota, research sessions, subject transport and MCP. C:/Temp/s6a/qa31-proof/ledger-canonical-journal-contract.xml records 29 existing public/source contract passes.
+- C:/Temp/s6a/qa31-proof/ledger-canonical-journal-c21-final-metrics.json measures deferred runtime imports 458→422 and alias findings 82→81. One SCC with 30 members and 17 SQL adapter allowances remain; the source scanner and original coverage are unchanged. No provider acquisition or real charges occurred.

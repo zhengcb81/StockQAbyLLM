@@ -600,6 +600,32 @@ def test_public_actual_producer_to_iqs_routing_preserves_binding(
         fixture.doCleanups()
 
 
+def test_detached_source_match_keeps_entity_path_and_original_as_of():
+    from src.core.quick_scan_external_match import bind_external_candidate
+
+    plan = {
+        "entity_id": "ENT_FIXTURE",
+        "entity_domain_bindings": [{"host": "issuer.example", "path_prefix": "/reports"}],
+        "information_as_of": "2026-10-01",
+    }
+    entry = {
+        "url": "https://www.issuer.example/reports/update",
+        "published_at": "Thu, 01 Oct 2026 10:00:00 GMT",
+        "snippet": "Operating update",
+    }
+    bound, binding = bind_external_candidate(entry, plan)
+    assert bound["entity_id"] == "ENT_FIXTURE"
+    assert bound["published_at"] == "2026-10-01"
+    assert binding is plan["entity_domain_bindings"][0]
+    assert (
+        bind_external_candidate(
+            dict(entry, url=entry["url"].replace("/reports/", "/reports-x/")), plan
+        )
+        is None
+    )
+    assert bind_external_candidate(dict(entry, published_at="2026-10-02"), plan) is None
+
+
 def test_cold_external_result_uses_original_read_only_evidence(tmp_path, monkeypatch):
     from src.core.quick_scan_result_evidence import project_original_search
     from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
@@ -608,6 +634,13 @@ def test_cold_external_result_uses_original_read_only_evidence(tmp_path, monkeyp
         tmp_path, monkeypatch, hybrid=True
     )
     response = _send_external_answer(args, context, model, url)
+
+    def application_response_projection_is_unavailable(*args, **kwargs):
+        raise AssertionError("the cold journal must use its actual attempt repository")
+
+    monkeypatch.setattr(
+        type(args["store"]), "response_record", application_response_projection_is_unavailable
+    )
     cold = ReadOnlyWorkView(args["store"].path, clock=lambda: clock[0])
     assert not hasattr(cold, "transaction")
     paid_before = cold.get_quick_scan_budget_status("q09-fixture")

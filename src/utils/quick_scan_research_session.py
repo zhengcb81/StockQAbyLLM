@@ -16,6 +16,9 @@ from contextlib import contextmanager
 from src.interfaces.model_resolution import (
     model_resolution_sha256,
 )
+from src.interfaces.quick_scan_work_values import (
+    WorkConflictError,
+)
 
 DDL_RESEARCH_SESSION = (
     """CREATE TABLE quick_scan_research_session (
@@ -61,8 +64,6 @@ def _sha(value):
 
 
 def _fail(reason):
-    from .quick_scan_work_store import WorkConflictError
-
     raise WorkConflictError("native_research_session_" + reason)
 
 

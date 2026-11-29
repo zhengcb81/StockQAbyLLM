@@ -9,6 +9,13 @@ from __future__ import annotations
 
 import json
 
+from src.interfaces.quick_scan_work_values import (
+    BudgetAdmissionError,
+    BudgetPolicyConflict,
+    validate_safe_identifier,
+    validate_transport_text,
+)
+
 UNIT = "glm_coding_plan_credits"
 SEARCH_MICROS = 1_200_000
 DDL_V21_ADDITIONS: tuple[str, ...] = (
@@ -73,11 +80,6 @@ DDL_V21_ADDITIONS += (
 
 
 def validate_config(config):
-    from src.utils.quick_scan_work_store import (
-        validate_safe_identifier,
-        validate_transport_text,
-    )
-
     if not isinstance(config, dict) or set(config) != {
         "schema",
         "enabled",
@@ -112,7 +114,6 @@ def validate_config(config):
 def configure(store, budget_policy, search_policy):
     """Freeze opt-in 1.3 route plus entitlement in the existing native owner."""
     from src.config.quick_scan_search_policy import assert_policy_frozen
-    from src.utils.quick_scan_work_store import BudgetPolicyConflict
 
     assert_policy_frozen(search_policy)
     routes = [
@@ -180,8 +181,6 @@ def configure(store, budget_policy, search_policy):
 
 
 def reserve_tx(connection, budget_id, context, category):
-    from src.utils.quick_scan_work_store import BudgetAdmissionError
-
     route = connection.execute(
         "SELECT * FROM quick_scan_quota_route WHERE policy_id=? AND policy_version=? AND route_id=? AND search_policy_sha256=?",
         (
