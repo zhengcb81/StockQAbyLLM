@@ -31,3 +31,8 @@
 
 - Mutating a caller's original nested document after the lifecycle accepted it changed the current dispatch view. This caused an unrelated owner hash comparison to reject the original case. The lifecycle now takes its own value snapshot of caller-owned settings, identity, scopes and evidence reference DTOs.
 - Fallback reused a shallow clone of the whole live runner. An approved route now builds a new scope with the same sealed owner and original ledger. Recovery retains the original provider/model/quota identity without obtaining a new spending plan.
+
+## Intent storage and retained schema
+
+- The original intent's immutable lookup and native receipt anchor previously took a writer connection. Replaying a question pack also entered its transaction for committed history. This adds writer contention and denies a reader the original paid context even when its own data is intact.
+- The intent repository owns schema and SQL. A single lookup joins the two possible original physical origins and preserves zero or ambiguous membership refusal. The packed branch reuses the existing verifier in a read transaction. The exact original receipt and membership proof survive reopen, with no second post.

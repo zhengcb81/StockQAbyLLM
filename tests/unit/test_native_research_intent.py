@@ -3,6 +3,8 @@
 import pytest
 
 from src.providers.llm_research_client import ResearchChatSession
+from src.storage.sqlite_engine import WriteSQLiteEngine
+from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
 from src.utils.quick_scan_research_intent import bind_intent, get_intent_response
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import bind_quick_scan_work
@@ -18,7 +20,9 @@ from tests.unit.test_quick_scan_question_pack_store import _members
 from tests.unit.test_quick_scan_question_pack_transport import _bindings, pack
 
 
-def test_received_work_response_native_intent_join_prevents_second_post(tmp_path, transport):
+def test_received_work_response_native_intent_join_prevents_second_post(
+    tmp_path, transport, monkeypatch
+):
     wire, sent = transport
     wire.payloads = [response(), response()]
     with budget(tmp_path) as store:
@@ -33,7 +37,15 @@ def test_received_work_response_native_intent_join_prevents_second_post(tmp_path
                         session.step(user_context="one")
                 else:
                     first = session.step(user_context="one")
-        original = get_intent_response(QuickScanWorkStore(store.path), "a" * 64, "b" * 64)
+        reopened = QuickScanWorkStore(store.path)
+
+        def no_writer(_engine):
+            pytest.fail("original paid intent replay must not open a writer")
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(WriteSQLiteEngine, "connect", no_writer)
+            original = get_intent_response(reopened, "a" * 64, "b" * 64)
+            assert get_intent_response(ReadOnlyWorkView(store.path), "a" * 64, "b" * 64) == original
         assert original["native_receipt"]["attempt_id"] == first["receipt"]["attempt_id"]
         assert original["visible_output"]["visible_output"]["content"] == first["content"]
         assert original["work_item_ids"] == [member["work_item_id"]]
@@ -140,7 +152,15 @@ def test_original_pack_response_native_intent_join_survives_reopen(pack, transpo
         first = ResearchChatSession(current, system_prefix="stable", tools=TOOLS).step(
             user_context="pack"
         )
-    original = get_intent_response(QuickScanWorkStore(store.path), "a" * 64, "c" * 64)
+    reopened = QuickScanWorkStore(store.path)
+
+    def no_writer(_engine):
+        pytest.fail("original question-pack replay must not open a writer")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(WriteSQLiteEngine, "connect", no_writer)
+        original = get_intent_response(reopened, "a" * 64, "c" * 64)
+        assert get_intent_response(ReadOnlyWorkView(store.path), "a" * 64, "c" * 64) == original
     assert original["native_attempt_id"] == first["receipt"]["work_attempt_id"]
     assert sorted(original["work_item_ids"]) == sorted(workids)
     assert original["visible_output"]["provider_attempt_id"] == first["receipt"]["attempt_id"]

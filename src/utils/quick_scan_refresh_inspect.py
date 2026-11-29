@@ -18,7 +18,6 @@ from src.interfaces.execution_evidence import ExecutionEvidenceSnapshot
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.execution_evidence_repo import SQLiteExecutionEvidenceSnapshot
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine
-from src.utils.quick_scan_question_pack_journal import read_question_pack
 from src.utils.quick_scan_refresh_admission_journal import read_record
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_store import (
@@ -49,6 +48,8 @@ READ_ONLY_VIEW_API_METHODS = frozenset(
         "get_question_pack",
         "get_research_visible_output",
         "get_result_delivery",
+        "read_committed_question_pack",
+        "research_intents",
         "list_result_delivery_events",
         "get_subject_dispatch_receipt",
         "inspection_transaction",
@@ -117,12 +118,7 @@ class ReadOnlyWorkView(WorkLedgerReadQueries):
 
     def get_question_pack(self, pack_id: str) -> dict | None:
         """Read the original pack without acquiring the writer's lock."""
-        validate_safe_identifier(pack_id, "pack_id")
-        with closing(self.connect()) as connection:
-            if not connection.in_transaction:
-                connection.execute("BEGIN")
-            result: dict | None = read_question_pack(connection, pack_id)
-            return result
+        return self.read_committed_question_pack(pack_id)
 
     def get_registered_refresh_action(self, confirmation_id: str) -> dict | None:
         """Read the original immutable action through its native journal reader."""

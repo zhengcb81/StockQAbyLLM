@@ -43,3 +43,7 @@ Remaining work includes immutable runner route construction, native owner ports 
 Ordered routes are recreated from explicit owner, ledger, run, scope and immutable input authority. Recovery-only dispatch can carry its existing quota and route references without installing a new budget. The larger carrier and runner split remains open.
 
 Use the current S6 scanner as a ratchet during subsequent domain extraction. Shrink the WorkStore and runner by moving actual code and state to owner packages. The final checkpoint still requires zero runtime cycles or bypasses and the remaining M10 package, logs and real cross-owner acceptance.
+
+## Original intent recovery checkpoint
+
+The intent use case consumes the native read and write owner rather than opening a ledger connection. The read port returns validated original single-work or packed response evidence. Table ownership stays with the original ledger. Continue extracting the remaining journal SQL and reduce the large coordinator as planned.

@@ -91,6 +91,11 @@ from src.storage.delivery_outbox_repo import (
     read_delivery_record,
     read_delivery_row,
 )
+from src.storage.research_intent_repo import (
+    ResearchIntentLink,
+    ResearchIntentQueries,
+    insert_research_intent,
+)
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine as ReadOnlySQLiteEngine
 from src.storage.sqlite_engine import WriteSQLiteEngine, open_owned_read_connection
 from src.storage.uncertain_budget_repo import DDL_V20_ADDITIONS as _DDL_V20_ADDITIONS
@@ -110,6 +115,9 @@ from src.utils.quick_scan_owner_refresh_journal import (
 from src.utils.quick_scan_prepaid_quota import DDL_V21_ADDITIONS as _DDL_V21_ADDITIONS
 from src.utils.quick_scan_question_pack_journal import (
     api_question_pack_journal_ddl_v17 as _DDL_V17_ADDITIONS,
+)
+from src.utils.quick_scan_question_pack_journal import (
+    read_question_pack,
 )
 from src.utils.quick_scan_refresh_admission_journal import (
     DDL_V16_ADDITIONS as _DDL_V16_ADDITIONS,
@@ -806,6 +814,19 @@ class WorkLedgerReadQueries:
 
     def __init__(self, open_query_connection: Callable[[], CloseableSQLiteReader]) -> None:
         self.__open_query_connection = open_query_connection
+        self.__research_intent_queries = ResearchIntentQueries(open_query_connection)
+
+    def read_committed_question_pack(self, pack_id: str) -> dict | None:
+        """Read a stable original pack using the current query capability."""
+        _safe(pack_id, "pack_id")
+        with closing(self.__open_query_connection()) as connection:
+            if not connection.in_transaction:
+                connection.execute("BEGIN")
+            result: dict | None = read_question_pack(connection, pack_id)
+            return result
+
+    def research_intents(self) -> ResearchIntentQueries:
+        return self.__research_intent_queries
 
     _response_record = staticmethod(response_record)
     _resolution_record = staticmethod(resolution_record)
@@ -2351,6 +2372,10 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 raise ResearchOutputProjectionError(
                     "could not project received research"
                 ) from error
+
+    def record_research_intent(self, link: ResearchIntentLink) -> None:
+        with self._transaction() as connection:
+            insert_research_intent(connection, link)
 
     def configure_quick_scan_budget(self, policy: dict) -> dict:
         """Persist a secret-free budget/dispatch snapshot without resetting spend."""
@@ -5944,6 +5969,9 @@ WORK_STORE_API_METHODS = frozenset(
         "record_frozen_run_refs",
         "record_mcp_stage",
         "record_owner_retry_decision",
+        "read_committed_question_pack",
+        "record_research_intent",
+        "research_intents",
         "record_question_pack_outcome",
         "recover_expired",
         "reserve_budget_attempt",

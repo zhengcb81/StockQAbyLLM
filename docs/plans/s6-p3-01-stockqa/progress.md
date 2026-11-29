@@ -34,3 +34,9 @@
 - C:/Temp/s6a/qa31-proof/dispatch-input-authority-red.xml reproduces a changed caller-owned context rejecting the original approval. Dispatch now owns its copy of accepted values. Ordered routes are constructed from explicit inputs and the original owner.
 - C:/Temp/s6a/qa31-proof/dispatch-input-authority-green.xml has 145 passed and one skip for the optional three-component host. The separate scoped test in dispatch-original-route-green.xml checked original quota and owner identity with no new budget, file reads or paid calls.
 - The unchanged current S6 scan reports one 55-module strongly connected component, largest file 6000 lines, largest function 882 lines, largest port 27 methods, and 18 raw Store SQL waivers. Phase 3 remains open.
+
+## Native research intent and packed replay
+
+- Prior candidate 4c866c1a04e8735412385216e17e503e01a2bfed passed applicable original pre-commit hooks. The owner PWF keeps the preceding native dispatch test receipts.
+- C:/Temp/s6a/qa31-proof/intent-read-owner-red.xml exposed a writer-dependent single-work replay. A separate reproduction in intent-pack-read-owner-red.xml exposed a writer-dependent original pack read after the main lookup moved. Both production reads now use the original query capability. Active write-time question-pack reads keep their existing transaction.
+- C:/Temp/s6a/qa31-proof/intent-owner-final.xml records 83 passed on Windows, including exact native receipts, one scripted provider POST per source, frozen pack membership, live WAL and the original versioned schema rule. The app has no raw connection. Its specific raw SQL exemption was removed, reducing the remaining count from 18 to 17. No live provider calls or payments occurred.

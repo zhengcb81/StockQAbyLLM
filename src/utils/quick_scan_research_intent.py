@@ -11,23 +11,15 @@ import functools
 import hashlib
 import json
 import re
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 
-DDL_RESEARCH_INTENT = (
-    """CREATE TABLE quick_scan_research_intent (
-        task_sha256 TEXT NOT NULL,
-        intent_sha256 TEXT NOT NULL,
-        native_attempt_id TEXT NOT NULL REFERENCES quick_scan_budget_attempt(budget_attempt_id),
-        request_payload_sha256 TEXT NOT NULL,
-        work_item_ids_json TEXT NOT NULL,
-        binding_sha256 TEXT NOT NULL,
-        PRIMARY KEY(task_sha256,intent_sha256),
-        UNIQUE(native_attempt_id))""",
-    """CREATE TRIGGER quick_scan_research_intent_no_update BEFORE UPDATE ON quick_scan_research_intent
-        BEGIN SELECT RAISE(ABORT,'research intent is immutable'); END""",
-    """CREATE TRIGGER quick_scan_research_intent_no_delete BEFORE DELETE ON quick_scan_research_intent
-        BEGIN SELECT RAISE(ABORT,'research intent is immutable'); END""",
+from src.storage.research_intent_repo import (
+    RESEARCH_INTENT_SCHEMA as DDL_RESEARCH_INTENT,
 )
+from src.storage.research_intent_repo import (
+    ResearchIntentLink,
+)
+
 _INTENT: contextvars.ContextVar[tuple | None] = contextvars.ContextVar(
     "original_owner_research_intent", default=None
 )
@@ -141,41 +133,27 @@ def get_intent_response(store, task_sha256, intent_sha256):
 
     _sha256(task_sha256, "research task hash")
     _sha256(intent_sha256, "research intent hash")
-    with closing(store.connect()) as connection:
-        row = connection.execute(
-            "SELECT * FROM quick_scan_research_intent WHERE task_sha256=? AND intent_sha256=?",
-            (task_sha256, intent_sha256),
-        ).fetchone()
-        single = (
-            None
-            if row is None
-            else connection.execute(
-                "SELECT work_item_id FROM attempt WHERE attempt_id=?", (row["native_attempt_id"],)
-            ).fetchone()
-        )
-        pack = (
-            None
-            if row is None
-            else connection.execute(
-                "SELECT pack_id FROM quick_scan_question_pack_send WHERE budget_attempt_id=?",
-                (row["native_attempt_id"],),
-            ).fetchone()
-        )
-    if row is None:
+    matched = store.research_intents().lookup(task_sha256, intent_sha256)
+    if matched is None:
         return None
+    row = matched.record
     binding = binding_from_row(row)
     members = binding["work_item_ids"]
+    single = matched.single_work_item_id
+    pack = matched.physical_pack_id
     if (single is None) == (pack is None):
         raise ValueError("native_research_intent_original_members_missing_or_ambiguous")
     if pack is not None:
-        original_pack = store.get_question_pack(pack["pack_id"])
+        original_pack = store.read_committed_question_pack(pack)
+        if original_pack is None:
+            raise ValueError("native_research_intent_original_pack_missing")
         actual = sorted(m["work_item_id"] for m in original_pack["members"])
         if original_pack["request_payload_sha256"] != row["request_payload_sha256"]:
             raise ValueError("native_research_intent_original_pack_payload_mismatch")
     else:
         if single is None:
             raise ValueError("native_research_intent_original_single_missing")
-        actual = [single["work_item_id"]]
+        actual = [single]
     if members != actual:
         raise ValueError("native_research_intent_original_members_mismatch")
     original = store.get_attempt_response(row["native_attempt_id"])
@@ -231,8 +209,7 @@ def bind_native_send(function):
             )
 
             assert_sent_context(provided, args[0] if args else kwargs["prompt"])
-        request_sha = kwargs.get("request_payload_sha256")
-        _sha256(request_sha, "research request hash")
+        request_sha = _sha256(kwargs.get("request_payload_sha256"), "research request hash")
         attempt = function(*args, **kwargs)
         if (
             attempt is None
@@ -257,19 +234,17 @@ def bind_native_send(function):
         )
         if provided is not None:
             binding["provided_context_sha256"] = _hash(provided)
-        with store.transaction() as connection:
-            connection.execute(
-                "INSERT INTO quick_scan_research_intent (task_sha256,intent_sha256,native_attempt_id,request_payload_sha256,work_item_ids_json,binding_sha256,provided_context_json) VALUES (?,?,?,?,?,?,?)",
-                (
-                    task_sha,
-                    intent_sha,
-                    attempt.attempt_id,
-                    request_sha,
-                    _encode(list(members)),
-                    _hash(binding),
-                    None if provided is None else _encode(provided),
-                ),
+        store.record_research_intent(
+            ResearchIntentLink(
+                task_sha256=task_sha,
+                intent_sha256=intent_sha,
+                native_attempt_id=attempt.attempt_id,
+                request_payload_sha256=request_sha,
+                work_item_ids_json=_encode(list(members)),
+                binding_sha256=_hash(binding),
+                provided_context_json=None if provided is None else _encode(provided),
             )
+        )
         return attempt
 
     return wrapped
@@ -281,11 +256,7 @@ def anchor_original_receipt(attempt, receipt):
     if bound is None:
         return
     store, task_sha, intent_sha, _members, _provided, endpoint_id = bound
-    with closing(store.connect()) as connection:
-        row = connection.execute(
-            "SELECT * FROM quick_scan_research_intent WHERE task_sha256=? AND intent_sha256=? AND native_attempt_id=?",
-            (task_sha, intent_sha, attempt.attempt_id),
-        ).fetchone()
+    row = store.research_intents().receipt_anchor(task_sha, intent_sha, attempt.attempt_id)
     if (
         row is None
         or not isinstance(receipt, dict)
