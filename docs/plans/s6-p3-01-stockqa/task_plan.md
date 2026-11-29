@@ -22,3 +22,12 @@
 3. 消除重复模块协议、值别名、运行期循环和隐式上下文。保留已安装包的真实公开入口。合格后独审与发布。
 
 本轮在 C:/Temp/s6a/qa31。主页内容过滤分支及未提交文件继续独立。
+
+## Runtime authority and installation checkpoint
+
+The isolated start is b66f3eff and the first architecture candidate is 478bfeff. The second candidate binds a paid dispatch to its active lease and makes runtime and owner refresh sessions instance-owned. It makes the existing entrypoints installable with their runtime schema.
+
+1. Preserve paid history, prevent cross-lease reuse, and reject forged handles through actual SQLite, owner ingress and runner tests.
+2. Build a wheel and run its registered commands from an empty working directory. The offline checkpoint supplies third-party packages from the host. Full independence requires a fresh install resolving the declared dependencies in an isolated environment and a representative installed end-to-end execution.
+3. Continue the actual QuickScanWorkStore and llm_runner decomposition. Move SQL, transaction lifecycle and immutable record writes into domain repositories. Let the application dispatch with explicit role context and frozen route identity. Preserve checkpoint, paid recovery and public command contracts.
+4. Remove remaining cross-layer raw SQL routes and close the actual runtime dependency cycles. Run the parent M10 gates from the final source candidate on Windows and Linux. Obtain independent review of the final scope before requesting release.

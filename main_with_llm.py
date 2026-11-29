@@ -20,9 +20,6 @@ if __name__ == "__main__":
     sys.exit(run_public_command("main_with_llm", __file__))
 
 
-# 添加 src 到 Python 路径
-sys.path.insert(0, str(Path(__file__).parent / "src"))
-
 from src.cli.batch_processor import (
     calculate_questions_to_process,
     load_existing_answers,

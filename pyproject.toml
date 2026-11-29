@@ -11,9 +11,6 @@ dependencies = [
     "jsonschema[format-nongpl]>=4.23.0",
 ]
 license = {text = "MIT"}
-authors = [
-    {name = "Your Name"}
-]
 keywords = ["qa", "llm", "stock", "question-answering"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -60,11 +57,34 @@ requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project.scripts]
-# Documentation build scripts
-docs-serve = "mkdocs:serve"
-docs-build = "mkdocs:build"
-# Security scan script
+stockqa = "src.cli.entrypoints:stockqa"
+stockqa-with-llm = "src.cli.entrypoints:stockqa_with_llm"
+stockqa-basic = "src.cli.entrypoints:stockqa_basic"
+stockqa-llm = "src.cli.entrypoints:stockqa_llm"
+stockqa-continuation-bank = "src.utils.quick_scan_continuation_bank_cli:main"
+stockqa-delivery-control = "src.utils.quick_scan_delivery_control_cli:main"
+stockqa-delivery-scope = "src.utils.quick_scan_delivery_scope_cli:main"
+stockqa-execution-inspect = "src.utils.quick_scan_execution_inspect_cli:main"
+stockqa-feedback-owner = "src.utils.quick_scan_feedback_owner:main"
+stockqa-model-policy = "src.utils.quick_scan_model_policy_cli:main"
+stockqa-refresh-admission = "src.utils.quick_scan_refresh_admission_cli:main"
+stockqa-refresh-inspect = "src.utils.quick_scan_refresh_inspect_cli:main"
+stockqa-registered-permissions = "src.utils.quick_scan_registered_permissions_cli:main"
+stockqa-work-decision-apply = "src.utils.quick_scan_work_decision_apply_cli:main"
+stockqa-work-decision-inspect = "src.utils.quick_scan_work_decision_inspect_cli:main"
+docs-serve = "mkdocs.__main__:serve_command"
+docs-build = "mkdocs.__main__:build_command"
 security-scan = "scripts.security_scan:main"
+
+[tool.setuptools]
+py-modules = ["main", "main_with_llm"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src", "src.*", "scripts"]
+
+[tool.setuptools.package-data]
+"src.config" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/benchmarks", "tests/contract", "tests/integration", "tests/smoke", "tests/unit"]

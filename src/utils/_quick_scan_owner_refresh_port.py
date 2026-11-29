@@ -6,10 +6,9 @@ import copy
 import importlib
 import inspect
 import json
-import weakref
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from src.interfaces.quick_scan_owner_refresh import (
     OwnerRefreshRuntimeProjection,
@@ -19,16 +18,45 @@ from src.interfaces.quick_scan_work_values import budget_policy_projection
 
 from .quick_scan_owner_process_env import system_subprocess_env
 
-_PORTS: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
+if TYPE_CHECKING:
+    from .quick_scan_refresh_execution import ApprovedRefreshSession
 
 
 class _OwnerRefreshPort:
-    """Opaque capability handle; it carries no reference to the owner object."""
+    """A native refresh owner's lifetime and operations, held by its own port."""
 
-    __slots__ = ("__weakref__",)
+    __slots__ = ("__owner", "__weakref__")
+
+    def __init__(self, owner) -> None:
+        from .quick_scan_owner_refresh import OwnerRefreshSession
+        from .quick_scan_refresh_execution import ApprovedRefreshSession
+
+        if not isinstance(owner, (OwnerRefreshSession, ApprovedRefreshSession)):
+            raise ValueError("original_owner_refresh_session_required")
+        self.__owner = owner
+
+    def __reduce__(self):
+        raise TypeError("owner refresh port cannot be serialized")
+
+    def _has_session(self) -> bool:
+        try:
+            return self.__owner is not None
+        except AttributeError:
+            return False
+
+    def __approved(self) -> ApprovedRefreshSession:
+        owner = self.__owner
+        if not _is_approved(owner):
+            raise AttributeError("native refresh session has no approved execution controls")
+        return owner
+
+    def _build_result(self, batch, quick_scan_context):
+        from .quick_scan_owner_refresh import build_refresh_result as build
+
+        return build(batch, self.__owner, quick_scan_context)
 
     def snapshot(self) -> OwnerRefreshSnapshot:
-        owner = _owner_for(self)
+        owner = self.__owner
         approved = _is_approved(owner)
         native = getattr(owner, "native", owner) if approved else owner
         entries = copy.deepcopy(getattr(owner, "entries", {}))
@@ -67,7 +95,7 @@ class _OwnerRefreshPort:
             requested_question_ids=requested,
             needs_new_dispatch=(
                 owner.needs_new_dispatch
-                if approved
+                if _is_approved(owner)
                 else any(
                     isinstance(item, dict)
                     and item.get("status") == "pending"
@@ -86,7 +114,7 @@ class _OwnerRefreshPort:
 
     def runtime_projection(self) -> OwnerRefreshRuntimeProjection:
         """Return fresh, bounded owner bindings without copying large inputs."""
-        owner = _owner_for(self)
+        owner = self.__owner
         approved = _is_approved(owner)
         native = getattr(owner, "native", owner) if approved else owner
         proof = getattr(owner, "proof", None) if approved else None
@@ -217,13 +245,13 @@ class _OwnerRefreshPort:
         )
 
     def validate_session(self) -> None:
-        _owner_for(self).validate_session()
+        self.__owner.validate_session()
 
     def check(self) -> None:
-        _owner_for(self).check()
+        self.__owner.check()
 
     def is_bound_to(self, store: Any) -> bool:
-        owner = _owner_for(self)
+        owner = self.__owner
         native = owner.native if _is_approved(owner) else owner
         if getattr(native, "store", None) is not store:
             return False
@@ -233,7 +261,7 @@ class _OwnerRefreshPort:
         )
 
     def is_bound_to_path(self, path: Any) -> bool:
-        owner = _owner_for(self)
+        owner = self.__owner
         native = owner.native if _is_approved(owner) else owner
         store = getattr(native, "store", None)
         owner_path = getattr(store, "path", None)
@@ -245,7 +273,7 @@ class _OwnerRefreshPort:
             raise ValueError("owner_refresh_store_mismatch")
         if not work_item_ids:
             raise ValueError("owner_refresh_work_scope_required")
-        approved = _is_approved(_owner_for(self))
+        approved = _is_approved(self.__owner)
         for work_item_id in work_item_ids:
             try:
                 item = store.get_item(work_item_id)
@@ -291,7 +319,7 @@ class _OwnerRefreshPort:
                 raise ValueError("owner_refresh_work_scope_mismatch") from error
 
     def assert_budget_policy(self, policy) -> None:
-        owner = _owner_for(self)
+        owner = self.__owner
         if not _is_approved(owner):
             raise ValueError("owner_refresh_approved_budget_policy_required")
         from .quick_scan_result_outbox import canonical_bytes
@@ -317,34 +345,34 @@ class _OwnerRefreshPort:
         }
 
     def assert_provider_model(self, provider, model) -> None:
-        _owner_for(self).assert_provider_model(provider, model)
+        self.__approved().assert_provider_model(provider, model)
 
     def execution_routes(self, policy=None):
-        owner = _owner_for(self)
+        owner = self.__owner
         operation = getattr(owner, "execution_routes", None)
         if not callable(operation):
             raise ValueError("approved_owner_execution_routes_required")
         return copy.deepcopy(operation(policy))
 
     def binding(self, question_id, **kwargs):
-        return copy.deepcopy(_owner_for(self).binding(question_id, **kwargs))
+        return copy.deepcopy(self.__owner.binding(question_id, **kwargs))
 
     def existing_work(self, question_id):
-        return copy.deepcopy(_owner_for(self).existing_work(question_id))
+        return copy.deepcopy(self.__owner.existing_work(question_id))
 
     def reference(self, question):
-        return copy.deepcopy(_owner_for(self).reference(question))
+        return copy.deepcopy(self.__owner.reference(question))
 
     def register_subject_dispatch(self, request):
-        return copy.deepcopy(_owner_for(self).register_subject_dispatch(copy.deepcopy(request)))
+        return copy.deepcopy(self.__owner.register_subject_dispatch(copy.deepcopy(request)))
 
     def claim_registered_question_batch(self, question_ids, **kwargs):
         return copy.deepcopy(
-            _owner_for(self).claim_registered_question_batch(list(question_ids), **kwargs)
+            self.__approved().claim_registered_question_batch(list(question_ids), **kwargs)
         )
 
     def assert_reactivated_original_binding(self, question_id, work, binding, *, store):
-        owner = _owner_for(self)
+        owner = self.__owner
         if not _is_approved(owner):
             raise ValueError("approved_refresh_original_binding_required")
         return owner.assert_reactivated_original_binding(
@@ -352,36 +380,36 @@ class _OwnerRefreshPort:
         )
 
     def assert_received_checkpoint_recovery(self, work_item_id, attempt_id, *, store):
-        owner = _owner_for(self)
+        owner = self.__owner
         if not _is_approved(owner):
             raise ValueError("approved_refresh_checkpoint_recovery_required")
         return owner.assert_received_checkpoint_recovery(work_item_id, attempt_id, store=store)
 
     def assert_execution_controls(self, **kwargs):
-        return _owner_for(self).assert_execution_controls(**kwargs)
+        return self.__approved().assert_execution_controls(**kwargs)
 
     def assert_executor_policy(self, config_file, policy, **kwargs):
-        operation = getattr(_owner_for(self), "assert_executor_policy", None)
+        operation = getattr(self.__owner, "assert_executor_policy", None)
         if not callable(operation):
             raise ValueError("approved_owner_executor_policy_required")
         return operation(config_file, policy, **kwargs)
 
     def restore_registered_checkpoint(self, question, *, store):
-        return _owner_for(self).restore_registered_checkpoint(question, store=store)
+        return self.__approved().restore_registered_checkpoint(question, store=store)
 
     def recover_received_checkpoints(self, **kwargs):
-        return copy.deepcopy(_owner_for(self).recover_received_checkpoints(**kwargs))
+        return copy.deepcopy(self.__approved().recover_received_checkpoints(**kwargs))
 
     def dispatch_scope_report(self, batch):
-        return copy.deepcopy(_owner_for(self).dispatch_scope_report(batch))
+        return copy.deepcopy(self.__approved().dispatch_scope_report(batch))
 
     def recovery_report(self):
-        owner = _owner_for(self)
+        owner = self.__owner
         operation = getattr(owner, "recovery_report", None)
         return {} if not callable(operation) else copy.deepcopy(operation())
 
     def subject_dispatch_setup(self) -> dict:
-        owner = _owner_for(self)
+        owner = self.__owner
         native = owner.native if _is_approved(owner) else owner
         client = getattr(native, "client", None)
         config = getattr(client, "config", None)
@@ -400,7 +428,7 @@ class _OwnerRefreshPort:
         return paths
 
     def analysis_subject(self):
-        owner = _owner_for(self)
+        owner = self.__owner
         native = owner.native if _is_approved(owner) else owner
         current = getattr(native, "current", None)
         snapshot = current.get("snapshot", {}) if isinstance(current, dict) else {}
@@ -409,7 +437,7 @@ class _OwnerRefreshPort:
         return copy.deepcopy(subject) if isinstance(subject, dict) else None
 
     def identity_payload(self) -> dict:
-        owner = _owner_for(self)
+        owner = self.__owner
         inputs = getattr(owner, "input_raw", None)
         raw = inputs.get("identity.json") if isinstance(inputs, dict) else None
         if not isinstance(raw, bytes):
@@ -426,7 +454,7 @@ class _OwnerRefreshPort:
         """Expose stable hashes of original input bytes, never the bytes themselves."""
         import hashlib
 
-        owner = _owner_for(self)
+        owner = self.__owner
         inputs = getattr(owner, "input_raw", None)
         expected = {
             "manifest.json",
@@ -459,7 +487,7 @@ class _OwnerRefreshPort:
         The historical context and release authenticate this read; current
         dispatch permission is checked at the claim and transport boundaries.
         """
-        owner = _owner_for(self)
+        owner = self.__owner
         if not _is_approved(owner):
             raise ValueError("approved_owner_semantic_resources_required")
         native = owner.native
@@ -516,15 +544,7 @@ class _OwnerRefreshPort:
             raise ValueError("original_semantic_resources_unavailable") from error
 
 
-def _owner_for(handle):
-    """Resolve the opaque capability only inside its owning implementation."""
-    owner = _PORTS.get(handle)
-    if owner is None:
-        raise ValueError("owner_refresh_port_expired")
-    return owner
-
-
-def _is_approved(owner) -> bool:
+def _is_approved(owner: object) -> TypeGuard[ApprovedRefreshSession]:
     from .quick_scan_refresh_execution import ApprovedRefreshSession
 
     return isinstance(owner, ApprovedRefreshSession)
@@ -532,27 +552,15 @@ def _is_approved(owner) -> bool:
 
 def adapt_owner_refresh(owner):
     """Return an opaque public handle for a concrete owner-created session."""
-    if isinstance(owner, _OwnerRefreshPort):
-        _owner_for(owner)
+    if type(owner) is _OwnerRefreshPort:
+        if not owner._has_session():
+            raise ValueError("owner_refresh_port_expired")
         return owner
-    from .quick_scan_owner_refresh import OwnerRefreshSession
-    from .quick_scan_refresh_execution import ApprovedRefreshSession
-
-    if not isinstance(owner, (OwnerRefreshSession, ApprovedRefreshSession)):
-        raise ValueError("original_owner_refresh_session_required")
-    handle = _OwnerRefreshPort()
-    _PORTS[handle] = owner
-    return handle
+    return _OwnerRefreshPort(owner)
 
 
 def is_owner_refresh_port(value) -> bool:
-    if not isinstance(value, _OwnerRefreshPort):
-        return False
-    try:
-        _owner_for(value)
-    except ValueError:
-        return False
-    return True
+    return type(value) is _OwnerRefreshPort and value._has_session()
 
 
 def build_refresh_result(batch, owner_port, quick_scan_context):
@@ -560,12 +568,7 @@ def build_refresh_result(batch, owner_port, quick_scan_context):
         owner_port = adapt_owner_refresh(owner_port)
     except ValueError as error:
         raise ValueError("owner_refresh_port_required") from error
-    if not is_owner_refresh_port(owner_port):
-        raise ValueError("owner_refresh_port_required")
-    owner = _owner_for(owner_port)
-    from .quick_scan_owner_refresh import build_refresh_result as build
-
-    return build(batch, owner, quick_scan_context)
+    return owner_port._build_result(batch, quick_scan_context)
 
 
 def original_semantic_resources(owner_port, context):

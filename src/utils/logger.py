@@ -25,6 +25,7 @@ from functools import partial, wraps
 from pathlib import Path
 from typing import Any, Protocol
 
+from src.interfaces.quick_scan_work_values import BudgetAdmissionError
 from src.utils._execution_file_lock import owner_file_lock
 from src.utils.execution_feedback import (
     DEFAULT_LOG_DIR,
@@ -149,10 +150,7 @@ def build_failure_diagnostic(error, *, stage, references=None):
                 }
             )
             traceback = traceback.tb_next
-        if (
-            kind.__module__ == "src.utils.quick_scan_work_store"
-            and kind.__name__ == "BudgetAdmissionError"
-        ):
+        if kind is BudgetAdmissionError:
             fields = BaseException.__dict__["__dict__"].__get__(current)
             code = fields.get("public_code")
             if type(code) is str and re.fullmatch(r"[a-z][a-z0-9_]*", code):

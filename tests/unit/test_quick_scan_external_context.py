@@ -3728,6 +3728,7 @@ def test_native_event_journal_failed_upgrade_restores_exact_v11_bytes(tmp_path, 
 def test_native_event_journal_historical_response_cannot_be_backfilled_on_replay(
     tmp_path, monkeypatch
 ):
+    from src.storage.attempt_repo import persist_response
     from src.utils.quick_scan_work_store import QuickScanWorkStore
 
     args, result, attempt_id, _, sync, clock = _native_event_answer(tmp_path, monkeypatch)
@@ -3736,7 +3737,7 @@ def test_native_event_journal_historical_response_cannot_be_backfilled_on_replay
     before = reopened.get_attempt_response(attempt_id)
     with closing(reopened._connect()) as connection, connection:
         with pytest.raises(WorkConflictError, match="historical|absent|immutable"):
-            reopened._persist_response_tx(
+            persist_response(
                 connection,
                 attempt_id,
                 result.execution_metadata,

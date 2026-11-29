@@ -9,38 +9,40 @@ from __future__ import annotations
 import copy
 import inspect
 import json
-import weakref
 from typing import Any
 
 from src.utils import quick_scan_company_context
 
 COMPANY_SCAN_RUNTIME_PORT_PROTOCOL = "stockqa.company_scan_runtime_port/2.3.0"
-_RUNTIME_SERVICES: weakref.WeakKeyDictionary[object, Any] = weakref.WeakKeyDictionary()
-_RUNTIME_TASK_CONTRACTS: weakref.WeakKeyDictionary[object, dict[str, Any]] = (
-    weakref.WeakKeyDictionary()
-)
-_RUNTIME_SESSIONS: weakref.WeakKeyDictionary[object, Any] = weakref.WeakKeyDictionary()
 RUNTIME_SERVICES_PROTOCOL = "iqs.agent-runtime-services/1.0.0"
 
 
 class _RuntimeSessionHandle:
-    """Opaque handle for a StockQA-owned research SDK session."""
+    """An opaque loan for one runtime-owned research session."""
 
-    __slots__ = ("__weakref__",)
+    __slots__ = ("__runtime", "__session", "__weakref__")
 
+    def __init__(self, runtime: object, session: Any) -> None:
+        self.__runtime = runtime
+        self.__session = session
 
-def _session_for(handle):
-    try:
-        return _RUNTIME_SESSIONS[handle]
-    except KeyError as error:
-        raise RuntimeError("company runtime session is unavailable") from error
+    def session_for(self, runtime: object):
+        try:
+            session = self.__session
+        except AttributeError as error:
+            raise RuntimeError("company runtime session is unavailable") from error
+        if session is None:
+            raise RuntimeError("company runtime session is unavailable")
+        if self.__runtime is not runtime:
+            raise ValueError("runtime_session_handle_owner_mismatch")
+        return session
 
+    def close_for(self, runtime: object) -> None:
+        if getattr(self, "_RuntimeSessionHandle__runtime", None) is runtime:
+            self.__session = None
 
-def _services_for(runtime):
-    try:
-        return _RUNTIME_SERVICES[runtime]
-    except KeyError as error:
-        raise RuntimeError("company runtime is not initialized") from error
+    def __reduce__(self):
+        raise TypeError("runtime session cannot be serialized")
 
 
 def is_admitted_research_service(services):
@@ -77,7 +79,7 @@ def create_company_research_runtime(services, *, task_contract=None):
 
 
 class CompanyResearchRuntime:
-    __slots__ = ("__weakref__",)
+    __slots__ = ("__services", "__task_contract", "__session_owner", "__weakref__")
 
     def __init__(self, services, *, task_contract=None):
         if not is_admitted_research_service(services):
@@ -89,22 +91,25 @@ class CompanyResearchRuntime:
         if _service_task_contract(services) != task_contract:
             raise ValueError("original_service_bound_task_required")
         services.bind_task_owner_binding(copy.deepcopy(task_contract.get("owner_binding")))
-        _RUNTIME_SERVICES[self] = services
-        _RUNTIME_TASK_CONTRACTS[self] = copy.deepcopy(task_contract)
+        self.__services = services
+        self.__task_contract = copy.deepcopy(task_contract)
+        self.__session_owner = object()
+
+    def __reduce__(self):
+        raise TypeError("company research runtime cannot be serialized")
 
     @property
     def protocol(self):
         return RUNTIME_SERVICES_PROTOCOL
 
     def describe(self):
-        services = _services_for(self)
+        services = self.__services
         from src.providers.llm_research_client import ResearchChatSession
 
         step_parameters = inspect.signature(ResearchChatSession.step).parameters
-        contract = _RUNTIME_TASK_CONTRACTS.get(self)
         return {
             "protocol": RUNTIME_SERVICES_PROTOCOL,
-            "task_contract_sha256": None if contract is None else contract.get("contract_sha256"),
+            "task_contract_sha256": self.__task_contract.get("contract_sha256"),
             "capabilities": {
                 "native_search": bool(services.native_search),
                 "continuation_context": "continuation_context" in step_parameters,
@@ -115,12 +120,12 @@ class CompanyResearchRuntime:
         }
 
     def route(self, envelope):
-        client = _services_for(self).client_for(copy.deepcopy(envelope))
+        client = self.__services.client_for(copy.deepcopy(envelope))
         return {"provider": client.provider_name, "model": client.model}
 
     def endpoint_profile_id(self):
         """Return the owner's opaque endpoint descriptor, never a caller URL."""
-        operation = getattr(_services_for(self), "endpoint_profile_id", None)
+        operation = getattr(self.__services, "endpoint_profile_id", None)
         if not callable(operation):
             return None
         value = operation()
@@ -155,7 +160,7 @@ class CompanyResearchRuntime:
             "wall_seconds",
         }.issubset(session_spec):
             raise ValueError("runtime_session_spec_invalid")
-        services = _services_for(self)
+        services = self.__services
         from src.providers.llm_research_client import ResearchChatSession
 
         client = services.client_for(copy.deepcopy(envelope))
@@ -163,14 +168,12 @@ class CompanyResearchRuntime:
         session = ResearchChatSession(
             client, **options, **({"native_search": True} if services.native_search else {})
         )
-        handle = _RuntimeSessionHandle()
-        _RUNTIME_SESSIONS[handle] = (self, session)
-        return handle
+        return _RuntimeSessionHandle(self.__session_owner, session)
 
     def step_session(self, handle, step_request):
-        owner, session = _session_for(handle)
-        if owner is not self:
-            raise ValueError("runtime_session_handle_owner_mismatch")
+        if type(handle) is not _RuntimeSessionHandle:
+            raise RuntimeError("company runtime session is unavailable")
+        session = handle.session_for(self.__session_owner)
         if not isinstance(step_request, dict) or set(step_request) - {
             "user_context",
             "tool_results",
@@ -184,95 +187,90 @@ class CompanyResearchRuntime:
         return copy.deepcopy(result)
 
     def close_session(self, handle):
-        if isinstance(handle, _RuntimeSessionHandle):
-            try:
-                owner, _ = _RUNTIME_SESSIONS[handle]
-            except KeyError:
-                return
-            if owner is self:
-                del _RUNTIME_SESSIONS[handle]
+        if type(handle) is _RuntimeSessionHandle:
+            handle.close_for(self.__session_owner)
 
     def generation_scope(self, envelope):
-        return _services_for(self).generation_scope(copy.deepcopy(envelope))
+        return self.__services.generation_scope(copy.deepcopy(envelope))
 
     def search(self, envelope):
-        return copy.deepcopy(_services_for(self).search(copy.deepcopy(envelope)))
+        return copy.deepcopy(self.__services.search(copy.deepcopy(envelope)))
 
     def observe_native_step(self, step):
-        return _services_for(self).observe_native_step(copy.deepcopy(step))
+        return self.__services.observe_native_step(copy.deepcopy(step))
 
     def observe_native_failure(self, error):
-        return _services_for(self).observe_native_failure(error)
+        return self.__services.observe_native_failure(error)
 
     @property
     def model(self):
-        return _services_for(self).client.model
+        return self.__services.client.model
 
     @property
     def provider(self):
-        return _services_for(self).client.provider_name
+        return self.__services.client.provider_name
 
     def is_bound_to_task_contract(self, task_contract):
         """Compare the attached task only through its owner-published DTO."""
         if not isinstance(task_contract, dict):
             return False
         try:
-            return _service_task_contract(_services_for(self)) == task_contract
+            return _service_task_contract(self.__services) == task_contract
         except (AttributeError, TypeError, ValueError):
             return False
 
     def has_native_session(self):
         """Whether the owner admitted this work through its native session."""
-        return bool(_services_for(self).native_session)
+        return bool(self.__services.native_session)
 
     def attempt_observations(self, *, transport_origin):
         """Return the owner's detached, run-scoped attempt observations."""
-        return _services_for(self).attempt_observations(transport_origin=transport_origin)
+        return self.__services.attempt_observations(transport_origin=transport_origin)
 
     def supports_intent_recovery(self):
-        return callable(getattr(_services_for(self), "recover_intent", None))
+        return callable(getattr(self.__services, "recover_intent", None))
 
     def recover_intent(self, intent):
         if not self.supports_intent_recovery():
             raise ValueError("native_intent_lookup_not_available")
-        return _services_for(self).recover_intent(copy.deepcopy(intent))
+        return self.__services.recover_intent(copy.deepcopy(intent))
 
     def request_resume(self, attempt_ref):
-        return _services_for(self).request_resume(attempt_ref)
+        return self.__services.request_resume(attempt_ref)
 
     def inspect_attempt(self, attempt_ref):
-        return _services_for(self).inspect_attempt(attempt_ref)
+        return self.__services.inspect_attempt(attempt_ref)
 
     def validate_registered_inputs(self):
-        return _services_for(self).validate_registered_inputs()
+        return self.__services.validate_registered_inputs()
 
     def original_inputs(self):
-        return quick_scan_company_context.company_scan_inputs(_services_for(self).lifecycle)
+        return quick_scan_company_context.company_scan_inputs(self.__services.lifecycle)
 
     def original_scan_context(self):
         """Return the owner-issued safe contract for the registered company scan."""
-        return quick_scan_company_context.company_scan_contract(_services_for(self).lifecycle)
+        return quick_scan_company_context.company_scan_contract(self.__services.lifecycle)
 
     def original_semantic_resources(self):
         """Resolve the semantic package using this task's registered owner."""
-        services = _services_for(self)
+        services = self.__services
         context = self.original_scan_context().observation_context
         from src.utils.quick_scan_owner_refresh_api import original_semantic_resources
 
         return copy.deepcopy(original_semantic_resources(services.owner, context))
 
     def pack_group_key(self, question_id):
-        services = _services_for(self)
+        services = self.__services
         return services.lifecycle.question_pack_group_key(services.questions[question_id])
 
     def check_admission(self):
-        _services_for(self).owner.check()
+        self.__services.owner.check()
 
     def assert_execution_controls(self, **controls):
-        _services_for(self).owner.assert_execution_controls(**controls)
+        self.__services.owner.assert_execution_controls(**controls)
 
     def work_item_id(self, question_id):
-        entry = _services_for(self).owner.snapshot().entries.get(question_id)
+        entry = self.__services.owner.snapshot().entries.get(question_id)
         return (
             entry["work_item_id"]
             if isinstance(entry, dict) and entry.get("kind") == "work"
@@ -280,7 +278,7 @@ class CompanyResearchRuntime:
         )
 
     def _matching_attempt(self, work_id, receipt, *, successful=False):
-        store = _services_for(self).store
+        store = self.__services.store
         matches = [
             row["attempt_id"]
             for row in store.list_attempts(work_id)
@@ -290,7 +288,7 @@ class CompanyResearchRuntime:
         return matches[0] if len(matches) == 1 else None
 
     def inspect_answer_reference(self, work_id, reference):
-        inspected = _services_for(self).inspect_attempt(reference)
+        inspected = self.__services.inspect_attempt(reference)
         saved = inspected.get("response_saved")
         if not inspected.get("known") or not isinstance(saved, dict):
             return None
@@ -310,7 +308,7 @@ class CompanyResearchRuntime:
             project_quick_scan_answer_sources,
         )
 
-        services = _services_for(self)
+        services = self.__services
         inspected = services.inspect_attempt(reference)
         if (
             not inspected.get("known")
@@ -392,7 +390,7 @@ class CompanyResearchRuntime:
         )
 
     def checkpoint(self, work_id, answer, attempt_id, provider_attempt_id):
-        store = _services_for(self).store
+        store = self.__services.store
         saved = store.get_answer_checkpoint(work_id)
         if saved is None:
             return {"status": "missing"}
@@ -413,7 +411,7 @@ class CompanyResearchRuntime:
     def publish_answer(self, question_id, answer, reference, *, checkpoint_exists):
         from src.utils.quick_scan_work_store import LeaseFencedError, WorkConflictError
 
-        services = _services_for(self)
+        services = self.__services
         stage = "restore"
         try:
             if not checkpoint_exists:
@@ -427,7 +425,7 @@ class CompanyResearchRuntime:
     def delivery(self, work_id):
         from src.utils.quick_scan_delivery_seal import get_matching_sealed_delivery
 
-        services = _services_for(self)
+        services = self.__services
         saved = services.store.get_result_delivery(work_id)
         matching = get_matching_sealed_delivery(
             services.store, work_id, authority=services.owner.snapshot().bundle["authority"]

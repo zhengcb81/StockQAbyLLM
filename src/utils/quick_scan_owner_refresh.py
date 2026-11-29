@@ -17,7 +17,7 @@ import subprocess  # nosec B404
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import cast
+from typing import Protocol, cast
 
 from src.utils.quick_scan_owner_process_env import (
     consent_subprocess_env,
@@ -934,7 +934,15 @@ def public_observation_reference(original: dict) -> dict:
     }
 
 
-def build_refresh_result(batch, session: OwnerRefreshSession, quick_scan_context: dict) -> dict:
+class _RefreshResultSource(Protocol):
+    @property
+    def plan(self) -> dict: ...
+
+    @property
+    def fields(self) -> dict: ...
+
+
+def build_refresh_result(batch, session: _RefreshResultSource, quick_scan_context: dict) -> dict:
     """Do not repackage an old answer as a current-manifest provider response."""
     from src.core.models import QABatchResult
 

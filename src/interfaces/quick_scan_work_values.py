@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from enum import Enum
 from typing import Any, Optional, Sequence
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -69,6 +70,13 @@ class LeaseFencedError(RuntimeError):
 
 class ResearchOutputProjectionError(RuntimeError):
     """The receiving owner rolled back a failed visible-output projection."""
+
+
+class WorkBudgetAuthority(Enum):
+    """Which owner is responsible for admitting a dispatch's expense."""
+
+    TRANSPORT = "transport"
+    LEASE = "lease"
 
 
 @dataclass(frozen=True)

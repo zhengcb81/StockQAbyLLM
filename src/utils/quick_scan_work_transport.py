@@ -27,6 +27,7 @@ from src.interfaces.model_resolution import (
 from src.interfaces.quick_scan_result_proof import QuickScanProofLedger
 from src.interfaces.quick_scan_work_values import (
     ResearchOutputProjectionError,
+    WorkBudgetAuthority,
     canonical_native_events,
     cost_to_micros,
 )
@@ -96,6 +97,7 @@ class QuickScanWorkBinding:
     store: QuickScanWorkStore
     work_item_id: str
     lease: Lease
+    budget_authority: WorkBudgetAuthority = WorkBudgetAuthority.TRANSPORT
 
 
 @dataclass(frozen=True)
@@ -534,27 +536,12 @@ _QUESTION_PACK_BINDING: contextvars.ContextVar[Optional[QuickScanQuestionPackBin
 _ROUTE_BINDING: contextvars.ContextVar[Optional[QuickScanRouteBinding]] = contextvars.ContextVar(
     "quick_scan_route_binding", default=None
 )
-_OWN_RESERVATION: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "quick_scan_own_reservation", default=False
-)
-
-
-@contextmanager
-def bind_own_reservation() -> Iterator[None]:
-    """Scope the Q09 own-reservation flag to one dispatch context."""
-    token = _OWN_RESERVATION.set(True)
-    try:
-        yield
-    finally:
-        _OWN_RESERVATION.reset(token)
 
 
 def own_reservation_held() -> bool:
-    """Q09: True while THIS dispatch already holds its own mark-time budget
-    reservation. The cascade's preferred-route busy WAIT must not deadlock on
-    its own slot — admission (mark_send_intent) remains the authoritative
-    capacity gate for every request."""
-    return _OWN_RESERVATION.get()
+    """Whether the active work lease owns budget admission for this dispatch."""
+    work = _WORK_BINDING.get()
+    return work is not None and work.budget_authority is WorkBudgetAuthority.LEASE
 
 
 _BUDGET_BINDING: contextvars.ContextVar[Optional[QuickScanBudgetBinding]] = contextvars.ContextVar(
@@ -761,12 +748,16 @@ def project_quick_scan_answer_sources(metadata: dict, *, work_store, work_item_i
 
 @contextmanager
 def bind_quick_scan_work(
-    store: QuickScanWorkStore, work_item_id: str, lease: Lease
+    store: QuickScanWorkStore,
+    work_item_id: str,
+    lease: Lease,
+    *,
+    budget_authority: WorkBudgetAuthority = WorkBudgetAuthority.TRANSPORT,
 ) -> Iterator[None]:
     """Bind a trusted, already-created and claimed logical question to this context."""
     if _QUESTION_PACK_BINDING.get() is not None:
         raise QuickScanWorkPersistenceError("single work cannot shadow a question pack")
-    token = _WORK_BINDING.set(QuickScanWorkBinding(store, work_item_id, lease))
+    token = _WORK_BINDING.set(QuickScanWorkBinding(store, work_item_id, lease, budget_authority))
     try:
         yield
     finally:
@@ -1702,13 +1693,6 @@ def _begin_quick_scan_send(
             provider_actual=provider_actual,
             request_payload_sha256=request_payload_sha256,
         )
-    if own_reservation_held() and work is None:
-        # Q09: THIS question's send was already admitted atomically at the
-        # lifecycle's mark-time reserve (one send = one reserve); re-admitting
-        # here would double-count the ledger and self-deadlock on our own
-        # route slot. None = proceed without a second admission — the same
-        # contract llm_client already uses when no binding exists.
-        return None
     route = _ROUTE_BINDING.get()
     budget = _BUDGET_BINDING.get()
     if work is None and budget is None:

@@ -348,3 +348,27 @@ def test_paid_mode_mapping_projection_restores_and_reseals_original_answer(nativ
     assert mapper.store.get_answer_checkpoint(item["work_item_id"]) == checkpoint
     assert seals == [item["work_item_id"]]
     assert len(mapper.store.list_attempts(item["work_item_id"])) == 1
+
+
+def test_nested_work_cannot_inherit_another_leases_native_budget_authority(native):
+    from src.utils.quick_scan_work_transport import (
+        bind_quick_scan_work,
+        own_reservation_held,
+    )
+    from tests.unit.owner_refresh_port_test_support import (
+        approved_owner_refresh_session,
+    )
+    from tests.unit.test_quick_scan_budget import _new_work
+
+    store = native[0].store
+    lifecycle, claimed, _policy = _scope_lifecycle(
+        native, owner=approved_owner_refresh_session(store=store)
+    )
+    second, second_lease, _ = _new_work(store, "NESTED")
+    assert not own_reservation_held()
+    with lifecycle.dispatch_context(claimed):
+        assert own_reservation_held()
+        with bind_quick_scan_work(store, second, second_lease):
+            assert not own_reservation_held()
+        assert own_reservation_held()
+    assert not own_reservation_held()

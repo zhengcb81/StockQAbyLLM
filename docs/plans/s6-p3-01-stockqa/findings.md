@@ -13,3 +13,10 @@
 - 已验证研究 checkpoint 的封存需要先读取一条都在 checkpoint 里的发布记录，原入口却从应用层借写连接。应用现在消费原公开 checkpoint，写入 owner 对实际事务状态继续核实。
 - 旧 C06 冷读装配器接触 SQL 连接与存储验证。新入口只读一个带原证的快照，核对请求身份及报告摘要。实际原始 C06 数据、故障、原文件哈希、Windows 原生 CLI 仍由既有回归验证。
 - 模型身份合同原处于 eager provider 包，原生账本导入该合同会提前打开上层 provider 并扎进旧环。将实际合同置于纯接口层。旧导入名沿用，生产调用使用纯合同。预算事务和不可变模型响应分开，费用 owner 通过三个明确依赖使用现有原籍绑定、保留额和风险预留规则。
+
+## Native runtime ownership
+
+- A weak registry held values that retained their keys through bound refresh callbacks. The owner and research runtime remained alive after the callers dropped them. The real owners now hold their own sealed state. Owner-specific, expired and forged handles are exercised in the native tests.
+- The old shared reservation flag was inherited by every nested call. An actual second SQLite lease entered the runner and inherited authority from the first paid lease. The paid-use mode now travels with the exact active work binding. The durable payment and lease evidence stays in the store.
+- Diagnostic codes originally depended on the declaring module name of BudgetAdmissionError. Moving the canonical type removed otherwise valid rejection diagnostics. Logging now uses the canonical exception type. Updated query and historical tests exercise the actual native repositories and keep the original assertions.
+- The default setuptools src-layout heuristic packed core as a top-level module, though the official programs import src.core. It installed no StockQA commands. The wheel now explicitly packages the actual import surfaces, command adapters and schema. Existing checkout commands still work.

@@ -14,3 +14,10 @@
 - 真实起点为本地及 GitHub master 的 b66f3eff。此前只读引擎切片已发布，原内容过滤分支仍在自己的工区。当前隔离候选 C:/Temp/s6a/qa31。
 - RED 收据为 budget-red.xml、evidence-red.xml、delivery-red.xml。首次复测 50 项预算与接口通过、105 项原生冷读与原历史费用恢复通过。最终候选另跑定向回归及类型检查，收据目录 C:/Temp/s6a/qa31-proof。
 - OBS 保持原收据和原价，未调用外部供应商。SQLite 架构与纯合同组合已切换，旧存储仍有业务剩余。完整 P3-01 退出仍待后续事务、运行上下文、安装、依赖环和全包独审，不能沿用第一片验收。
+
+## Lease, runtime and installation checkpoint
+
+- The first candidate is 478bfeff30099b4be7ad93332831ef7256853fd3. The regular local pre-commit suite completed under the inherited private Windows console. The console observer recorded no popup during that commit.
+- An earlier in-progress Windows suite recorded 4110 cases and 18 failures. That snapshot preceded 478bfeff and used a different process launcher. The 478bfeff native-console failure-group replay independently reproduced only 10 failures out of 20 selected cases. It passed the six original native, async or child-process harness cases checked in this selection. The remaining 10 exposed removed private test call sites and the real loss of typed budget diagnostics.
+- RED receipts in C:/Temp/s6a/qa31-proof include runtime-ownership-red.xml, runtime-forgery-red.xml and native-budget-scope-red.xml. The final native receipt native-boundaries-final.xml contains 125 passed and three skips for the absent optional IQS native host. No paid calls were issued. It covers historical SQLite responses, payment ownership, running-suite CLI boundaries, and the existing anti-trick scanner.
+- Wheel SHA-256 DEDF3F16B6EF8A4C861B787417EB74C3461329C96CB05A931BE3107C78ADD872 installed successfully in the offline venv. All 18 registered Windows console commands returned help from an empty working directory, with no checkout on PYTHONPATH. Installed owner module provenance and bundled schema were checked. Dependencies supplied from the host and the incomplete M10 application decomposition remain open.

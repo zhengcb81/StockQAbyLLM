@@ -9,8 +9,8 @@ from contextlib import closing
 
 import pytest
 
+from src.storage.budget_journal import company_request_count
 from src.utils.quick_scan_known_outcome_journal import terminal_received_failure
-from src.utils.quick_scan_work_store import QuickScanWorkStore
 
 
 @pytest.mark.parametrize(
@@ -54,7 +54,7 @@ def test_company_scope_counts_physical_requests_with_bound_ids(scope, expected):
             "INSERT INTO quick_scan_question_pack_member VALUES (?,?)",
             [("pack", "WPACK1"), ("pack", "WPACK2")],
         )
-        assert QuickScanWorkStore._company_request_count_tx(con, scope) == expected
+        assert company_request_count(con, scope) == expected
         assert con.execute("SELECT COUNT(*) FROM attempt").fetchone()[0] == 3
 
 

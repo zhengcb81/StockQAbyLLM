@@ -47,7 +47,10 @@ from src.core.exceptions import ProcessingError
 from src.core.models import REUSABLE_ANSWER_STATUSES, Question
 from src.core.qa_engine import QAEngine
 from src.interfaces.quick_scan_lifecycle import CheckpointUnavailable
-from src.interfaces.quick_scan_work_values import NativeCheckpointReadError
+from src.interfaces.quick_scan_work_values import (
+    NativeCheckpointReadError,
+    WorkBudgetAuthority,
+)
 from src.interfaces.search_provider import SearchProvider
 from src.interfaces.transport_outcome import (
     UncertainTransportOutcome,
@@ -871,7 +874,6 @@ class QuickScanWorkLifecycle:
         from contextlib import ExitStack, nullcontext
 
         from src.utils.quick_scan_work_transport import (
-            bind_own_reservation,
             bind_quick_scan_route,
             bind_quick_scan_work,
         )
@@ -920,11 +922,19 @@ class QuickScanWorkLifecycle:
                 validate_owner_refresh_session(self._owner_refresh)
                 context.enter_context(bind_owner_refresh_guard(self._owner_refresh))
                 context.enter_context(_owner_analysis_scope(self._owner_refresh))
-            context.enter_context(
-                bind_quick_scan_work(self._store, handle["work_item_id"], handle["lease"])
+            budget_authority = (
+                WorkBudgetAuthority.LEASE
+                if self._budget_policy is not None and not research_budget_managed
+                else WorkBudgetAuthority.TRANSPORT
             )
-            if self._budget_policy is not None and not research_budget_managed:
-                context.enter_context(bind_own_reservation())
+            context.enter_context(
+                bind_quick_scan_work(
+                    self._store,
+                    handle["work_item_id"],
+                    handle["lease"],
+                    budget_authority=budget_authority,
+                )
+            )
             context.enter_context(
                 bind_quick_scan_route(
                     route_id=self._route_id,
