@@ -140,3 +140,7 @@ Some tests injected faults into old application methods that production no longe
 The latest retry row is a prospective policy view. An existing successor's evidence is its own immutable registered decision ID and original native payload. The write and read paths now follow the latter, regardless of later valid decisions against the old work.
 
 A decision created when a source had no standard answer must be reproduced against what was recorded then. Actual old outbox rows need no format change. Historical verification checks the original blocked row and exact digest of the original append-only events. Later diagnostics, standard-input completion and delivery continue through the original public owners. Retrying an exact decision reuses the verified frozen request while still consulting current owner permission. Strictly later generations can proceed once the verified successor has its exact bound consumer ACK.
+
+## One fee projection for native inspectors
+
+Cash status, acknowledged prepaid quota and unknown reservations were calculated inside the shared work facade even though they only read native budget tables. The actual SQL now lives with its budget owner. Borrowed native snapshots keep their transaction, so readers do not seek a newer value while validating the original fee history. Legacy v18 still requires genuine schema verification before interpreting absent quota and seal rows.

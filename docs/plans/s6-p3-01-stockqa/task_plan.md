@@ -135,3 +135,7 @@ Continue with the original known-result and owner-refresh journal cycle. Separat
 The read side validates the original decision record, its actual paid final attempt, bound source context and any compact checkpoint in the same SQLite snapshot. The separately versioned research checkpoint keeps its original publication verifier. Preserve recent and legacy records, publication and retry semantics.
 
 Next, build the real read-only inspector from a standalone native schema verifier and narrower budget, archive and checkpoint roles. Keep schema migration inputs and live write policy independent. The existing 22-member dependency cycle and direct SQL exceptions still precede final installed and independent M10 acceptance.
+
+## Native budget read ownership
+
+Budget reads now consume an already borrowed original SQLite snapshot or open the read snapshot within their owning query. They retain the existing registered legacy schema validator and do not need the active writer instance. Continue to separate the read verifier and immutable migration declarations from the application facade before extracting all remaining journal roles and checking the exact combined deployment.

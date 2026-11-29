@@ -62,3 +62,24 @@ def test_old_capability_branch_does_not_accept_broken_current_schema(tmp_path, f
     with pytest.raises(ValueError, match="schema"):
         ReadOnlyWorkView(store.path).get_quick_scan_budget_status(policy["policy_id"])
     assert store.path.read_bytes() == before
+
+
+def test_native_budget_read_preserves_borrowed_original_snapshot(tmp_path):
+    from src.storage.budget_ledger_repo import read_budget_status
+
+    store, policy = uncertain(tmp_path)
+    prior = store.get_quick_scan_budget_status(policy["policy_id"])
+    view = ReadOnlyWorkView(store.path)
+    before = store.path.read_bytes()
+
+    with view.inspection_transaction() as snapshot:
+        assert snapshot.in_transaction
+        status = read_budget_status(
+            snapshot,
+            policy["policy_id"],
+            validate_legacy_schema=QuickScanWorkStore.validate_schema,
+        )
+        assert status == prior
+        assert snapshot.in_transaction
+
+    assert store.path.read_bytes() == before

@@ -81,7 +81,7 @@ from src.storage.budget_journal import (
     company_request_count,
     record_outcome,
 )
-from src.storage.budget_ledger_repo import BudgetLedgerRepository
+from src.storage.budget_ledger_repo import BudgetLedgerRepository, read_budget_status
 from src.storage.checkpoint_repo import (
     read_external_checkpoint_projection,
     read_native_checkpoint,
@@ -658,80 +658,13 @@ class WorkLedgerReadQueries:
     def get_quick_scan_budget_status(
         self, policy_id: str, *, include_isolation: bool = False
     ) -> dict:
-        _safe(policy_id, "policy_id")
         with closing(self.__open_query_connection()) as connection:
-            # ReadOnlyWorkView lends the original inspect snapshot. Starting a
-            # second transaction breaks the public owner admission path.
-            if not connection.in_transaction:
-                connection.execute("BEGIN")
-            policy = connection.execute(
-                "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
-            ).fetchone()
-            if policy is None:
-                raise KeyError("unknown budget policy")
-            totals = connection.execute(
-                "SELECT COALESCE(SUM(CASE WHEN status='settled' THEN actual_cost_micros ELSE 0 END),0) "
-                "AS spent,COALESCE(SUM(CASE WHEN status!='settled' THEN reserved_cost_micros ELSE 0 END),0) "
-                "AS reserved,COALESCE(SUM(request_counted),0) AS requests,"
-                "COALESCE(SUM(in_flight),0) AS in_flight,"
-                "SUM(CASE WHEN status IN ('response_unpriced','failure_unpriced','outcome_uncertain') "
-                "THEN 1 ELSE 0 END) AS unreconciled "
-                "FROM quick_scan_budget_attempt WHERE policy_id=?",
-                (policy_id,),
-            ).fetchone()
-            result = {
-                "policy_id": policy["policy_id"],
-                "policy_version": policy["policy_version"],
-                "currency": policy["currency"],
-                "max_cost_micros": policy["max_cost_micros"],
-                "max_requests": policy["max_requests"],
-                "spent_micros": totals["spent"],
-                "reserved_micros": totals["reserved"],
-                "requests": totals["requests"],
-                "in_flight": totals["in_flight"],
-                "unreconciled_attempts": totals["unreconciled"] or 0,
-            }
-
-            # The public read-only inspector explicitly supports historical
-            # v18. Its verified schema predates quota/seal metadata. Missing
-            # those capabilities does not settle or release any unknown fee.
-            legacy_v18 = connection.execute("PRAGMA user_version").fetchone()[0] == 18
-            if legacy_v18:
-                self._validate_schema(connection, schema_version=18)
-                quota = 0
-                quota_accounts = []
-            else:
-                quota = connection.execute(
-                    "SELECT COUNT(*) FROM quick_scan_quota_proof p JOIN quick_scan_budget_attempt b USING(budget_attempt_id) WHERE b.policy_id=? AND b.status='response_unpriced'",
-                    (policy_id,),
-                ).fetchone()[0]
-                quota_accounts = [
-                    dict(row)
-                    for row in connection.execute(
-                        "SELECT r.account_group,SUM(COALESCE(p.actual_quota_micros,0)) AS used_quota_micros,SUM(CASE WHEN p.budget_attempt_id IS NULL THEN r.reserved_quota_micros ELSE 0 END) AS held_quota_micros FROM quick_scan_quota_reservation r JOIN quick_scan_budget_attempt b USING(budget_attempt_id) LEFT JOIN quick_scan_quota_proof p USING(budget_attempt_id) WHERE b.policy_id=? GROUP BY r.account_group",
-                        (policy_id,),
-                    )
-                ]
-            result["quota_accounted_attempts"] = quota
-            result["blocking_unreconciled_attempts"] = result["unreconciled_attempts"] - quota
-            result["cash_actual_complete"] = result["unreconciled_attempts"] == 0
-            result["quota_accounts"] = quota_accounts
-            if include_isolation:
-                if legacy_v18:
-                    raise ValueError("budget_isolation_unavailable_for_legacy_schema")
-                sealed = connection.execute(
-                    "SELECT COUNT(*) FROM quick_scan_budget_attempt b "
-                    "JOIN quick_scan_uncertain_seal s USING(budget_attempt_id) "
-                    "WHERE b.policy_id=? AND b.status='outcome_uncertain' "
-                    "AND b.in_flight=1 AND b.actual_cost_micros IS NULL",
-                    (policy_id,),
-                ).fetchone()[0]
-                result.update(
-                    sealed_unknown_attempts=sealed,
-                    effective_in_flight=result["in_flight"] - sealed,
-                    blocking_unreconciled_attempts=result["unreconciled_attempts"] - sealed - quota,
-                )
-            return result
+            return read_budget_status(
+                connection,
+                policy_id,
+                validate_legacy_schema=self._validate_schema,
+                include_isolation=include_isolation,
+            )
 
     @staticmethod
     def checkpoint_record(

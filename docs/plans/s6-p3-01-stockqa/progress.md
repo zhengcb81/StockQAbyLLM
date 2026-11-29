@@ -178,3 +178,9 @@ The additional late-delivery replay revealed a distinct old fail: reading the al
 The final contract/runtime follow-up reports 35 API/owner cases and 27 late receipt and delivery cases. C:/Temp/s6a/qa31-proof/owner-decision-c23-final-review-boundaries.xml records 16 focused Windows passes including the original source gate; the final original-proof subset is kept separately. A larger group and a separate mixed-scope matrix hit their respective Windows deadlines, so neither is counted. Final source complexity remains open, including the 22-node cycle, 17 SQL allowances, 4368 maximum file lines and 397 deferred imports. Final independent verification and the dual-host and installed matrices remain pending.
 
 C:/Temp/s6a/qa31-proof/owner-decision-c23-original-proof-final.xml records the final eight exact native branch tests with zero failures or skips, including late real ACK, self-reference corruption, exact sealed lineage and genuine old evidence reads.
+
+## Budget read ownership
+
+- Candidate a22b15bdfcfcd874fdda598b488ba955169f4a34 kept the original proof and passed all applicable normal hooks. C:/Temp/s6a/qa31-proof/git-hook-launch-probe/qa31-original-recovery-b2729cf2d78d40cdb2427de029a49b7d/receipt.json records the clean scoped commit.
+- C:/Temp/s6a/qa31-proof/native-budget-projection-c24-red.xml reproduces the missing standalone native budget query. C:/Temp/s6a/qa31-proof/native-budget-projection-c24-final.xml records 37 Windows passes on a borrowed native snapshot, legacy policy and unknown-fee preservation, paid reserve/settle handling, existing API boundaries and source coverage.
+- The actual budget SQL now lives with budget persistence. The old entry point borrows its original reader and calls that owner. The v18 physical schema and deep checks, one transaction and original money semantics remain active. No real fee or outside network was used.
