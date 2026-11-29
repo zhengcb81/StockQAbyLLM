@@ -202,3 +202,10 @@ The direct read dependency on the write-facade module remains open. Move the dur
 - [x] Make both workflows consume one complete package builder on a read evidence port. Validate native checkpoint publisher grants without loading publication composition.
 - [x] Pass native hard-stop and same-ACK recovery, old-head rejection, paid saved-publication and grant revocation, and the unchanged source ratchet.
 - [ ] Independent review and exact hosted CI. Two remaining six-member native workflow cycles and installed M10 validation are tracked independently.
+
+## Original research turns and continuation budget ownership
+
+- [x] The original native reservation owns the session registration, turn sequence and intent check in one transaction. The send facade consumes the current work or pack scope as a value. The same historical public interfaces remain available.
+- [x] V14 and V15 share the same canonical values and owned SQLite queries. The existing approved refresh scope remains a single request capability for the send and original-budget transaction. Persisted confirmation, member binding, provider and route checks remain authoritative.
+- [x] Reproduce a duplicate registered turn in a cold process, verify that the original physical response remains usable, and retain the exact native attempt and charge. Verify both actual v24 archives under read-only SQLite with all network and sender paths blocked.
+- [ ] ROOT independently reviews this candidate and compares it with hosted canonical product jobs. One distinct six-member journal component remains. Start there with the transaction relay between subject and provided context, followed by pack read and work-control ownership. Complete the remaining P3-01 and M10 invariants under the existing full test matrix.

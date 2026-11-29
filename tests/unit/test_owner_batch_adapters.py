@@ -16,7 +16,7 @@ from src.utils.quick_scan_refresh_admission import AdmissionRejected
 from src.utils.quick_scan_refresh_execution import ApprovedRefreshSession
 from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
 from src.utils.quick_scan_work_store import BudgetAdmissionError, WorkConflictError
-from src.utils.quick_scan_work_transport import _OWNER_REFRESH_GUARD
+from src.utils.quick_scan_work_transport import current_quick_scan_owner_refresh_guard
 from tests.unit.owner_refresh_port_test_support import approved_owner_refresh_port
 from tests.unit.test_owner_batch_claim import invoke, prepare, rows, sha
 
@@ -97,12 +97,12 @@ def test_local_claim_leases_exact_group_without_requesting_send_permission(tmp_p
     prepared = prepare(tmp_path, 3)
     owner, calls = synthetic_adapter(prepared)
     life = lifecycle(prepared, owner)
-    before = _OWNER_REFRESH_GUARD.get()
+    before = current_quick_scan_owner_refresh_guard()
     result = life.before_registered_questions(
         [Question(qid, question_id=qid) for qid in owner.entries]
     )
     assert calls == [] and len(result) == 3 and all(r["claimed"] is True for r in result)
-    assert _OWNER_REFRESH_GUARD.get() is before
+    assert current_quick_scan_owner_refresh_guard() is before
 
 
 @pytest.mark.parametrize(

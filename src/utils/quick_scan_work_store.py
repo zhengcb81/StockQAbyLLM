@@ -97,6 +97,7 @@ from src.storage.research_intent_repo import (
     ResearchIntentLink,
     insert_research_intent,
 )
+from src.storage.research_session_repo import guard_native_turn, record_native_turn
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine as ReadOnlySQLiteEngine
 from src.storage.sqlite_engine import (
     WriteSQLiteEngine,
@@ -753,12 +754,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             if research_session_id is not None:
                 if allow_format_repair:
                     raise WorkConflictError("research session cannot masquerade as format repair")
-                from .quick_scan_research_session import (
-                    api_research_session_guard_turn as guard_turn,
-                )
-
-                research_turn_index = guard_turn(
-                    self,
+                research_turn_index = guard_native_turn(
                     connection,
                     item,
                     lease,
@@ -872,11 +868,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 now=now,
             )
             if research_turn_index is not None:
-                from .quick_scan_research_session import (
-                    api_research_session_attach_turn as attach_turn,
-                )
-
-                attach_turn(
+                record_native_turn(
                     connection,
                     research_session_id,
                     research_turn_index,

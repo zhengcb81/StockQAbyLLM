@@ -10,7 +10,9 @@ import contextvars
 import functools
 import re
 from contextlib import contextmanager
+from typing import Callable
 
+from src.interfaces.research_intent_codec import NativeIntentScope
 from src.interfaces.research_intent_codec import binding_from_row as binding_from_row
 from src.interfaces.research_intent_codec import encode_intent as _encode
 from src.interfaces.research_intent_codec import hash_intent as _hash
@@ -104,7 +106,7 @@ def get_intent_response(store, task_sha256, intent_sha256):
     return store.research_intents().response(task_sha256, intent_sha256)
 
 
-def bind_native_send(function):
+def bind_native_send(function, *, scope: Callable[[], NativeIntentScope | None] | None = None):
     """Keep the original send boundary; attach only after its native admission."""
 
     @functools.wraps(function)
@@ -113,21 +115,11 @@ def bind_native_send(function):
         if bound is None:
             return function(*args, **kwargs)
         store, task_sha, intent_sha, members, provided, endpoint_id = bound
-        from .quick_scan_work_transport import (
-            current_quick_scan_question_pack_binding,
-            current_quick_scan_work_binding,
-        )
-
-        work = current_quick_scan_work_binding()
-        pack = current_quick_scan_question_pack_binding()
-        if work is not None:
-            if work.store is not store or (work.work_item_id,) != members:
-                raise ValueError("native_research_intent_active_work_mismatch")
-        elif pack is not None:
-            if pack.store is not store or tuple(sorted(w for w, _ in pack.members)) != members:
-                raise ValueError("native_research_intent_active_pack_mismatch")
-        else:
+        active = None if scope is None else scope()
+        if active is None:
             raise ValueError("native_research_intent_original_owner_work_required")
+        if active.store is not store or active.work_item_ids != members:
+            raise ValueError(f"native_research_intent_active_{active.kind}_mismatch")
         if get_intent_response(store, task_sha, intent_sha) is not None:
             raise ValueError("native_research_intent_already_sent_inspect_original")
         from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256

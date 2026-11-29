@@ -3573,7 +3573,10 @@ def test_runtime_provider_projects_owner_search_without_faking_native_events(
 
 
 def test_runtime_dispatch_context_executes_cold_retrieval_before_answer(tmp_path, monkeypatch):
-    from src.utils.quick_scan_work_transport import _EXTERNAL_CONTEXT, _WORK_BINDING
+    from src.utils.quick_scan_work_transport import (
+        _EXTERNAL_CONTEXT,
+        current_quick_scan_work_binding,
+    )
 
     args, search, _ = _coordinator_fixture(tmp_path, monkeypatch)
     args["model_policy"]["routes"][0]["provider_config_ref"] = "openai"
@@ -3585,7 +3588,7 @@ def test_runtime_dispatch_context_executes_cold_retrieval_before_answer(tmp_path
         assert search.request.call_count == 1
         assert _external_counts(args["store"])["attempt"] == 0
         assert "Margin disclosure" in context["encoded"]
-    assert _EXTERNAL_CONTEXT.get() is None and _WORK_BINDING.get() is None
+    assert _EXTERNAL_CONTEXT.get() is None and current_quick_scan_work_binding() is None
     assert args["store"].get_quick_scan_budget_status("q09-fixture")["spent_micros"] == 3000
 
 
@@ -3599,7 +3602,7 @@ def test_runtime_dispatch_context_failure_never_leaks_bindings_or_calls_model(
     from src.utils.quick_scan_work_transport import (
         _EXTERNAL_CONTEXT,
         _ROUTE_BINDING,
-        _WORK_BINDING,
+        current_quick_scan_work_binding,
     )
 
     args, search, _ = _coordinator_fixture(tmp_path, monkeypatch)
@@ -3615,7 +3618,7 @@ def test_runtime_dispatch_context_failure_never_leaks_bindings_or_calls_model(
             pytest.fail("An unresolved retrieval cannot reach answer dispatch")
     assert (
         _EXTERNAL_CONTEXT.get() is None
-        and _WORK_BINDING.get() is None
+        and current_quick_scan_work_binding() is None
         and _ROUTE_BINDING.get() is None
     )
     assert _external_counts(args["store"])["attempt"] == 0

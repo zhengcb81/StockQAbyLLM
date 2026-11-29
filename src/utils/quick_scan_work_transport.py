@@ -18,6 +18,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Callable, Iterator, Optional
 
 from src.core.quick_scan_result_evidence import project_original_search
@@ -42,6 +43,7 @@ from src.interfaces.quick_scan_work_values import (
     sanitize_transport_receipt,
     validate_transport_text,
 )
+from src.interfaces.research_intent_codec import NativeIntentScope
 from src.interfaces.transport_outcome import (
     UncertainTransportOutcome,
     iter_exception_chain,
@@ -51,6 +53,16 @@ from src.storage.uncertain_budget_repo import (
 )
 from src.utils.logger import record_execution_phase
 from src.utils.quick_scan_external_read import build_external_question_context
+from src.utils.quick_scan_refresh_authority_scope import (
+    bound_refresh_owner,
+    current_refresh_owner,
+)
+from src.utils.quick_scan_research_session import (
+    api_research_session_active_id as active_id,
+)
+from src.utils.quick_scan_research_session import (
+    api_research_session_active_intent_sha256 as active_intent_sha256,
+)
 from src.utils.quick_scan_work_store import (
     BudgetAdmissionError,
     Lease,
@@ -825,7 +837,6 @@ def bind_quick_scan_format_repair() -> Iterator[None]:
         _FORMAT_REPAIR.reset(token)
 
 
-_OWNER_REFRESH_GUARD = contextvars.ContextVar("quick_scan_owner_refresh_guard", default=None)
 _SUBJECT_DISPATCH_REGISTRAR = contextvars.ContextVar(
     "quick_scan_subject_dispatch_registrar", default=None
 )
@@ -853,11 +864,8 @@ def bind_owner_refresh_guard(guard):
 
     if not is_owner_refresh_port(guard):
         raise ValueError("owner_refresh_port_required")
-    token = _OWNER_REFRESH_GUARD.set(guard)
-    try:
+    with bound_refresh_owner(guard):
         yield
-    finally:
-        _OWNER_REFRESH_GUARD.reset(token)
 
 
 def quick_scan_request_identity_required() -> bool:
@@ -888,7 +896,7 @@ def _validate_owner_refresh_guard() -> None:
 
 
 def _run_owner_refresh_guard(*, current_permissions) -> None:
-    owner_guard = _OWNER_REFRESH_GUARD.get()
+    owner_guard = current_refresh_owner()
     if owner_guard is not None:
         try:
             from .quick_scan_owner_refresh_api import (
@@ -969,7 +977,7 @@ def assert_controlled_generation_payload(payload, *, provider, protocol):
     ]
     if not controlled:
         return
-    if len(controlled) != len(work_ids) or _OWNER_REFRESH_GUARD.get() is None:
+    if len(controlled) != len(work_ids) or current_refresh_owner() is None:
         raise QuickScanWorkPersistenceError("controlled_generation_owner_scope_required")
     cohorts = {binding["owner_control"]["cohort_id"] for binding in controlled}
     if len(cohorts) != 1:
@@ -1563,7 +1571,19 @@ from .quick_scan_research_intent import (
 )
 
 
-@bind_native_send
+def _active_intent_scope() -> NativeIntentScope | None:
+    work = _WORK_BINDING.get()
+    if work is not None:
+        return NativeIntentScope(work.store, (work.work_item_id,), "work")
+    pack = _QUESTION_PACK_BINDING.get()
+    if pack is not None:
+        return NativeIntentScope(
+            pack.store, tuple(sorted(work for work, _ in pack.members)), "pack"
+        )
+    return None
+
+
+@partial(bind_native_send, scope=_active_intent_scope)
 def begin_quick_scan_send(
     prompt: str,
     system_prompt: str,
@@ -1693,13 +1713,6 @@ def _begin_quick_scan_send(
             request_cache_key = (
                 "REQ_" + hashlib.sha256(request_identity.encode("utf-8")).hexdigest()
             )
-            from .quick_scan_research_session import (
-                api_research_session_active_id as active_id,
-            )
-            from .quick_scan_research_session import (
-                api_research_session_active_intent_sha256 as active_intent_sha256,
-            )
-
             research_session_id = active_id(work.store, work.work_item_id, work.lease)
             prepared = work.store.prepare_attempt(
                 work.work_item_id,
@@ -1873,7 +1886,7 @@ def current_quick_scan_question_pack_binding():
 
 def current_quick_scan_owner_refresh_guard():
     """Read the scoped owner guard without exposing its mutable ContextVar."""
-    return _OWNER_REFRESH_GUARD.get()
+    return current_refresh_owner()
 
 
 # Versioned cross-module contract. Scoped context state is read through narrow

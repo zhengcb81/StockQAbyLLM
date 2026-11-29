@@ -312,3 +312,89 @@ def test_readonly_v22_remains_supported_without_migration(tmp_path):
     with view.inspection_transaction():
         assert view.get_quick_scan_budget_status("research-test") == expected
     assert hashlib.sha256(store.path.read_bytes()).hexdigest() == before
+
+
+def test_original_paid_turn_cannot_be_admitted_twice_without_session_workflow(tmp_path, transport):
+    import subprocess
+    import sys
+
+    wire, sent = transport
+    wire.payloads = [response()]
+    with budget(tmp_path) as store:
+        member = _members(store, count=1)[0]
+        sid = seed(store, member)
+        with (
+            bind_quick_scan_work(store, member["work_item_id"], member["lease"]),
+            bind(store, member["work_item_id"], member["lease"], sid, intent_sha256="1" * 64),
+        ):
+            first = ResearchChatSession(
+                client(),
+                system_prefix="stable",
+                tools=TOOLS,
+            ).step(user_context="one")
+    budget_before = store.get_quick_scan_budget_status("research-test")
+    before = store.path.read_bytes()
+    assert budget_before["requests"] == len(sent) == 1
+    assert budget_before["spent_micros"] == 1000
+    program = """
+import importlib.abc
+import json
+import socket
+import sys
+from pathlib import Path
+
+class NoSessionWorkflow(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in {
+            'src.utils.quick_scan_research_session',
+            'src.utils.quick_scan_work_transport',
+        } or fullname.startswith('src.providers'):
+            raise AssertionError('native attempt loaded unrelated workflow: ' + fullname)
+
+def no_network(*args, **kwargs):
+    raise AssertionError('original paid intent cannot be re-dispatched')
+
+sys.meta_path.insert(0, NoSessionWorkflow())
+socket.create_connection = no_network
+from src.utils.quick_scan_work_store import Lease, QuickScanWorkStore, WorkConflictError
+
+data = json.load(sys.stdin)
+store = QuickScanWorkStore.for_existing_ledger(Path(data['ledger']))
+try:
+    store.prepare_attempt(
+        data['work'], Lease(*data['lease']), route_id='research', provider='deepseek',
+        model_requested='deepseek-flash', request_cache_key='REQ_' + 'd' * 64,
+        prompt_sha256='e' * 64, research_session_id=data['session'],
+        research_intent_sha256='1' * 64,
+    )
+except WorkConflictError as error:
+    assert str(error) == 'native_research_session_intent_already_sent_inspect_original'
+else:
+    raise AssertionError('existing native intent got another attempt')
+visible = store.get_research_visible_output(data['original_attempt'])
+assert visible is not None
+print(json.dumps({'budget': store.get_quick_scan_budget_status('research-test'), 'visible': visible}))
+"""
+    active = member["lease"]
+    child = subprocess.run(
+        [sys.executable, "-B", "-c", program],
+        input=json.dumps(
+            dict(
+                ledger=str(store.path),
+                work=member["work_item_id"],
+                lease=[active.lease_token, active.lease_epoch],
+                session=sid,
+                original_attempt=first["receipt"]["attempt_id"],
+            )
+        ),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert child.returncode == 0, child.stderr
+    replay = json.loads(child.stdout)
+    assert replay["budget"] == budget_before
+    assert store.path.read_bytes() == before
+    assert replay["visible"] == store.get_research_visible_output(first["receipt"]["attempt_id"])

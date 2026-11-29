@@ -9,52 +9,51 @@ installation grant or second ledger is created.
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import re
-import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 
+from src.interfaces.owner_continuation_values import ATTEMPT_FIELDS as ATTEMPT_FIELDS
+from src.interfaces.owner_continuation_values import (
+    NO_EXTERNAL_SEARCH_POLICY as NO_EXTERNAL_SEARCH_POLICY,
+)
+from src.interfaces.owner_continuation_values import canonical as canonical
+from src.interfaces.owner_continuation_values import digest as digest
+from src.interfaces.owner_continuation_values import parse_exposure_utc
+from src.interfaces.owner_continuation_values import parse_exposure_utc as _utc
+from src.interfaces.owner_continuation_values import validate_exposure_integer
+from src.interfaces.owner_continuation_values import (
+    validate_exposure_integer as _integer,
+)
+from src.interfaces.owner_continuation_values import validate_exposure_sha
+from src.interfaces.owner_continuation_values import validate_exposure_sha as _sha
+from src.interfaces.owner_continuation_values import validate_exposure_text
+from src.interfaces.owner_continuation_values import validate_exposure_text as _text
+from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
+from src.interfaces.quick_scan_work_values import budget_policy_projection
+from src.storage.budget_ledger_repo import read_budget_policy
+from src.storage.owner_exposure_repo import (
+    available_owner_linkage,
+    has_original_intent_link,
+    historical_exposure_snapshot,
+    owner_ledger_path,
+    read_dispatch_only_totals,
+    read_exposure_attempt,
+    read_native_send_members,
+    read_original_pack_send,
+    read_physical_send_ids,
+    read_retained_money,
+    register_allocation,
+    registered_cells_for_acceptance,
+    registered_cells_for_confirmation,
+    registered_cells_in_policy,
+)
+from src.storage.sqlite_engine import ReadOnlySQLiteEngine
 from src.storage.work_schema_external import DDL_V24_ADDITIONS as DDL_V24_ADDITIONS
-
-
-def canonical(value):
-    return json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
-
-
-def digest(value):
-    return hashlib.sha256(canonical(value).encode("utf8")).hexdigest()
-
-
-def _sha(value):
-    if not isinstance(value, str) or re.fullmatch(r"[a-f0-9]{64}", value) is None:
-        raise ValueError("owner_exposure_sha_invalid")
-
-
-def _text(value, maximum=200):
-    if (
-        not isinstance(value, str)
-        or not 1 <= len(value) <= maximum
-        or any(ord(c) < 32 for c in value)
-    ):
-        raise ValueError("owner_exposure_text_invalid")
-
-
-def _integer(value, *, minimum=0, maximum=1000000000):
-    if type(value) is not int or not minimum <= value <= maximum:
-        raise ValueError("owner_exposure_integer_invalid")
-
-
-def _utc(value):
-    if not isinstance(value, str) or not value.endswith("Z"):
-        raise ValueError("owner_exposure_utc_invalid")
-    parsed = datetime.fromisoformat(value[:-1] + "+00:00")
-    if parsed.utcoffset() != timezone.utc.utcoffset(None):
-        raise ValueError("owner_exposure_utc_invalid")
-    return parsed
+from src.storage.work_schema_program import validate_read_only_layout
+from src.utils.quick_scan_refresh_authority_scope import current_refresh_owner
 
 
 def future_request_core(request):
@@ -69,67 +68,19 @@ def future_request_core(request):
     return result
 
 
-ATTEMPT_FIELDS = (
-    "budget_attempt_id",
-    "work_attempt_id",
-    "policy_id",
-    "policy_version",
-    "route_id",
-    "provider",
-    "model_requested",
-    "quota_group",
-    "currency",
-    "pricing_basis",
-    "pricing_ref",
-    "reserved_cost_micros",
-    "actual_cost_micros",
-    "request_counted",
-    "in_flight",
-    "status",
-    "http_status_code",
-    "cost_source_ref",
-    "created_at",
-    "send_intent_at",
-    "completed_at",
-    "reconciled_at",
-)
-
-
 def _fresh_exposure_snapshot(path, policy, *, owner_ack_ref):
     """Owner-explicit fresh budget: zero retained attempts, no prior cash state."""
-    from src.interfaces.quick_scan_work_values import (
-        budget_policy_projection as _budget_policy_projection,
-    )
-
     if not isinstance(owner_ack_ref, str) or not owner_ack_ref.strip():
         raise ValueError("owner_exposure_fresh_ack_required")
-    normalized = _budget_policy_projection(policy)
-    path = Path(path)
-    if path.is_symlink() or any(p.is_symlink() for p in path.parents):
-        raise ValueError("owner_exposure_ledger_redirected")
-    db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
-    db.row_factory = sqlite3.Row
-    try:
-        db.execute("PRAGMA query_only=ON")
-        db.execute("BEGIN")
-        stored = db.execute(
-            "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (normalized["policy_id"],)
-        ).fetchone()
+    normalized = budget_policy_projection(policy)
+    with historical_exposure_snapshot(path) as db:
+        stored = read_budget_policy(db, normalized["policy_id"])
         if (
             stored is None
             or stored["policy_snapshot_sha256"] != normalized["policy_snapshot_sha256"]
         ):
             raise ValueError("owner_exposure_policy_changed")
-        totals = db.execute(
-            "SELECT COUNT(*), COALESCE(SUM(request_counted),0) FROM quick_scan_budget_attempt "
-            "WHERE policy_id=? AND budget_attempt_id NOT LIKE 'DISPATCH_%'",
-            (normalized["policy_id"],),
-        ).fetchone()
-        spend = db.execute(
-            "SELECT COALESCE(SUM(reserved_cost_micros),0), COALESCE(SUM(actual_cost_micros),0) "
-            "FROM quick_scan_budget_attempt WHERE policy_id=?",
-            (normalized["policy_id"],),
-        ).fetchone()
+        totals, spend = read_dispatch_only_totals(db, normalized["policy_id"])
         if totals[0] != 0 or totals[1] != 0:
             raise ValueError("owner_exposure_fresh_budget_not_empty")
         if spend[0] + spend[1] > normalized["max_cost_micros"]:
@@ -146,9 +97,6 @@ def _fresh_exposure_snapshot(path, policy, *, owner_ack_ref):
             "fresh_budget": True,
             "owner_ack_ref": owner_ack_ref,
         }
-    finally:
-        db.rollback()
-        db.close()
 
 
 def exposure_snapshot(
@@ -169,10 +117,6 @@ def exposure_snapshot(
         return project(path, policy, attempt_ids)
     if dialect != "1.4.0":
         raise ValueError("owner_exposure_snapshot_dialect_unsupported")
-    from src.interfaces.quick_scan_work_values import (
-        budget_policy_projection as _budget_policy_projection,
-    )
-
     if (
         not isinstance(attempt_ids, list)
         or len(attempt_ids) != 2
@@ -180,30 +124,18 @@ def exposure_snapshot(
         or any(not isinstance(v, str) or not v.startswith("DISPATCH_") for v in attempt_ids)
     ):
         raise ValueError("owner_exposure_exact_two_budget_refs_required")
-    normalized = _budget_policy_projection(policy)
-    path = Path(path)
-    if path.is_symlink() or any(p.is_symlink() for p in path.parents):
-        raise ValueError("owner_exposure_ledger_redirected")
-    db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
-    db.row_factory = sqlite3.Row
-    try:
-        db.execute("PRAGMA query_only=ON")
-        db.execute("BEGIN")
-        stored = db.execute(
-            "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (normalized["policy_id"],)
-        ).fetchone()
+    normalized = budget_policy_projection(policy)
+    with historical_exposure_snapshot(path) as db:
+        stored = read_budget_policy(db, normalized["policy_id"])
         if (
             stored is None
             or stored["policy_snapshot_sha256"] != normalized["policy_snapshot_sha256"]
         ):
             raise ValueError("owner_exposure_policy_changed")
-        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        tables = available_owner_linkage(db)
         attempts = []
         for ref in sorted(attempt_ids):
-            row = db.execute(
-                "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=? AND policy_id=?",
-                (ref, normalized["policy_id"]),
-            ).fetchone()
+            row = read_exposure_attempt(db, normalized["policy_id"], ref)
             if (
                 row is None
                 or row["work_attempt_id"] is not None
@@ -219,26 +151,15 @@ def exposure_snapshot(
                 raise ValueError("owner_exposure_response_http_mismatch")
             if (
                 "quick_scan_question_pack_send" in tables
-                and db.execute(
-                    "SELECT 1 FROM quick_scan_question_pack_send WHERE budget_attempt_id=?", (ref,)
-                ).fetchone()
+                and read_original_pack_send(db, ref) is not None
             ):
                 raise ValueError("owner_exposure_original_pack_cannot_be_bypassed")
-            if (
-                "quick_scan_research_intent" in tables
-                and db.execute(
-                    "SELECT 1 FROM quick_scan_research_intent WHERE native_attempt_id=?", (ref,)
-                ).fetchone()
-            ):
+            if "quick_scan_research_intent" in tables and has_original_intent_link(db, ref):
                 raise ValueError("owner_exposure_original_intent_cannot_be_bypassed")
             attempts.append({k: row[k] for k in ATTEMPT_FIELDS})
         if {r["status"] for r in attempts} != {"outcome_uncertain", "response_unpriced"}:
             raise ValueError("owner_exposure_exact_unknown_and_http200_required")
-        totals = db.execute(
-            "SELECT COALESCE(SUM(request_counted),0),COALESCE(SUM(CASE WHEN status!='settled' THEN reserved_cost_micros ELSE 0 END),0),"
-            "COALESCE(SUM(CASE WHEN status='settled' THEN actual_cost_micros ELSE 0 END),0) FROM quick_scan_budget_attempt WHERE policy_id=?",
-            (normalized["policy_id"],),
-        ).fetchone()
+        totals = read_retained_money(db, normalized["policy_id"])
         return {
             "protocol": "stockqa.owner_exposure_snapshot/1.0.0",
             "policy_id": normalized["policy_id"],
@@ -249,9 +170,6 @@ def exposure_snapshot(
             "spent_micros": totals[2],
             "cash_actual_complete": False,
         }
-    finally:
-        db.rollback()
-        db.close()
 
 
 def cell_key(cell):
@@ -461,9 +379,7 @@ def validate_retained_rows(connection, control, policy_id):
     source = control["snapshot"]
     if source["policy_id"] != policy_id:
         raise ValueError("owner_exposure_policy_mismatch")
-    policy = connection.execute(
-        "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
-    ).fetchone()
+    policy = read_budget_policy(connection, policy_id)
     if policy is None:
         raise ValueError("owner_exposure_budget_policy_changed")
     if (
@@ -480,11 +396,7 @@ def validate_retained_rows(connection, control, policy_id):
     ):
         if source.get("attempts") != []:
             raise ValueError("owner_exposure_fresh_snapshot_invalid")
-        totals = connection.execute(
-            "SELECT COUNT(*), COALESCE(SUM(request_counted),0) "
-            "FROM quick_scan_budget_attempt WHERE policy_id=? AND budget_attempt_id NOT LIKE 'DISPATCH_%'",
-            (policy_id,),
-        ).fetchone()
+        totals, spend = read_dispatch_only_totals(connection, policy_id)
         if totals[0] != 0 or totals[1] != 0:
             raise ValueError("owner_exposure_fresh_budget_not_empty")
         spend = connection.execute(
@@ -509,21 +421,13 @@ def validate_retained_rows(connection, control, policy_id):
             or expected["work_attempt_id"] is not None
         ):
             raise ValueError("owner_exposure_budget_only_sources_required")
-        actual = connection.execute(
-            "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=? AND policy_id=?",
-            (ref, policy_id),
-        ).fetchone()
+        actual = read_exposure_attempt(connection, policy_id, ref)
         if actual is None or {k: actual[k] for k in ATTEMPT_FIELDS} != expected:
             raise ValueError("owner_exposure_source_row_changed")
         if actual["actual_cost_micros"] is not None or actual["reconciled_at"] is not None:
             raise ValueError("owner_exposure_cash_is_no_longer_unknown")
-        if (
-            connection.execute(
-                "SELECT 1 FROM quick_scan_question_pack_send WHERE budget_attempt_id=?", (ref,)
-            ).fetchone()
-            or connection.execute(
-                "SELECT 1 FROM quick_scan_research_intent WHERE native_attempt_id=?", (ref,)
-            ).fetchone()
+        if read_original_pack_send(connection, ref) is not None or has_original_intent_link(
+            connection, ref
         ):
             raise ValueError("owner_exposure_original_owner_intent_excluded")
         refs.append(ref)
@@ -601,50 +505,20 @@ def register_cells(connection, proof, items, specifications, bundles, *, ledger_
             canonical(cell),
             canonical(control),
         )
-        previous = connection.execute(
-            "SELECT * FROM quick_scan_owner_continuation_cell WHERE policy_id=? AND acceptance_ref=? AND cell_key=?",
-            fields[:3],
-        ).fetchone()
-        if previous is not None:
-            if tuple(previous) != fields:
-                raise ValueError("owner_exposure_cell_already_allocated")
-        else:
-            connection.execute(
-                "INSERT INTO quick_scan_owner_continuation_cell VALUES (?,?,?,?,?,?,?,?)", fields
-            )
+        register_allocation(connection, fields)
     if covered != set(itemmap):
         raise ValueError("owner_exposure_approved_cell_scope_incomplete")
 
 
 def _current_session():
     from .quick_scan_owner_refresh_api import is_owner_refresh_port
-    from .quick_scan_work_transport import current_quick_scan_owner_refresh_guard
 
-    owner = current_quick_scan_owner_refresh_guard()
+    owner = current_refresh_owner()
     if not is_owner_refresh_port(owner):
         return None
+    owner = cast(QuickScanOwnerRefreshPort, owner)
     snapshot = owner.snapshot()
     return owner if snapshot.kind == "approved" else None
-
-
-def _physical_ids(connection, members):
-    ids: set[str] = set()
-    for member in members:
-        ids.update(
-            r[0]
-            for r in connection.execute(
-                "SELECT b.budget_attempt_id FROM quick_scan_budget_attempt b JOIN attempt a ON a.attempt_id=b.work_attempt_id WHERE a.work_item_id=?",
-                (member,),
-            )
-        )
-        ids.update(
-            r[0]
-            for r in connection.execute(
-                "SELECT s.budget_attempt_id FROM quick_scan_question_pack_send s JOIN quick_scan_question_pack_member m USING(pack_id) WHERE m.work_item_id=?",
-                (member,),
-            )
-        )
-    return ids
 
 
 def reserve_projection(
@@ -679,43 +553,19 @@ def reserve_projection(
         return None
     session.check()
     # Never accept a caller-selected namespace/policy or JSON authority.
-    actual_path = next(r[2] for r in connection.execute("PRAGMA database_list") if r[1] == "main")
+    actual_path = owner_ledger_path(connection)
     if not session.is_bound_to_path(actual_path):
         raise ValueError("owner_exposure_original_ledger_mismatch")
     ref, control = accepted_control(
         snapshot.proof["owner_policy"], snapshot.proof["request"], Path(actual_path), now=now
     )
     refs = validate_retained_rows(connection, control, policy_id)
-    if work_attempt_id is not None:
-        row = connection.execute(
-            "SELECT work_item_id FROM attempt WHERE attempt_id=?", (work_attempt_id,)
-        ).fetchone()
-        members = [] if row is None else [row[0]]
-    elif budget_attempt_id.startswith("PACK_BUDGET_"):
-        pack_id = "PACK_" + budget_attempt_id.removeprefix("PACK_BUDGET_")
-        members = [
-            r[0]
-            for r in connection.execute(
-                "SELECT work_item_id FROM quick_scan_question_pack_member WHERE pack_id=? ORDER BY ordinal",
-                (pack_id,),
-            )
-        ]
-    elif budget_attempt_id.startswith("DISPATCH_"):
-        row = connection.execute(
-            "SELECT work_item_id FROM quick_scan_external_operation WHERE budget_attempt_id=?",
-            (budget_attempt_id,),
-        ).fetchone()
-        members = [work_item_id] if work_item_id else ([] if row is None else [row[0]])
-    else:
-        raise ValueError("owner_exposure_new_send_requires_original_work")
+    members = read_native_send_members(connection, budget_attempt_id, work_attempt_id)
     if not members or not set(members) <= {
         e["work_item_id"] for e in snapshot.entries.values() if e["kind"] != "reference"
     }:
         raise ValueError("owner_exposure_original_session_members_mismatch")
-    rows = connection.execute(
-        "SELECT * FROM quick_scan_owner_continuation_cell WHERE policy_id=? AND acceptance_ref=?",
-        (policy_id, ref),
-    ).fetchall()
+    rows = registered_cells_for_acceptance(connection, policy_id, ref)
     found, physical = [], set()
     for row in rows:
         cell, stored_control, stored_members = (
@@ -728,7 +578,7 @@ def reserve_projection(
             or row["cell_key"] != cell_key(cell)
         ):
             raise ValueError("owner_exposure_registered_action_changed")
-        physical.update(_physical_ids(connection, stored_members))
+        physical.update(read_physical_send_ids(connection, stored_members))
         if set(members) == set(stored_members):
             found.append(cell)
     if len(found) != 1:
@@ -751,7 +601,7 @@ def reserve_projection(
         raise ValueError("owner_exposure_new_http_limit")
     # Initial carrier: one physical single/pack for each approved cell. A new
     # turn or replay cannot masquerade as a fresh cell under another task ID.
-    if _physical_ids(connection, members):
+    if read_physical_send_ids(connection, members):
         raise ValueError("owner_exposure_cell_already_sent")
     return {
         "excluded_refs": refs,
@@ -761,8 +611,6 @@ def reserve_projection(
 
 def assert_payload(store, work_ids, payload, *, provider, protocol):
     """The first public carrier is the already supported MiMo one-shot cell."""
-    from contextlib import closing
-
     session = _current_session()
     snapshot = None if session is None else session.snapshot()
     if snapshot is None or snapshot.proof["request"].get("protocol") not in {
@@ -774,11 +622,10 @@ def assert_payload(store, work_ids, payload, *, provider, protocol):
     ref, control = accepted_control(
         snapshot.proof["owner_policy"], snapshot.proof["request"], store.path, now=store.now()
     )
-    with closing(store.connect()) as db:
-        rows = db.execute(
-            "SELECT * FROM quick_scan_owner_continuation_cell WHERE acceptance_ref=? AND confirmation_id=?",
-            (ref, snapshot.proof["confirmation"]["confirmation_id"]),
-        ).fetchall()
+    with ReadOnlySQLiteEngine(store.path, validate_read_only_layout).snapshot() as db:
+        rows = registered_cells_for_confirmation(
+            db, ref, snapshot.proof["confirmation"]["confirmation_id"]
+        )
     cells = [
         json.loads(row["cell_json"])
         for row in rows
@@ -797,12 +644,6 @@ def assert_payload(store, work_ids, payload, *, provider, protocol):
         or payload["max_completion_tokens"] != cell["controls"]["max_output_tokens"]
     ):
         raise ValueError("owner_exposure_actual_payload_controls_mismatch")
-
-
-NO_EXTERNAL_SEARCH_POLICY = {
-    "protocol": "stockqa.native_only_no_external_search/1.0.0",
-    "max_external_queries": 0,
-}
 
 
 def assert_research_task(owner, task, *, store, search_service):
@@ -867,10 +708,7 @@ def assert_research_task(owner, task, *, store, search_service):
 def risk_hold_total(connection, policy_id, *, prospective_ref=None, prospective_control=None):
     """One conservative hold per immutable accepted exposure, never actual cash."""
     holds: dict[str, int] = {}
-    for row in connection.execute(
-        "SELECT acceptance_ref,control_json FROM quick_scan_owner_continuation_cell WHERE policy_id=?",
-        (policy_id,),
-    ):
+    for row in registered_cells_in_policy(connection, policy_id):
         amount = json.loads(row["control_json"])["additional_risk_hold_micros"]
         if type(amount) is not int or amount < 0:
             raise ValueError("owner_exposure_risk_hold_invalid")
@@ -885,10 +723,10 @@ def risk_hold_total(connection, policy_id, *, prospective_ref=None, prospective_
 
 # Versioned cross-module contract. Consumers use only names listed here.
 MODULE_API_PROTOCOL = "stockqa.utils-quick_scan_owner_budget_continuation-module/1.1.0"
-api_owner_budget_continuation_integer = _integer
-api_owner_budget_continuation_sha = _sha
-api_owner_budget_continuation_text = _text
-api_owner_budget_continuation_utc = _utc
+api_owner_budget_continuation_integer = validate_exposure_integer
+api_owner_budget_continuation_sha = validate_exposure_sha
+api_owner_budget_continuation_text = validate_exposure_text
+api_owner_budget_continuation_utc = parse_exposure_utc
 MODULE_API_EXPORTS = frozenset(
     {
         "ATTEMPT_FIELDS",

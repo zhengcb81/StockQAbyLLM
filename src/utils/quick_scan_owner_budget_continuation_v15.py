@@ -8,34 +8,39 @@ from __future__ import annotations
 
 import copy
 import json
-import sqlite3
 from pathlib import Path
 
+from src.interfaces.owner_continuation_values import (
+    ATTEMPT_FIELDS,
+    NO_EXTERNAL_SEARCH_POLICY,
+    canonical,
+    digest,
+)
+from src.interfaces.owner_continuation_values import parse_exposure_utc as _utc
+from src.interfaces.owner_continuation_values import (
+    validate_exposure_integer as _integer,
+)
+from src.interfaces.owner_continuation_values import validate_exposure_sha as _sha
+from src.interfaces.owner_continuation_values import validate_exposure_text as _text
+from src.interfaces.quick_scan_work_values import budget_policy_projection
+from src.storage.budget_ledger_repo import read_budget_policy
+from src.storage.owner_exposure_repo import (
+    prior_active_comparisons,
+    read_original_pack_send,
+    read_original_single_send,
+    read_retained_money,
+    read_unsettled_exposures,
+    registered_cells_in_policy,
+    registered_semantic_owner,
+)
 from src.storage.research_intent_repo import (
     read_original_intent_response,
     research_intent_links_for_attempt,
 )
+from src.storage.sqlite_engine import ReadOnlySQLiteEngine
+from src.storage.work_item_repo import find_work_item
 from src.storage.work_ledger_queries import ReadOnlyWorkView
-
-from .quick_scan_owner_budget_continuation import (
-    ATTEMPT_FIELDS,
-)
-from .quick_scan_owner_budget_continuation import (
-    api_owner_budget_continuation_integer as _integer,
-)
-from .quick_scan_owner_budget_continuation import (
-    api_owner_budget_continuation_sha as _sha,
-)
-from .quick_scan_owner_budget_continuation import (
-    api_owner_budget_continuation_text as _text,
-)
-from .quick_scan_owner_budget_continuation import (
-    api_owner_budget_continuation_utc as _utc,
-)
-from .quick_scan_owner_budget_continuation import (
-    canonical,
-    digest,
-)
+from src.storage.work_schema_program import validate_read_only_layout
 
 PROTOCOL = "stockqa.owner_budget_continuation/1.1.0"
 SNAPSHOT = "stockqa.owner_exposure_snapshot/1.1.0"
@@ -59,15 +64,11 @@ def native_projection(connection, path, row):
 
     view = _read_view(connection, path)
     ref = row["budget_attempt_id"]
-    packsend = connection.execute(
-        "SELECT pack_id FROM quick_scan_question_pack_send WHERE budget_attempt_id=?", (ref,)
-    ).fetchone()
+    packsend = read_original_pack_send(connection, ref)
     single = (
         None
         if row["work_attempt_id"] is None
-        else connection.execute(
-            "SELECT * FROM attempt WHERE attempt_id=?", (row["work_attempt_id"],)
-        ).fetchone()
+        else read_original_single_send(connection, row["work_attempt_id"])
     )
     if row["work_attempt_id"] is not None and single is None:
         raise ValueError("owner_exposure_native_single_missing")
@@ -84,9 +85,7 @@ def native_projection(connection, path, row):
     )
     members = []
     for workid in sorted(ids):
-        work = connection.execute(
-            "SELECT * FROM work_item WHERE work_item_id=?", (workid,)
-        ).fetchone()
+        work = find_work_item(connection, workid)
         if work is None:
             raise ValueError("owner_exposure_native_work_missing")
         binding = read_binding(connection, workid)
@@ -182,15 +181,10 @@ def native_projection(connection, path, row):
 
 
 def snapshot_tx(connection, path, policy_id, attempt_ids=None):
-    stored = connection.execute(
-        "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
-    ).fetchone()
+    stored = read_budget_policy(connection, policy_id)
     if stored is None:
         raise ValueError("owner_exposure_policy_missing")
-    rows = connection.execute(
-        "SELECT * FROM quick_scan_budget_attempt WHERE policy_id=? AND status IN ('response_unpriced','failure_unpriced','outcome_uncertain') ORDER BY budget_attempt_id",
-        (policy_id,),
-    ).fetchall()
+    rows = read_unsettled_exposures(connection, policy_id)
     refs = [row["budget_attempt_id"] for row in rows]
     if not 1 <= len(rows) <= MAX_EXPOSURES:
         raise ValueError("owner_exposure_bounded_complete_sources_required")
@@ -210,10 +204,7 @@ def snapshot_tx(connection, path, policy_id, attempt_ids=None):
                 {k: row[k] for k in ATTEMPT_FIELDS}, native=native_projection(connection, path, row)
             )
         )
-    totals = connection.execute(
-        "SELECT COALESCE(SUM(request_counted),0),COALESCE(SUM(CASE WHEN status!='settled' THEN reserved_cost_micros ELSE 0 END),0),COALESCE(SUM(CASE WHEN status='settled' THEN actual_cost_micros ELSE 0 END),0) FROM quick_scan_budget_attempt WHERE policy_id=?",
-        (policy_id,),
-    ).fetchone()
+    totals = read_retained_money(connection, policy_id)
     return dict(
         protocol=SNAPSHOT,
         policy_id=policy_id,
@@ -227,16 +218,8 @@ def snapshot_tx(connection, path, policy_id, attempt_ids=None):
 
 
 def exposure_snapshot(path, policy, attempt_ids=None):
-    from contextlib import closing
-
-    from src.interfaces.quick_scan_work_values import (
-        budget_policy_projection as _budget_policy_projection,
-    )
-
-    normalized = _budget_policy_projection(policy)
-    view = ReadOnlyWorkView(path)
-    with closing(view.connect()) as connection:
-        connection.execute("BEGIN")
+    normalized = budget_policy_projection(policy)
+    with ReadOnlySQLiteEngine(path, validate_read_only_layout).snapshot() as connection:
         result = snapshot_tx(connection, path, normalized["policy_id"], attempt_ids)
         if result["policy_snapshot_sha256"] != normalized["policy_snapshot_sha256"]:
             raise ValueError("owner_exposure_policy_changed")
@@ -346,8 +329,6 @@ def validate_profile(cell):
     if profile["native_pack_group_sha256"] != {qid: group for qid in qids}:
         raise ValueError("owner_exposure_native_group_mismatch")
     limits = profile["resource_limits"]
-    from .quick_scan_owner_budget_continuation import NO_EXTERNAL_SEARCH_POLICY
-
     if (
         not isinstance(limits, dict)
         or limits.get("max_search_queries_per_session") != 0
@@ -558,10 +539,7 @@ def _proven_new_comparison(connection, control, work):
     ):
         return True
     prior = []
-    for row in connection.execute(
-        "SELECT cell_json,work_item_ids_json FROM quick_scan_owner_continuation_cell WHERE policy_id=?",
-        (control["snapshot"]["policy_id"],),
-    ):
+    for row in registered_cells_in_policy(connection, control["snapshot"]["policy_id"]):
         if work["work_item_id"] in json.loads(row["work_item_ids_json"]):
             prior.append(json.loads(row["cell_json"]))
     if len(prior) == 1:
@@ -577,17 +555,11 @@ def assert_independent(connection, control, confirmation_id=None):
     cell = control["cells"][0]
     subject = cell["subject_ref"]
     for qid in cell["question_ids"]:
-        work = connection.execute(
-            "SELECT w.* FROM work_item w WHERE w.entity_id=? AND w.question_id=? AND w.scope=? AND w.scope_id=? AND w.status NOT IN ('failed','result_ready','delivered') AND (EXISTS(SELECT 1 FROM attempt a WHERE a.work_item_id=w.work_item_id) OR EXISTS(SELECT 1 FROM quick_scan_question_pack_member m WHERE m.work_item_id=w.work_item_id))",
-            (subject["entity_id"], qid, subject["scope"], subject["scope_id"]),
-        ).fetchall()
+        work = prior_active_comparisons(connection, subject, qid)
         if any(not _proven_new_comparison(connection, control, row) for row in work):
             raise ValueError("owner_exposure_existing_native_members_require_original_resolution")
     key = digest(semantic_cell(cell))
-    old = connection.execute(
-        "SELECT confirmation_id FROM quick_scan_owner_continuation_cell WHERE policy_id=? AND cell_key=?",
-        (control["snapshot"]["policy_id"], key),
-    ).fetchone()
+    old = registered_semantic_owner(connection, control["snapshot"]["policy_id"], key)
     if old is not None and old[0] != confirmation_id:
         raise ValueError("owner_exposure_duplicate_semantic_comparison")
 

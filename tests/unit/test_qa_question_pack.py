@@ -519,8 +519,8 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
     session = Mock()
 
     def post(*args, **kwargs):
-        assert transport._WORK_BINDING.get() is None
-        assert transport._QUESTION_PACK_BINDING.get() is not None
+        assert transport.current_quick_scan_work_binding() is None
+        assert transport.current_quick_scan_question_pack_binding() is not None
         assert kwargs["json"]["thinking"] == {"type": "enabled"}
         assert kwargs["json"]["max_completion_tokens"] == 8192
         if partial == "uncertain_pending":
@@ -613,7 +613,7 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
             checkpoints[0]["attempt_id"]
             == batch.results[0].answer.metadata["execution"]["work_transport"]["work_attempt_id"]
         )
-    assert transport._QUESTION_PACK_BINDING.get() is None
+    assert transport.current_quick_scan_question_pack_binding() is None
     public = batch.to_quick_scan_dict(
         entity_id=identity["entity_id"],
         company_name="Synthetic Co",

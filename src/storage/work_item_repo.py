@@ -21,10 +21,15 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 
 
-def read_work_item(connection: SQLiteReadConnection, work_item_id: str) -> sqlite3.Row:
-    row: Optional[sqlite3.Row] = connection.execute(
+def find_work_item(connection: SQLiteReadConnection, work_item_id: str) -> sqlite3.Row | None:
+    row: sqlite3.Row | None = connection.execute(
         "SELECT * FROM work_item WHERE work_item_id=?", (work_item_id,)
     ).fetchone()
+    return row
+
+
+def read_work_item(connection: SQLiteReadConnection, work_item_id: str) -> sqlite3.Row:
+    row = find_work_item(connection, work_item_id)
     if row is None:
         raise KeyError("unknown work item")
     return row

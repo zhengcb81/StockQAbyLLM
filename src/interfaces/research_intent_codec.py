@@ -2,6 +2,15 @@
 
 import hashlib
 import json
+from dataclasses import dataclass
+from typing import Literal
+
+
+@dataclass(frozen=True)
+class NativeIntentScope:
+    store: object
+    work_item_ids: tuple[str, ...]
+    kind: Literal["work", "pack"]
 
 
 def encode_intent(value):

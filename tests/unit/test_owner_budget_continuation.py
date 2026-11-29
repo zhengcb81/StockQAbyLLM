@@ -492,14 +492,9 @@ def test_global_native_cell_unique_even_if_acceptance_reference_is_renamed(origi
             )
 
 
-def test_caller_callback_is_not_an_original_approved_owner():
-    from src.utils.quick_scan_work_transport import _OWNER_REFRESH_GUARD
-
-    token = _OWNER_REFRESH_GUARD.set(lambda: None)
-    try:
-        assert continuation._current_session() is None
-    finally:
-        _OWNER_REFRESH_GUARD.reset(token)
+def test_caller_callback_is_not_an_original_approved_owner(monkeypatch):
+    monkeypatch.setattr(continuation, "current_refresh_owner", lambda: lambda: None)
+    assert continuation._current_session() is None
 
 
 def test_initial_carrier_refuses_multiple_cells_even_different_labels(original):
