@@ -929,6 +929,14 @@ def test_company_scan_input_projection_is_detached_and_has_no_io(monkeypatch):
     assert not hasattr(projected, "check")
     port = lifecycle.company_scan_task_port()
     assert company_scan_inputs(port) == projected
+
+    class RegisteredInputPort:
+        def registered_research_work(self):
+            return lifecycle.registered_research_work()
+
+    # The original owner already seals the inputs. A projection needs that
+    # capability even when it has no route selection or execution methods.
+    assert company_scan_inputs(RegisteredInputPort()) == projected
     for name in ("_store", "_owner_refresh", "_observation_context", "registered_research_work"):
         with pytest.raises(AttributeError):
             getattr(port, name)

@@ -40,16 +40,26 @@ class CheckpointUnavailable(RuntimeError):
 
 
 @runtime_checkable
-class QuickScanWorkLifecyclePort(Protocol):
-    """Structural public surface implemented by Quick Scan lifecycle adapters."""
+class RegisteredWorkPort(Protocol):
+    """Read the existing StockQA-owned research binding."""
 
     def registered_research_work(self) -> Any: ...
+
+
+@runtime_checkable
+class CompanyRoutingPort(RegisteredWorkPort, Protocol):
+    """Select an approved original company route and report its existing work."""
 
     def company_scan_progress(self, question_ids: List[str]) -> dict: ...
 
     def company_scan_uses_native_search(self, *, recovery_only: bool = False) -> bool: ...
 
     def for_approved_company_route(self, route: dict, client: Any) -> Any: ...
+
+
+@runtime_checkable
+class QuestionExecutionPort(Protocol):
+    """Native question and question-pack hooks consumed by the answer engine."""
 
     def reference_question(self, question: Any) -> Any: ...
 
@@ -78,7 +88,15 @@ class QuickScanWorkLifecyclePort(Protocol):
     def project_question_pack_failure(self, execution: Dict[str, Any]) -> Dict[str, Any]: ...
 
 
+@runtime_checkable
+class QuickScanWorkLifecyclePort(CompanyRoutingPort, QuestionExecutionPort, Protocol):
+    """Compatibility contract for clients that use both route and execution roles."""
+
+
 __all__ = [
+    "CompanyRoutingPort",
+    "QuestionExecutionPort",
+    "RegisteredWorkPort",
     "QUICK_SCAN_WORK_LIFECYCLE_PROTOCOL",
     "QUICK_SCAN_WORK_LIFECYCLE_METHODS",
     "CheckpointUnavailable",

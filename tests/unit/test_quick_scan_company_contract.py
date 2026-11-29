@@ -232,7 +232,6 @@ def test_admitted_work_rejects_forged_lifecycle_and_mismatched_owner_store(monke
     )
     lifecycle = TestLifecyclePort()
     lifecycle.registered_research_work = lambda: work
-    monkeypatch.setattr(context, "QuickScanWorkLifecyclePort", TestLifecyclePort)
     monkeypatch.setattr(quick_scan_owner_refresh_api, "is_owner_refresh_port", lambda _value: False)
 
     with pytest.raises(ValueError, match="original_admitted_native_owner_required"):
@@ -260,7 +259,6 @@ def test_admitted_work_accepts_only_a_registered_owner_port_bound_to_its_store(m
     work = SimpleNamespace(owner=owner, store=store, transport_managed=True)
     lifecycle = TestLifecyclePort()
     lifecycle.registered_research_work = lambda: work
-    monkeypatch.setattr(context, "QuickScanWorkLifecyclePort", TestLifecyclePort)
     monkeypatch.setattr(
         quick_scan_owner_refresh_api, "is_owner_refresh_port", lambda value: value is owner
     )

@@ -13,7 +13,7 @@ from src.interfaces.quick_scan_company import (
     COMPANY_SCAN_CONTRACT_PROTOCOL,
     CompanyScanContract,
 )
-from src.interfaces.quick_scan_lifecycle import QuickScanWorkLifecyclePort
+from src.interfaces.quick_scan_lifecycle import RegisteredWorkPort
 
 COMPANY_SCAN_TASK_PORT_PROTOCOL = "stockqa.company_scan_task_port/1.0.0"
 
@@ -23,7 +23,7 @@ class CompanyScanTaskPort:
 
     __slots__ = ("__lifecycle",)
 
-    def __init__(self, lifecycle: QuickScanWorkLifecyclePort) -> None:
+    def __init__(self, lifecycle: RegisteredWorkPort) -> None:
         self.__lifecycle = lifecycle
 
     def inputs(self):
@@ -43,7 +43,7 @@ class CompanyScanTaskPort:
 
 
 def _admitted_work(lifecycle):
-    if not isinstance(lifecycle, QuickScanWorkLifecyclePort):
+    if not isinstance(lifecycle, RegisteredWorkPort):
         raise ValueError("original_native_lifecycle_required")
     try:
         work = lifecycle.registered_research_work()

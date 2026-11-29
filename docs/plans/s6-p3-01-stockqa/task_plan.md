@@ -57,3 +57,7 @@ Read-only run items, delivery catalog, answer and original transmit projections 
 The SQLite owner runs one version-ordered migration plan and publishes the result inside the same transaction. Early DDL and schema identifiers remain with that owner. The current module continues to supply the existing historical validation and extension catalog while the remaining journal owners are extracted.
 
 Next split working lifecycle and owner-refresh capabilities by their real consumers. Keep original owner authority and narrow the checks to the operation at hand. Use native C06, workload and recovery regressions before widening the integration set.
+
+## Consumer capabilities checkpoint
+
+The original company inputs, route coordinator and question engine now consume their own contracts. Existing clients can still use the aggregate compatibility contract. Continue applying the same design to the refresh session's owner-specific registration, dispatch, source and recovery responsibilities.

@@ -46,3 +46,8 @@
 
 - The previous initializer duplicated version decisions and stamped the final schema after each intermediate change. A native trace exposed 21 assignments for v6. The SQLite owner now locks, validates the source, executes applicable steps in version order and assigns the terminal version once. Failed steps restore the old schema and history.
 - Data transformations remain scoped to their actual version. Legacy budget truth, original C06 deliveries, unknown consumer authority and exact checkpoint contents are preserved. The work facade supplies the existing catalog and validation without opening a second store.
+
+## Narrow lifecycle consumers
+
+- The old lifecycle interface required a projection to supply all 16 operations. An authentic projected original binding was rejected before the owner accepted it. The reader now requires its original registration value. The engine and routing consumers depend on separate typed surfaces and no longer demand unrelated capabilities.
+- Existing original owner, store and immutable context checks still govern accepted input. The aggregate compatibility type remains for clients that explicitly use both roles. The production call sites no longer use it as their admission rule.

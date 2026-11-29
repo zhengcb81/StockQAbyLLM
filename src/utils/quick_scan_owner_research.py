@@ -1,7 +1,7 @@
 """Original approved owner -> shared Company Runner service seams.
 
 This module sends no HTTP and creates no ledger. It composes the public
-QuickScanWorkLifecyclePort, approved action, LLMClient and original transport.
+the original registered work, question execution, LLMClient and owner transport.
 Native search/evidence and research continuation must be supported by those
 original services; absence is a refusal, never manufactured permission.
 """
@@ -15,7 +15,10 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 
 from src.core.models import Answer, QAResult, Question
-from src.interfaces.quick_scan_lifecycle import QuickScanWorkLifecyclePort
+from src.interfaces.quick_scan_lifecycle import (
+    QuestionExecutionPort,
+    RegisteredWorkPort,
+)
 from src.interfaces.quick_scan_work_values import (
     budget_policy_projection,
     quick_scan_receipt_sha256,
@@ -281,8 +284,10 @@ class OwnerResearchServices:
         request_scope=None,
         original_endpoint_profiles=None,
     ):
-        if not isinstance(lifecycle, QuickScanWorkLifecyclePort) or not isinstance(
-            client, LLMClient
+        if (
+            not isinstance(lifecycle, RegisteredWorkPort)
+            or not isinstance(lifecycle, QuestionExecutionPort)
+            or not isinstance(client, LLMClient)
         ):
             raise OwnerResearchRejected("original_lifecycle_and_client_required")
         try:

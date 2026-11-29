@@ -15,7 +15,7 @@ from src.core.models import Answer, QABatchResult, QAResult, Question
 from src.interfaces.progress_reporter import ProgressReporter
 from src.interfaces.quick_scan_lifecycle import (
     CheckpointUnavailable,
-    QuickScanWorkLifecyclePort,
+    QuestionExecutionPort,
 )
 from src.interfaces.search_provider import SearchProvider
 from src.interfaces.transport_outcome import (
@@ -245,7 +245,7 @@ class QAEngine:
         search_provider: SearchProvider,
         answer_generator: Optional[AnswerGenerator] = None,
         progress_reporter: Optional[ProgressReporter] = None,
-        work_item_lifecycle: Optional[QuickScanWorkLifecyclePort] = None,
+        work_item_lifecycle: Optional[QuestionExecutionPort] = None,
     ):
         """初始化 Q&A 引擎。
 

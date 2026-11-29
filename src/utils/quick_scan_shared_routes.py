@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import copy
 
-from src.interfaces.quick_scan_lifecycle import QuickScanWorkLifecyclePort
+from src.interfaces.quick_scan_lifecycle import CompanyRoutingPort
 
 KNOWN_FAILURES = frozenset(
     {"authentication_rejected", "model_or_endpoint_unavailable", "quota_exhausted", "rate_limited"}
@@ -61,7 +61,7 @@ def _company_task_snapshot(task):
 
 
 def routed_lifecycle(lifecycle, route, client):
-    if not isinstance(lifecycle, QuickScanWorkLifecyclePort):
+    if not isinstance(lifecycle, CompanyRoutingPort):
         raise ValueError("shared_company_original_owner_required")
     return lifecycle.for_approved_company_route(route, client)
 

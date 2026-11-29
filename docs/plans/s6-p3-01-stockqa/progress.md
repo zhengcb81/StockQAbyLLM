@@ -52,3 +52,9 @@
 - Prior candidate c36f25d3c212c5e5a4e0c03e6ffdc4a90a638382 passed the actual pre-commit hooks and holds the archive proof.
 - C:/Temp/s6a/qa31-proof/migration-version-red.xml caught 21 assignments of the final version during a genuine v6-to-current SQLite upgrade. The new migration owner uses an ordered catalog and sets the version once, after applying the steps and before the same commit. Existing current-schema validation stays read-only.
 - C:/Temp/s6a/qa31-proof/migration-owner-green.xml records 228 passed on Windows, including failure rollback, original historical rows and ACK continuity, native owner boundaries, live WAL and unchanged static scanning. Source data was exercised only through isolated fixtures.
+
+## Native lifecycle consumer contracts
+
+- Prior candidate b7d1503a8c7b66e39789d077f7a0ec16d812aeb8 passed the original applicable hooks and contains the atomic native schema migration owner.
+- C:/Temp/s6a/qa31-proof/lifecycle-consumer-port-red.xml reproduces a read projection rejecting original approved inputs solely because their adapter cannot send or select routes.
+- C:/Temp/s6a/qa31-proof/lifecycle-consumer-port-green.xml records 133 passed on Windows. It covers original capability admission, mismatched owner and store rejection, open and recovered routes, answer-engine workflows, the original compatibility protocol and source boundaries. No network or production dispatch was used.
