@@ -567,6 +567,17 @@ def _canonical_bindings(source_binding_ref: str, source_binding_refs: Sequence[s
     return json.dumps(sorted(refs), ensure_ascii=True, separators=(",", ":"))
 
 
+def validate_positive_number(value: object, label: str, *, maximum: float) -> float:
+    if type(value) is not int and type(value) is not float:
+        raise ValueError(f"invalid {label}")
+    if not math.isfinite(value):
+        raise ValueError(f"invalid {label}")
+    number = float(value)
+    if number <= 0 or number > maximum:
+        raise ValueError(f"invalid {label}")
+    return number
+
+
 ENTITY_ID = _ENTITY_ID
 BINDING_ID = _BINDING_ID
 budget_policy_projection = _budget_policy_projection

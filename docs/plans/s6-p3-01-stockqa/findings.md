@@ -86,3 +86,9 @@
 
 - Provider dispatch previously owned question file parsing, frozen manifest and original authority binding, external search file interpretation, terminal summaries and report publication. Its consumers now use the corresponding actual owners while the coordinator holds only the prepared inputs, native policy result and output context.
 - Partial original output is saved with its scope and returns the original failure status. External search planning checks the real subject, period identity and question set before any reservation. Non-external and external receipt paths keep separate data and callable bindings.
+
+## Native logical work owner
+
+The application-facing WorkStore previously contained SQL for creating and attaching logical work, fencing leases, expiring attempts and cancelling work items. Its row-key comparison also matched the proposed fields indirectly through locals. Moving these decisions into the SQLite owner shares the existing writer transaction and records each resulting event atomically. Native tests prove rollback of a failed original refresh binding and distinguish an unsent expired lease from an immutable original send intent.
+
+The broad affected selections reached Windows timeouts during existing refresh and identity contract cases. The targeted lifecycle and complete C06/edge groups finished; both scopes are recorded separately.

@@ -96,6 +96,111 @@ def _prepared(
     )
 
 
+def test_native_work_owner_owns_creation_recovery_and_lease_fencing(tmp_path):
+    from functools import partial
+
+    from src.storage.sqlite_engine import WriteSQLiteEngine
+    from src.storage.work_item_repo import (
+        WorkItemRepository,
+        assert_work_lease,
+        claim_pending,
+    )
+    from src.utils.quick_scan_owner_refresh_journal import (
+        api_owner_refresh_journal_bind,
+    )
+
+    clock = [1_800_000_000.0]
+    store = _store(tmp_path, clock)
+    engine = WriteSQLiteEngine(store.path, create=False)
+    owner = WorkItemRepository(
+        partial(engine.transaction, engine.connect),
+        lambda: clock[0],
+        api_owner_refresh_journal_bind,
+    )
+    created = owner.create_or_attach(**_spec(), run_id="RUN_1", scan_id="SCAN_1")
+    attached = owner.create_or_attach(**_spec(), run_id="RUN_2", scan_id="SCAN_2")
+    work_id = created["work_item_id"]
+    assert attached["work_item_id"] == work_id
+    assert len(store.list_run_refs(work_id)) == 2
+
+    with closing(engine.connect()) as raw:
+        with pytest.raises(RuntimeError, match="requires the owner transaction"):
+            claim_pending(raw, work_id, 2, clock[0])
+    assert store.get_item(work_id)["status"] == "pending"
+
+    first_lease = owner.claim(work_id, lease_seconds=2)
+    assert first_lease is not None
+    assert owner.claim(work_id, lease_seconds=2) is None
+    with pytest.raises(WorkConflictError, match="only pending work"):
+        owner.cancel_pending(work_id)
+    clock[0] += 2
+    assert owner.recover_expired(work_id) == "pending"
+    next_lease = owner.claim(work_id, lease_seconds=2)
+    assert next_lease is not None
+    assert next_lease.lease_epoch == first_lease.lease_epoch + 1
+    with pytest.raises(LeaseFencedError):
+        assert_work_lease(store.get_item(work_id), first_lease, clock[0])
+    assert_work_lease(store.get_item(work_id), next_lease, clock[0])
+
+    prepared = _prepared(store, work_id, next_lease)
+    store.mark_send_intent(work_id, next_lease, prepared["attempt_id"])
+    clock[0] += 2
+    assert owner.recover_expired(work_id) == "uncertain"
+    assert owner.claim(work_id, lease_seconds=2) is None
+    assert store.get_item(work_id)["uncertain_attempt_id"] == prepared["attempt_id"]
+    assert store.list_attempts(work_id)[0]["phase"] == "send_intent"
+
+    other = owner.create_or_attach(**_spec(generation=2), run_id="RUN_1", scan_id="SCAN_1")
+    other_id = other["work_item_id"]
+    assert owner.cancel_pending(other_id) == "cancelled"
+    assert owner.cancel_pending(other_id) == "cancelled"
+    assert owner.claim(other_id, lease_seconds=2) is None
+    assert [event["event_type"] for event in store.list_events(other_id)] == [
+        "created",
+        "attached_run",
+        "cancelled",
+    ]
+
+
+def test_native_work_owner_rolls_back_failed_refresh_binding_with_item_and_events(tmp_path):
+    from functools import partial
+
+    from src.storage.sqlite_engine import WriteSQLiteEngine
+    from src.storage.work_item_repo import WorkItemRepository
+
+    clock = [1_800_000_000.0]
+    store = _store(tmp_path, clock)
+    engine = WriteSQLiteEngine(store.path, create=False)
+    transaction = partial(engine.transaction, engine.connect)
+    seen_work_items = []
+
+    def reject_binding(connection, item, binding, *, new_item, now):
+        assert connection.in_transaction
+        assert new_item
+        assert now == clock[0]
+        assert binding == {"approval": "test"}
+        seen_work_items.append(item["work_item_id"])
+        raise WorkConflictError("invalid original refresh binding")
+
+    owner = WorkItemRepository(transaction, lambda: clock[0], reject_binding)
+    with pytest.raises(WorkConflictError, match="invalid original refresh binding"):
+        owner.create_or_attach(
+            **_spec(),
+            run_id="RUN_1",
+            scan_id="SCAN_1",
+            owner_refresh_binding={"approval": "test"},
+        )
+    rolled_back = seen_work_items[0]
+    with pytest.raises(KeyError, match="unknown work item"):
+        store.get_item(rolled_back)
+    attached = owner.create_or_attach(**_spec(), run_id="RUN_1", scan_id="SCAN_1")
+    assert attached["work_item_id"] != rolled_back
+    assert [event["event_type"] for event in store.list_events(attached["work_item_id"])] == [
+        "created",
+        "attached_run",
+    ]
+
+
 def test_same_logical_item_attaches_two_runs_without_model_in_primary_key(tmp_path):
     clock = [1_800_000_000.0]
     store = _store(tmp_path, clock)

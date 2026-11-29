@@ -103,3 +103,10 @@
 - C:/Temp/s6a/qa31-proof/company-run-io-final.xml records 77 passed after a cycle discovered by the unchanged source checker was removed. The initial extraction imported the Question DTO through the application package, so the real composition root now supplies that runtime type. No static waiver changed.
 - C:/Temp/s6a/qa31-proof/company-run-io-external-final.xml records 43 passed after keeping the original receipt function independent of the prepared receipt value. It includes the real runner's offline external evidence, complete C06 body and bound source mismatch with zero reservations.
 - C:/Temp/s6a/qa31-proof/m10-company-io-final-metrics.json measures largest function 596 and individual port 13. The 55-member runtime component, 17 SQL waivers and largest file 5095 remain open. No released repository or paid service changed.
+
+## Native work item transaction ownership
+
+- Prior candidate 854b33850c1976577d8352347800bd2771b2f415 passed the original applicable hooks for company input and output boundaries.
+- C:/Temp/s6a/qa31-proof/work-owner-red.xml shows the missing independent work state owner. C:/Temp/s6a/qa31-proof/work-owner-lifecycle.xml records seven Windows passes including independent actual SQLite transactions, prior-lease fencing and preserved original send intent. C:/Temp/s6a/qa31-proof/work-owner-contracts.xml records 46 additional passes across complete C06 sealing, public API compatibility and unchanged boundary checks.
+- Broader combined selections timed out and have no passing receipt. No real provider call, acquisition or spend was made.
+- C:/Temp/s6a/qa31-proof/work-owner-c16-metrics.json reports a 365-line native work-item repository and reduces the largest production file from 5095 to 4880 lines. The measured SCC remains 55 nodes, and 17 raw SQL waivers remain.

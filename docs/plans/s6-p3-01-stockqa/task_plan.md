@@ -93,3 +93,9 @@ The single-company coordinator delegates model config, original route and budget
 Questionnaire preparation, bound external search policy and result publication have their own implementations and tests. The actual company coordinator now delegates file and report processing and operates within the individual function size target.
 
 Continue the work ledger owners, remaining cross-layer SQL and runtime dependency cycles, original host composition and release. Reuse the final isolated current-source scanner and original owner PWF when checking acceptance.
+
+## Logical work state ownership
+
+Logical work creation, refresh attachment, native leases and pending cancellation now execute through the dedicated work-item repository. WorkStore retains the released operations and shares its real transaction with refresh group claim. The lower claim helper requires that transaction before recording any state change.
+
+Continue dependency direction at the original refresh admission input boundary, where reading identity still imports the company runner. The broader storage split, exact release proof and cycle removal remain open.
