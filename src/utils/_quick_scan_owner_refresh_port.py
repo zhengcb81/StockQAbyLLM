@@ -9,12 +9,13 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 
 from src.interfaces.quick_scan_owner_refresh import (
     OwnerRefreshInputPort,
+    OwnerRefreshRoutingPort,
     OwnerRefreshRuntimeProjection,
     OwnerRefreshSnapshot,
 )
-from src.interfaces.quick_scan_work_values import budget_policy_projection
 
 from ._quick_scan_owner_input_port import OwnerInputSources
+from ._quick_scan_owner_routing_port import OwnerRoutingPolicy
 from .quick_scan_owner_process_env import system_subprocess_env
 
 if TYPE_CHECKING:
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 class _OwnerRefreshPort:
     """A native refresh owner's lifetime and operations, held by its own port."""
 
-    __slots__ = ("__owner", "__inputs", "__weakref__")
+    __slots__ = ("__owner", "__inputs", "__routing", "__weakref__")
 
     def __init__(self, owner) -> None:
         from .quick_scan_owner_refresh import OwnerRefreshSession
@@ -33,7 +34,9 @@ class _OwnerRefreshPort:
         if not isinstance(owner, (OwnerRefreshSession, ApprovedRefreshSession)):
             raise ValueError("original_owner_refresh_session_required")
         self.__owner = owner
-        self.__inputs = OwnerInputSources(owner, approved=isinstance(owner, ApprovedRefreshSession))
+        approved = isinstance(owner, ApprovedRefreshSession)
+        self.__inputs = OwnerInputSources(owner, approved=approved)
+        self.__routing = OwnerRoutingPolicy(owner, approved=approved)
 
     def __reduce__(self):
         raise TypeError("owner refresh port cannot be serialized")
@@ -318,41 +321,20 @@ class _OwnerRefreshPort:
                     raise
                 raise ValueError("owner_refresh_work_scope_mismatch") from error
 
-    def assert_budget_policy(self, policy) -> None:
-        owner = self.__owner
-        if not _is_approved(owner):
-            raise ValueError("owner_refresh_approved_budget_policy_required")
-        from .quick_scan_result_outbox import canonical_bytes
+    def routing_policy(self) -> OwnerRefreshRoutingPort:
+        return self.__routing
 
-        if canonical_bytes(budget_policy_projection(policy)) != canonical_bytes(
-            budget_policy_projection(owner.service.budget)
-        ):
-            raise ValueError("approved_budget_policy_required")
+    def assert_budget_policy(self, policy) -> None:
+        self.__routing.assert_budget_policy(policy)
 
     def routing_fingerprints(self):
-        snapshot = self.snapshot()
-        from .quick_scan_result_outbox import canonical_sha256
-
-        return {
-            question_id: canonical_sha256(
-                {
-                    "subject_key": snapshot.plan["subject_key"],
-                    "request_identity_key": row["request_identity_key"],
-                }
-            )
-            for question_id, row in snapshot.fields.items()
-            if row.get("request_identity_key")
-        }
+        return self.__routing.routing_fingerprints()
 
     def assert_provider_model(self, provider, model) -> None:
-        self.__approved().assert_provider_model(provider, model)
+        self.__routing.assert_provider_model(provider, model)
 
     def execution_routes(self, policy=None):
-        owner = self.__owner
-        operation = getattr(owner, "execution_routes", None)
-        if not callable(operation):
-            raise ValueError("approved_owner_execution_routes_required")
-        return copy.deepcopy(operation(policy))
+        return self.__routing.execution_routes(policy)
 
     def binding(self, question_id, **kwargs):
         return copy.deepcopy(self.__owner.binding(question_id, **kwargs))
@@ -389,10 +371,7 @@ class _OwnerRefreshPort:
         return self.__approved().assert_execution_controls(**kwargs)
 
     def assert_executor_policy(self, config_file, policy, **kwargs):
-        operation = getattr(self.__owner, "assert_executor_policy", None)
-        if not callable(operation):
-            raise ValueError("approved_owner_executor_policy_required")
-        return operation(config_file, policy, **kwargs)
+        return self.__routing.assert_executor_policy(config_file, policy, **kwargs)
 
     def restore_registered_checkpoint(self, question, *, store):
         return self.__approved().restore_registered_checkpoint(question, store=store)
@@ -474,6 +453,12 @@ def owner_input_sources(owner_port) -> OwnerRefreshInputPort:
     if not is_owner_refresh_port(owner_port):
         raise ValueError("owner_refresh_port_required")
     return owner_port.input_sources()
+
+
+def owner_routing_policy(owner_port) -> OwnerRefreshRoutingPort:
+    if not is_owner_refresh_port(owner_port):
+        raise ValueError("owner_refresh_port_required")
+    return owner_port.routing_policy()
 
 
 def original_semantic_resources(owner_port, context):

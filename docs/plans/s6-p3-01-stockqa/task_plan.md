@@ -65,3 +65,7 @@ The original company inputs, route coordinator and question engine now consume t
 ## Original input capability checkpoint
 
 Prompt and company-contract callers consume the original owner's read-only identity, input references and frozen semantic resources. The compatibility facade delegates to the same role. The next boundary is live transport and paid continuation authority. Move the actual bound reservation scope into its transaction and keep cold recovery independent of send permission.
+
+## Routing authority checkpoint
+
+Original route and budget assertions are owned by a dedicated capability. The role reads the two fields used by the existing route fingerprint. Continue extracting the original recovery and live send capabilities. Keep old compatibility methods until the corresponding consumers use their explicit roles.

@@ -70,6 +70,7 @@ from src.utils.logger import (
 from src.utils.quick_scan_cost_resolver import QuickScanCostResolver
 from src.utils.quick_scan_owner_refresh_api import (
     owner_input_sources,
+    owner_routing_policy,
     validate_owner_refresh_session,
 )
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
@@ -453,9 +454,10 @@ class QuickScanWorkLifecycle:
         if len(target_matches) != 1:
             raise ValueError("shared_company_unapproved_route")
         if not owner_projection.recovery_only:
-            if route not in owner.execution_routes(self._budget_policy):
+            routing = owner_routing_policy(owner)
+            if route not in routing.execution_routes(self._budget_policy):
                 raise ValueError("shared_company_unapproved_route")
-            owner.assert_provider_model(client.provider_name, client.model)
+            routing.assert_provider_model(client.provider_name, client.model)
         target = target_matches[0]
         if (client.provider_name, client.model) != (target["provider"], target["model"]):
             raise ValueError("shared_company_original_client_mismatch")
@@ -3133,7 +3135,7 @@ class LLMRunner:
                         for qid, row in owner_snapshot.fields.items()
                         if type(row.get("generation")) is int
                     }
-                    routing_overrides = owner_session.routing_fingerprints()
+                    routing_overrides = owner_routing_policy(owner_session).routing_fingerprints()
                     print(json.dumps(owner_snapshot.plan, ensure_ascii=False, sort_keys=True))
                 if approved_session is None:
                     run_id = "run-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())

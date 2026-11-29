@@ -56,3 +56,8 @@
 
 - The owner refresh handle gave read-only input consumers access to dispatch and history operations. Actual source projection now runs in a typed native role, extracted from the old implementation. The owner facade still preserves its original input calls for existing customers.
 - A matching original bundle with extra optional metadata was rejected just because the set was larger. The role now verifies the declared original files and returns only their stable hashes and context. Additional owner files do not expand authority or appear in the projection.
+
+## Original route authority
+
+- The original route hash only uses the subject key and one request identity per question. It formerly called the whole owner snapshot, deep-copying input bundles and interpretation state. The native route role reads the exact required fields and retains the original canonical bytes rule.
+- Routing and budgeting are separate from raw source data, work claiming and recovery. The current owner policy and provider checks still use the actual original session. The legacy facade delegates to the same role.

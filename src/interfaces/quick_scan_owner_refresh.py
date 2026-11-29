@@ -83,8 +83,24 @@ class OwnerRefreshInputPort(Protocol):
     def original_semantic_resources(self, context: Mapping[str, Any]) -> Dict[str, Any]: ...
 
 
+class OwnerRefreshRoutingPort(Protocol):
+    """Original budget, route identity and executor-policy validation."""
+
+    def assert_budget_policy(self, policy: Mapping[str, Any]) -> None: ...
+
+    def routing_fingerprints(self) -> Dict[str, str]: ...
+
+    def assert_provider_model(self, provider: str, model: str) -> None: ...
+
+    def execution_routes(self, policy: Optional[Mapping[str, Any]] = None) -> list[dict]: ...
+
+    def assert_executor_policy(
+        self, config_file: Any, policy: Mapping[str, Any], **kwargs: Any
+    ) -> None: ...
+
+
 @runtime_checkable
-class QuickScanOwnerRefreshPort(OwnerRefreshInputPort, Protocol):
+class QuickScanOwnerRefreshPort(OwnerRefreshInputPort, OwnerRefreshRoutingPort, Protocol):
     """Versioned integration seam for refresh approval and recovery workflows."""
 
     def snapshot(self) -> OwnerRefreshSnapshot: ...
@@ -96,14 +112,6 @@ class QuickScanOwnerRefreshPort(OwnerRefreshInputPort, Protocol):
     def is_bound_to_path(self, path: Any) -> bool: ...
 
     def assert_work_item_scope(self, store: Any, work_item_ids: Tuple[str, ...]) -> None: ...
-
-    def assert_budget_policy(self, policy: Mapping[str, Any]) -> None: ...
-
-    def routing_fingerprints(self) -> Dict[str, str]: ...
-
-    def assert_provider_model(self, provider: str, model: str) -> None: ...
-
-    def execution_routes(self, policy: Optional[Mapping[str, Any]] = None) -> list[dict]: ...
 
     def binding(self, question_id: str, **kwargs: Any) -> Optional[dict]: ...
 
@@ -127,10 +135,6 @@ class QuickScanOwnerRefreshPort(OwnerRefreshInputPort, Protocol):
 
     def assert_execution_controls(self, **kwargs: Any) -> None: ...
 
-    def assert_executor_policy(
-        self, config_file: Any, policy: Mapping[str, Any], **kwargs: Any
-    ) -> None: ...
-
     def restore_registered_checkpoint(self, question: Any, *, store: Any) -> Optional[dict]: ...
 
     def recover_received_checkpoints(self, **kwargs: Any) -> dict: ...
@@ -147,6 +151,7 @@ __all__ = [
     "QUICK_SCAN_OWNER_REFRESH_RUNTIME_PORT_PROTOCOL",
     "OwnerRefreshSnapshot",
     "OwnerRefreshInputPort",
+    "OwnerRefreshRoutingPort",
     "OwnerRefreshRuntimeProjection",
     "QuickScanOwnerRefreshRuntimePort",
     "QuickScanOwnerRefreshPort",

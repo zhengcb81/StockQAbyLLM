@@ -131,6 +131,33 @@ def test_runtime_projection_does_not_deepcopy_bundle_or_native_context():
     assert not hasattr(projection, "observation_context")
 
 
+def test_routing_scope_reads_only_original_route_fields():
+    from src.utils.quick_scan_result_outbox import canonical_sha256
+
+    class ForbiddenDeepcopyDict(dict):
+        def __deepcopy__(self, memo):
+            raise AssertionError("routing cannot read the full owner bundle")
+
+    owner = _approved_owner(object())
+    owner.plan["subject_key"] = "SUBJECT"
+    owner.fields["Q1"]["request_identity_key"] = "BOUND_REQUEST"
+    owner.bundle = ForbiddenDeepcopyDict(owner.bundle)
+    port = adapt_owner_refresh(owner)
+
+    expected = {
+        "Q1": canonical_sha256({"subject_key": "SUBJECT", "request_identity_key": "BOUND_REQUEST"})
+    }
+    assert port.routing_fingerprints() == expected
+    routing = quick_scan_owner_refresh_api.owner_routing_policy(port)
+    assert routing.routing_fingerprints() == expected
+    for forbidden in ("store", "native_input_references", "claim_registered_question_batch"):
+        assert not hasattr(routing, forbidden)
+    with pytest.raises(ValueError, match="owner_refresh_port_required"):
+        quick_scan_owner_refresh_api.owner_routing_policy(
+            SimpleNamespace(routing_fingerprints=lambda: {})
+        )
+
+
 def test_work_item_scope_checks_original_registration_without_copying_bundle():
     class ForbiddenDeepcopyDict(dict):
         def __deepcopy__(self, memo):

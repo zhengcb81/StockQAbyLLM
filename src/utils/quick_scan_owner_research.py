@@ -1,7 +1,7 @@
 """Original approved owner -> shared Company Runner service seams.
 
-This module sends no HTTP and creates no ledger. It composes the public
-the original registered work, question execution, LLMClient and owner transport.
+This module composes original registered work, question execution, LLMClient
+and owner transport.
 Native search/evidence and research continuation must be supported by those
 original services; absence is a refusal, never manufactured permission.
 """
@@ -26,6 +26,7 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.providers.llm_client import LLMClient
 from src.utils.logger import log_native_refusal
+from src.utils.quick_scan_owner_refresh_api import owner_routing_policy
 from src.utils.quick_scan_result_outbox import canonical_sha256
 
 _logger = logging.getLogger(__name__)
@@ -295,6 +296,7 @@ class OwnerResearchServices:
         except ValueError as error:
             raise OwnerResearchRejected("original_registered_owner_required") from error
         owner = work.owner
+        routing = owner_routing_policy(owner)
         store = work.store
         owner_projection = _owner_runtime_projection(owner)
         recovery_only = owner_projection.recovery_only
@@ -302,7 +304,7 @@ class OwnerResearchServices:
             raise OwnerResearchRejected("original_metered_transport_required")
         if not recovery_only:
             try:
-                owner.assert_budget_policy(work.budget_policy)
+                routing.assert_budget_policy(work.budget_policy)
             except ValueError as error:
                 raise OwnerResearchRejected("approved_budget_policy_required") from error
         if not callable(getattr(store, "get_research_visible_output", None)):
@@ -319,10 +321,10 @@ class OwnerResearchServices:
             # the original native task, but it grants no dispatch capability.
             _assert_recovery_original_route(owner_projection, work, client)
         else:
-            owner.assert_provider_model(client.provider_name, client.model)
+            routing.assert_provider_model(client.provider_name, client.model)
             routes = [
                 r
-                for r in owner.execution_routes(work.budget_policy)
+                for r in routing.execution_routes(work.budget_policy)
                 if r["id"] == work.route_id and r["model"] == client.model
             ]
             if (
@@ -333,6 +335,7 @@ class OwnerResearchServices:
             ):
                 raise OwnerResearchRejected("approved_native_budget_route_required")
         self.lifecycle, self.client, self.owner = lifecycle, client, owner
+        self._routing = routing
         self.request_scope = copy.deepcopy(request_scope)
         self._request_scope_snapshot = copy.deepcopy(request_scope)
         task_contract, task_projection = _company_task_projection(task)
@@ -643,7 +646,7 @@ class OwnerResearchServices:
             raise OwnerResearchRejected("registered_runtime_inputs_changed") from error
         if not _owner_runtime_projection(self.owner).recovery_only:
             try:
-                self.owner.assert_budget_policy(work.budget_policy)
+                self._routing.assert_budget_policy(work.budget_policy)
             except ValueError as error:
                 raise OwnerResearchRejected("registered_runtime_inputs_changed") from error
         if (

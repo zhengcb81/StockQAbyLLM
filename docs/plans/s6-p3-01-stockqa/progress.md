@@ -64,3 +64,9 @@
 - Prior candidate b2c1c997490ff345d408f51cf142d50300be4d6a passed original applicable hooks and isolates real registration, routing and execution clients.
 - C:/Temp/s6a/qa31-proof/owner-source-role-red.xml and owner-source-extension-red.xml show the missing read-only capability and false refusal of one optional owner input extension. Existing prompt and company-contract calls now use a dedicated source role. It does not expose owner store, execution, or raw input operations.
 - C:/Temp/s6a/qa31-proof/owner-source-role-green.xml records 140 passed and three skips for unavailable optional IQS original scripts. A further 25 passed with the same three opt-in skips in owner-source-extension-green.xml cover safe additions and refusal when a required original is missing. The authorized source and data stay in the original owner.
+
+## Original routing capability
+
+- Prior candidate dc8e50a81d8a32c2d5cdec9537f384bd44b98e4d passed original native hooks and holds the source input-role proof.
+- C:/Temp/s6a/qa31-proof/owner-routing-role-red.xml reproduces route fingerprinting attempting a full owner bundle copy. Routing and paid research now use the independently typed original route and budget capability. The fingerprints are unchanged and the projection no longer needs unrelated files or state.
+- C:/Temp/s6a/qa31-proof/owner-routing-role-green.xml records 147 passed and three opt-in skips for absent isolated IQS scripts. It includes native owner validity, historical routing, fee controls, compatibility contracts and unchanged anti-trick tests. No provider work was started.
