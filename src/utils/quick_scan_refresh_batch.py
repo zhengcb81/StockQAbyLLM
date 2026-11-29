@@ -8,10 +8,9 @@ No lease, HTTP attempt, budget reservation or schema migration happens here.
 """
 
 import copy
-from contextlib import contextmanager
 
+from src.storage.work_schema_base import SCHEMA_VERSION
 from src.utils.quick_scan_result_outbox import canonical_bytes
-from src.utils.quick_scan_work_store import SCHEMA_VERSION, QuickScanWorkStore
 
 SPEC_FIELDS = {
     "entity_id",
@@ -29,16 +28,6 @@ SPEC_FIELDS = {
     "routing_fingerprint",
     "owner_refresh_binding",
 }
-
-
-class _TransactionView(QuickScanWorkStore):
-    def __init__(self, store, connection):
-        # No base initializer/DDL. One outer original transaction owns this.
-        self.path, self.clock, self.connection = store.path, store.clock, connection
-
-    @contextmanager
-    def _transaction(self):
-        yield self.connection
 
 
 def _validated_specs(specifications):
@@ -76,11 +65,12 @@ def _validated_specs(specifications):
     return specs
 
 
-def _attach_validated_specs(store, connection, specs, *, run_id, scan_id):
-    view = _TransactionView(store, connection)
+def _attach_validated_specs(store, specs, *, run_id, scan_id):
     items = []
     for spec in specs:
-        row = view.create_or_attach(**spec, run_id=run_id, scan_id=scan_id)
+        # The native WorkStore owns the outer transaction. Its nested
+        # work-item repository uses that same connection and a savepoint.
+        row = store.create_or_attach(**spec, run_id=run_id, scan_id=scan_id)
         items.append(
             dict(
                 work_item_id=row["work_item_id"],
@@ -103,7 +93,7 @@ def attach_owner_refresh_batch(store, specifications, *, run_id, scan_id, rechec
             raise ValueError("refresh_batch_executor_schema_unavailable")
         store.validate_schema(connection, schema_version=SCHEMA_VERSION)
         recheck()
-        items = _attach_validated_specs(store, connection, specs, run_id=run_id, scan_id=scan_id)
+        items = _attach_validated_specs(store, specs, run_id=run_id, scan_id=scan_id)
         recheck()
     return dict(
         protocol="stockqa.refresh_batch_registration/1.0.0",
@@ -159,7 +149,7 @@ def register_refresh_action(
         recheck("fresh_registration")
         items = (
             _attach_validated_specs(
-                store, connection, _validated_specs(original_specs), run_id=run_id, scan_id=scan_id
+                store, _validated_specs(original_specs), run_id=run_id, scan_id=scan_id
             )
             if original_specs
             else []

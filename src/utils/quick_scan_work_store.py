@@ -102,7 +102,11 @@ from src.storage.research_intent_repo import (
     insert_research_intent,
 )
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine as ReadOnlySQLiteEngine
-from src.storage.sqlite_engine import WriteSQLiteEngine, open_owned_read_connection
+from src.storage.sqlite_engine import (
+    WriteSQLiteEngine,
+    open_owned_read_connection,
+    open_owned_read_snapshot,
+)
 from src.storage.uncertain_budget_repo import amend_research_budget, seal_uncertain
 from src.storage.work_archive_repo import WorkArchiveQueries
 from src.storage.work_item_repo import (
@@ -182,10 +186,15 @@ class WorkLedgerReadQueries:
     retains initialization, migrations, mutation and writer transactions.
     """
 
-    def __init__(self, open_query_connection: Callable[[], CloseableSQLiteReader]) -> None:
+    def __init__(
+        self,
+        open_query_connection: Callable[[], CloseableSQLiteReader],
+        open_snapshot_connection: Callable[[], CloseableSQLiteReader],
+    ) -> None:
         self.__open_query_connection = open_query_connection
+        self.__open_snapshot_connection = open_snapshot_connection
         self.__research_intent_queries = ResearchIntentQueries(open_query_connection)
-        self.__archive = WorkArchiveQueries(open_query_connection, self.checkpoint_record)
+        self.__archive = WorkArchiveQueries(open_snapshot_connection, self.checkpoint_record)
 
     def get_standard_answer(self, work_item_id: str) -> Optional[dict]:
         return self.__archive.get_standard_answer(work_item_id)
@@ -237,9 +246,7 @@ class WorkLedgerReadQueries:
     def read_committed_question_pack(self, pack_id: str) -> dict | None:
         """Read a stable original pack using the current query capability."""
         _safe(pack_id, "pack_id")
-        with closing(self.__open_query_connection()) as connection:
-            if not connection.in_transaction:
-                connection.execute("BEGIN")
+        with closing(self.__open_snapshot_connection()) as connection:
             result: dict | None = read_question_pack(connection, pack_id)
             return result
 
@@ -461,9 +468,7 @@ class WorkLedgerReadQueries:
         self, attempt_id: str, original_receipt: dict, proof: dict
     ) -> dict | None:
         """Verify the physical response and external-use proof in the owner."""
-        with closing(self.__open_query_connection()) as connection:
-            if not connection.in_transaction:
-                connection.execute("BEGIN")
+        with closing(self.__open_snapshot_connection()) as connection:
             original = read_attempt_response(connection, attempt_id)
             if original is None or original["receipt"] != original_receipt:
                 raise WorkConflictError(
@@ -479,15 +484,13 @@ class WorkLedgerReadQueries:
         Absence is unavailable, never permission to resend. A corrupt or
         ambiguous record raises instead of returning replay-safe content.
         """
-        with closing(self.__open_query_connection()) as connection:
-            if not connection.in_transaction:
-                connection.execute("BEGIN")
+        with closing(self.__open_snapshot_connection()) as connection:
             return research_output_repo.read_visible_output(connection, reference)
 
     def get_quick_scan_budget_status(
         self, policy_id: str, *, include_isolation: bool = False
     ) -> dict:
-        with closing(self.__open_query_connection()) as connection:
+        with closing(self.__open_snapshot_connection()) as connection:
             return read_budget_status(
                 connection,
                 policy_id,
@@ -745,7 +748,7 @@ class WorkLedgerReadQueries:
         ):
             raise ValueError("owner_refresh_projection_invalid")
         result = {}
-        with closing(self.__open_query_connection()) as connection:
+        with closing(self.__open_snapshot_connection()) as connection:
             for qid in question_ids:
                 _safe(qid, "question_id")
                 binding = scope_bindings[qid]
@@ -755,14 +758,14 @@ class WorkLedgerReadQueries:
                 ).fetchall()
 
                 from .quick_scan_owner_refresh_journal import (
-                    api_owner_refresh_journal_checkpoint_successor as checkpoint_successor,
+                    api_owner_refresh_journal_projected_checkpoint_successor as projected_checkpoint_successor,
                 )
 
                 unresolved = [
                     row
                     for row in rows
                     if row["status"] in {"pending", "leased", "uncertain", "result_ready"}
-                    and checkpoint_successor(connection, row) is None
+                    and projected_checkpoint_successor(connection, row) is None
                 ]
                 row = (unresolved or rows or [None])[0]
                 if row is not None:
@@ -814,7 +817,10 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             self._initialize(connection)
 
     def _configure(self, path: Path, *, clock: Callable[[], float], create: bool) -> None:
-        super().__init__(lambda: open_owned_read_connection(self.path))
+        super().__init__(
+            lambda: open_owned_read_connection(self.path),
+            lambda: open_owned_read_snapshot(self.path),
+        )
         self.path = Path(path)
         self.clock = clock
         self.__writer = WriteSQLiteEngine(self.path, create=create)

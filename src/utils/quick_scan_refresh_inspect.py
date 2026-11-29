@@ -83,7 +83,7 @@ class ReadOnlyWorkView(WorkLedgerReadQueries):
         self.__engine = ReadOnlySQLiteEngine(path, self.__validate_snapshot)
         self.path = self.__engine.path
         self._clock = clock
-        super().__init__(self.__engine.connect)
+        super().__init__(self.__engine.connect, self.__engine.connect_snapshot)
 
     @staticmethod
     def __validate_snapshot(connection: SQLiteReadConnection) -> None:

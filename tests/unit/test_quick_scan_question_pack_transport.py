@@ -335,18 +335,18 @@ def test_group_rejects_conflicting_legacy_or_external_contexts(pack, conflict):
     with ExitStack() as stack:
         if conflict == "single":
             stack.enter_context(transport.bind_quick_scan_work(store, *members[0]))
+        elif conflict == "own-reservation":
+            stack.enter_context(
+                transport.bind_quick_scan_work(
+                    store, *members[0], budget_authority=transport.WorkBudgetAuthority.LEASE
+                )
+            )
+            assert transport.own_reservation_held()
         elif conflict == "format-repair":
             stack.enter_context(transport.bind_quick_scan_format_repair())
         else:
-            variable = (
-                transport._OWN_RESERVATION
-                if conflict == "own-reservation"
-                else transport._EXTERNAL_CONTEXT
-            )
-            token = variable.set(
-                True if conflict == "own-reservation" else {"mode": "external_context_only"}
-            )
-            stack.callback(variable.reset, token)
+            token = transport._EXTERNAL_CONTEXT.set({"mode": "external_context_only"})
+            stack.callback(transport._EXTERNAL_CONTEXT.reset, token)
         with pytest.raises(transport.QuickScanWorkPersistenceError):
             stack.enter_context(transport.bind_quick_scan_question_pack(store, members))
     assert _count(store, "attempt") == 0

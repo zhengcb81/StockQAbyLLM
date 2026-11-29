@@ -158,3 +158,11 @@ The utility adapter accepted an entire WorkStore to use a clock and obtain a val
 Visible JSON decoding and its privacy checks live in the interface layer and are shared by the provider and archive. The old versioned adapter remains a compatibility entry. Production provider, Store and session paths use the narrower interfaces directly. The observed persistence error can identify the provider attempt without the optional native ID. The original recovery index reconstructs both references and the pressure test checks the original single counted request.
 
 The existing visible-output body size and tool-count rules were carried forward. Their independent owning policy and the transport limits can be reviewed in the remaining M10 provider work. This slice changes ownership and cold replay, with the actual paid receipt and immutable database semantics intact.
+
+## Hosted offline execution exposed composed boundaries
+
+The 5be49e4 hosted Linux run reached the full standalone execution and had 68 failures after static checks. Work registration tried to use an uninitialized inherited WorkStore. The atomic batch now calls the original owner in its outer transaction. Work-item persistence uses that same connection through a savepoint. Explicit rollback and concurrent reuse tests cover the original stage boundaries.
+
+Read repositories cannot infer transaction ownership merely from SQLite's in_transaction bit. The storage engine now separately exposes owned snapshots and borrowed query capabilities. Cold archive, original attempt scope, question pack and fee projections use a snapshot supplied by their owner. An idle borrowed connection remains read-only and does not acquire or close another transaction.
+
+Received-only recovery no longer acquires new-send routing authority. New sends still use the registered session's typed routing policy. Updated fixtures exercise the actual recovery adapter and explicit optional peer boundary. Failure diagnostics identify AdmissionRejected by its canonical type instead of its old Python module string. A bad historical successor proof is recorded and leaves the original checkpoint visible. The native write and send guards continue to require a valid successor proof.

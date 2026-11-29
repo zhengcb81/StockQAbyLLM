@@ -615,9 +615,7 @@ def test_no_target_still_projects_original_unusable_source(tmp_path):
         "purpose",
     ],
 )
-def test_projection_mismatched_exact_target_binding_never_hides_old_source(
-    tmp_path, monkeypatch, field
-):
+def test_projection_mismatched_exact_target_binding_never_hides_old_source(tmp_path, field):
     import src.utils.quick_scan_owner_refresh_journal as journal
 
     store, clock, old, document, binding, spec, policy = controlled_successor_fixture(tmp_path)
@@ -629,16 +627,24 @@ def test_projection_mismatched_exact_target_binding_never_hides_old_source(
             "UPDATE work_item SET status='delivered' WHERE work_item_id=?",
             (target["work_item_id"],),
         )
-    native = journal.read
-
-    def different(con, wid):
-        result = native(con, wid)
-        if result and wid == target["work_item_id"]:
-            result = copy.deepcopy(result)
-            result["binding"]["owner_control"][field] = "different"
-        return result
-
-    monkeypatch.setattr(journal, "read", different)
+    native = store.get_owner_refresh_binding(target["work_item_id"])
+    damaged = copy.deepcopy(native["binding"])
+    damaged["owner_control"][field] = "different"
+    payload = journal.canonical(damaged)
+    digest = journal.sha(payload)
+    with store.transaction() as connection:
+        trigger = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE name='quick_scan_owner_refresh_no_update'"
+        ).fetchone()["sql"]
+        connection.execute("DROP TRIGGER quick_scan_owner_refresh_no_update")
+        connection.execute(
+            "UPDATE quick_scan_owner_refresh_binding "
+            "SET binding_key=?,binding_json=?,binding_sha256=? WHERE work_item_id=?",
+            ("ORF_" + digest, payload, digest, target["work_item_id"]),
+        )
+        connection.execute(trigger)
+    with pytest.raises((ValueError, WorkConflictError)):
+        store.get_owner_refresh_binding(target["work_item_id"])
     before = store.path.read_bytes()
     projection = store.owner_refresh_projection(
         entity_id=old["entity_id"],

@@ -27,8 +27,6 @@ class WorkArchiveQueries:
     @contextmanager
     def __snapshot(self) -> Iterator[SQLiteReadConnection]:
         with closing(self.__connect_read()) as connection:
-            if not connection.in_transaction:
-                connection.execute("BEGIN")
             yield connection
 
     def get_standard_answer(self, work_item_id: str) -> Optional[dict]:

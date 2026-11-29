@@ -399,7 +399,7 @@ def test_constructor_calls_readiness_before_any_dispatch(monkeypatch):
     # This is not an owner-admission positive or actual sender evidence.
     from src.providers.llm_client import LLMClient
     from src.runners.llm_runner import QuickScanWorkLifecycle
-    from src.utils import quick_scan_company_api
+    from src.utils import quick_scan_owner_research
     from tests.unit.test_quick_scan_budget import _policy
 
     budget = _policy(model="deepseek-flash")
@@ -449,7 +449,7 @@ def test_constructor_calls_readiness_before_any_dispatch(monkeypatch):
         assert operations == ("task_from_snapshot", "task_snapshot")
         return SimpleNamespace(task_from_snapshot=copy.deepcopy, task_snapshot=copy.deepcopy)
 
-    monkeypatch.setattr(quick_scan_company_api, "company_agent_public_api", public_api)
+    monkeypatch.setattr(quick_scan_owner_research, "company_agent_public_api", public_api)
     client = LLMClient(
         "SYNTHETIC-NOT-A-KEY",
         "deepseek-flash",

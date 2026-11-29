@@ -26,6 +26,17 @@ def open_owned_read_connection(path: Path) -> sqlite3.Connection:
         raise
 
 
+def open_owned_read_snapshot(path: Path) -> sqlite3.Connection:
+    """Start a read transaction on a new connection owned by the caller."""
+    connection = open_owned_read_connection(path)
+    try:
+        connection.execute("BEGIN")
+        return connection
+    except BaseException:
+        connection.close()
+        raise
+
+
 class WriteSQLiteEngine:
     """Own native writer setup, savepoints and the outer commit/rollback."""
 
@@ -328,12 +339,19 @@ class ReadOnlySQLiteEngine:
         return open_owned_read_connection(self.path)
 
     def connect(self) -> _Borrowed:
+        return self.__connect(snapshot=False)
+
+    def connect_snapshot(self) -> _Borrowed:
+        """Open a stable native read or borrow the existing owner capability."""
+        return self.__connect(snapshot=True)
+
+    def __connect(self, *, snapshot: bool) -> _Borrowed:
         source = self.__connection
         if isinstance(source, _Borrowed):
             return source._read_loan()
         if source is not None:
             return _Borrowed(source, writer_loan=self.__writer_loan)
-        connection = self.__open()
+        connection = open_owned_read_snapshot(self.path) if snapshot else self.__open()
         try:
             self.__validate(connection)
             return _Borrowed(connection, owns_connection=True)
@@ -345,8 +363,7 @@ class ReadOnlySQLiteEngine:
     def snapshot(self) -> Iterator[SQLiteReadConnection]:
         if self.__connection is not None:
             raise ValueError("refresh_inspection_transaction_already_active")
-        with closing(self.__open()) as connection:
-            connection.execute("BEGIN")
+        with closing(open_owned_read_snapshot(self.path)) as connection:
             self.__validate(connection)
             self.__connection = connection
             try:

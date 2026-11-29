@@ -6,6 +6,7 @@ import os
 import stat
 from pathlib import Path
 
+from src.interfaces.quick_scan_work_values import AdmissionRejected as AdmissionRejected
 from src.utils.quick_scan_result_outbox import strict_json_loads
 
 MAX_BYTES = 8 * 1024 * 1024
@@ -22,12 +23,6 @@ PATH_KEYS = ROOT_KEYS | {
     "runs_dir",
 }
 CONFIG_KEYS = PATH_KEYS | {"protocol", "consumer_id"}
-
-
-class AdmissionRejected(ValueError):
-    def __init__(self, reason: str) -> None:
-        self.reason = reason
-        super().__init__(reason)
 
 
 def verified_admission_path(path: Path | str, *, directory: bool = False) -> Path:

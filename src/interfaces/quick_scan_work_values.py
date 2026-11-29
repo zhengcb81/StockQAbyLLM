@@ -18,6 +18,14 @@ from typing import Any, Optional, Sequence
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
+class AdmissionRejected(ValueError):
+    """Owner-issued rejection with a diagnostic reason in the public vocabulary."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(reason)
+
+
 class BudgetAdmissionError(RuntimeError):
     """A quick-scan dispatch cannot be admitted under its durable policy."""
 

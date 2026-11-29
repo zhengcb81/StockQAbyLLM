@@ -31,10 +31,6 @@ def read_budget_status(
 ) -> dict:
     """Project the native fees without owning, replacing or settling any entry."""
     _safe(policy_id, "policy_id")
-    # ReadOnlyWorkView lends the original inspect snapshot. Starting a
-    # second transaction breaks the public owner admission path.
-    if not connection.in_transaction:
-        connection.execute("BEGIN")
     policy = connection.execute(
         "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
     ).fetchone()

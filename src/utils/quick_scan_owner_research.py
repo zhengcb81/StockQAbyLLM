@@ -297,13 +297,13 @@ class OwnerResearchServices:
         except ValueError as error:
             raise OwnerResearchRejected("original_registered_owner_required") from error
         owner = work.owner
-        routing = owner_routing_policy(owner)
         store = work.store
         owner_projection = _owner_runtime_projection(owner)
         recovery_only = owner_projection.recovery_only
         if not work.transport_managed or (not recovery_only and not work.budget_policy):
             raise OwnerResearchRejected("original_metered_transport_required")
         if not recovery_only:
+            routing = owner_routing_policy(owner)
             try:
                 routing.assert_budget_policy(work.budget_policy)
             except ValueError as error:
@@ -336,7 +336,6 @@ class OwnerResearchServices:
             ):
                 raise OwnerResearchRejected("approved_native_budget_route_required")
         self.lifecycle, self.client, self.owner = lifecycle, client, owner
-        self._routing = routing
         self.request_scope = copy.deepcopy(request_scope)
         self._request_scope_snapshot = copy.deepcopy(request_scope)
         task_contract, task_projection = _company_task_projection(task)
@@ -647,7 +646,7 @@ class OwnerResearchServices:
             raise OwnerResearchRejected("registered_runtime_inputs_changed") from error
         if not _owner_runtime_projection(self.owner).recovery_only:
             try:
-                self._routing.assert_budget_policy(work.budget_policy)
+                owner_routing_policy(self.owner).assert_budget_policy(work.budget_policy)
             except ValueError as error:
                 raise OwnerResearchRejected("registered_runtime_inputs_changed") from error
         if (

@@ -252,15 +252,33 @@ def test_research_scope_refuses_missing_budget_or_foreign_owner(native, missing)
         lifecycle.dispatch_context(handle, research_budget_managed=True)
 
 
-def test_paid_mode_restores_expired_original_handle_without_renewal(native):
+def _paid_recovery_port(store, work_item_id, observed):
+    from src.utils.quick_scan_owner_refresh_api import adapt_owner_refresh
+    from tests.unit.owner_refresh_port_test_support import (
+        approved_owner_refresh_session,
+    )
+
+    original = approved_owner_refresh_session(
+        store=store, question_ids=("IQS_05",), work_item_ids=(work_item_id,)
+    )
+    original.recovery_only = True
+    original.recovery_work_item_ids = [work_item_id]
+    original.assert_received_checkpoint_recovery = lambda wid, aid, **kwargs: observed.append(
+        (wid, aid)
+    )
+    return adapt_owner_refresh(original)
+
+
+def test_paid_mode_restores_expired_original_handle_without_renewal(native, monkeypatch):
+    from src.utils import quick_scan_owner_research
+    from src.utils.quick_scan_owner_refresh_api import runtime_projection
+
     mapper, item, lease, attempt, receipt, clock = native
     clock[0] += 61
     before = mapper.store.get_item(item["work_item_id"])
     seen = []
-    mapper.owner.recovery_only = True
-    mapper.owner.assert_received_checkpoint_recovery = lambda wid, aid, **kw: seen.append(
-        (wid, aid)
-    )
+    mapper.owner = _paid_recovery_port(mapper.store, item["work_item_id"], seen)
+    monkeypatch.setattr(quick_scan_owner_research, "_owner_runtime_projection", runtime_projection)
     handle = mapper.restore_finalization_handle(
         "IQS_05", native_reference="stockqa:" + receipt["attempt_id"]
     )
@@ -296,12 +314,7 @@ def test_paid_mode_mapping_projection_restores_and_reseals_original_answer(nativ
 
     mapper, item, lease, attempt, receipt, _ = native
     recovered = []
-    mapper.owner = SimpleNamespace(
-        recovery_only=True,
-        assert_received_checkpoint_recovery=lambda work_id, attempt_id, **_kwargs: recovered.append(
-            (work_id, attempt_id)
-        ),
-    )
+    mapper.owner = _paid_recovery_port(mapper.store, item["work_item_id"], recovered)
     entry = MappingProxyType({"kind": "work", "work_item_id": item["work_item_id"]})
     projection = OwnerRefreshRuntimeProjection(
         kind="approved",

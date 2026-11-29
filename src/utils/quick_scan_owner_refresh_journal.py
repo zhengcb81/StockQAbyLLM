@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import re
 import sqlite3
 from typing import Any
@@ -20,6 +21,7 @@ from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.delivery_outbox_repo import read_delivery_record, read_delivery_row
 from src.storage.work_item_repo import read_work_item
 from src.storage.work_schema_control import DDL_V14_ADDITIONS as DDL_V14_ADDITIONS
+from src.utils.logger import get_logger, log_caught_failure
 
 _KEYS = {
     "protocol",
@@ -297,6 +299,22 @@ def checkpoint_successor(
     return target
 
 
+def api_owner_refresh_journal_projected_checkpoint_successor(
+    connection: SQLiteReadConnection, source
+) -> dict | None:
+    """Keep the original result visible when its successor proof cannot be read."""
+    try:
+        return checkpoint_successor(connection, source)
+    except (ValueError, TypeError, KeyError) as error:
+        log_caught_failure(
+            get_logger(__name__),
+            error,
+            logging.WARNING,
+            "original checkpoint successor binding is invalid",
+        )
+        return None
+
+
 def _native_retry_successor(connection: SQLiteReadConnection, source, purpose: str) -> dict | None:
     """Read the exact native successor of an immutable unusable checkpoint.
 
@@ -492,6 +510,7 @@ MODULE_API_EXPORTS = frozenset(
         "api_owner_refresh_journal_guard_send",
         "api_owner_refresh_journal_native_control",
         "api_owner_refresh_journal_ordered_targets",
+        "api_owner_refresh_journal_projected_checkpoint_successor",
         "api_owner_refresh_journal_read",
         "api_owner_refresh_journal_validate_tables",
     }

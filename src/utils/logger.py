@@ -25,7 +25,10 @@ from functools import partial, wraps
 from pathlib import Path
 from typing import Any, Protocol
 
-from src.interfaces.quick_scan_work_values import BudgetAdmissionError
+from src.interfaces.quick_scan_work_values import (
+    AdmissionRejected,
+    BudgetAdmissionError,
+)
 from src.utils._execution_file_lock import owner_file_lock
 from src.utils.execution_feedback import (
     DEFAULT_LOG_DIR,
@@ -157,10 +160,7 @@ def build_failure_diagnostic(error, *, stage, references=None):
                 node["code"] = code
         # Bypass user-defined __getattribute__ and descriptors, and only consult
         # native instance data for the two owner-approved diagnostic vocabularies.
-        if isinstance(current, sqlite3.Error) or (
-            kind.__module__ == "src.utils.quick_scan_refresh_admission"
-            and kind.__name__ == "AdmissionRejected"
-        ):
+        if isinstance(current, sqlite3.Error) or kind is AdmissionRejected:
             attributes = BaseException.__dict__["__dict__"].__get__(current)
             if isinstance(current, sqlite3.Error):
                 code, name = attributes.get("sqlite_errorcode"), attributes.get("sqlite_errorname")

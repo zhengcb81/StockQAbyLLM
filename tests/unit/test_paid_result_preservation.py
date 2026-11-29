@@ -86,7 +86,6 @@ def test_paid_partial_publication_keeps_original_task_scope_and_reports_remainin
     from types import SimpleNamespace
 
     p = coordinator_ports
-    from src.utils import quick_scan_company_api
     from tests.unit import company_agent_public_fake
 
     raw_task = {
@@ -108,7 +107,7 @@ def test_paid_partial_publication_keeps_original_task_scope_and_reports_remainin
         [],
     )
     monkeypatch.setattr(
-        quick_scan_company_api,
+        p.routes,
         "company_agent_public_api",
         lambda *_operations: SimpleNamespace(task_snapshot=company_agent_public_fake.task_snapshot),
     )
