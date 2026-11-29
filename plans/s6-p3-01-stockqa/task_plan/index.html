@@ -935,6 +935,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#native-c06-cold-read-without-workstore" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native C06 cold read without WorkStore
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1055,6 +1066,13 @@
 <li>[x] Pass exact Windows and existing source checks in the isolated worktree.</li>
 <li>[ ] Obtain independent ROOT review and native CI on this candidate.</li>
 <li>[ ] Extract the remaining deep audit and query-base dependency before claiming the whole inspector can run with the WorkStore module blocked.</li>
+</ul>
+<h2 id="native-c06-cold-read-without-workstore">Native C06 cold read without WorkStore<a class="headerlink" href="#native-c06-cold-read-without-workstore" title="Permanent link">&para;</a></h2>
+<ul>
+<li>[x] Add an isolated process regression for the existing C06 command and original SQLite receipt. Block WorkStore, provider and delivery-writer imports, reject any writer construction, and permit only read-only opens of the original database.</li>
+<li>[x] Move deep ledger audit, checkpoint reads and archived research checkpoint proof to storage. The read side uses the existing evidence protocol and the writer uses the same check order and physical schema.</li>
+<li>[x] Separate the persisted research-intent codec from the write binding and the refresh admission value contract from the writing batch. Use fresh native cold read and original regression tests to check the common root.</li>
+<li>[ ] ROOT independent review and matching Windows/Linux hosted CI. General refresh and work-decision inspectors still use the legacy query facade. Two old dependency components and the remaining M10 installation and source-size work stay open.</li>
 </ul>
 
 

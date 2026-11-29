@@ -952,6 +952,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#native-c06-cold-read-deep-audit-and-writer-isolation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native C06 cold read, deep audit and writer isolation
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1187,6 +1198,14 @@
 <li>The original Windows C06, sealing, native ledger, historical inspection, public wire and source ratchet group passed 299 tests, zero skips or failures, in 75.58 seconds. The test now cold-reads successfully with both forbidden imports and confirms unchanged source/ledger hashes, zero writes and zero API requests. See <code>c06-native.xml</code>.</li>
 <li>The configured full-source Black, isort, mypy and Bandit command passed after using the workflow's Black isort profile. Mypy checked 170 files. See <code>c06-static-exact.runner.json</code>. The complete WorkStore/query-base split and exact hosted dual-platform acceptance remain open.</li>
 <li>On the final formatted source, the native CLI, seal, public contract and original unmodified ratchet group passed all 62 tests in 27.76 seconds. See <code>c06-exact.xml</code> and its no-window runner receipt. Ready for independent review on this slice.</li>
+</ul>
+<h2 id="native-c06-cold-read-deep-audit-and-writer-isolation">Native C06 cold read, deep audit and writer isolation<a class="headerlink" href="#native-c06-cold-read-deep-audit-and-writer-isolation" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Exact parent 3f47dbd3f3cc263fc2192fea1e3f7fffaeee1167, isolated C:/Temp/s6a/qadp. The original C06 CLI failed with a blocked WorkStore import despite the intact recorded source. See C:/Temp/s6a/qadp-proof/c06-workstore-red.xml.</li>
+<li>The same command now verifies the original in a new process with WorkStore, delivery writer and provider imports blocked. The process forbids native writer construction and requires mode=ro for every on-disk SQLite connection. The source and working ledger bytes are unchanged. The C06 source contains an original unpriced response. Separate original archive cases verify the known 1000 synthetic micros and unchanged native receipt, with no new provider request or duplicate accounting.</li>
+<li>The directional evidence in c06-old-scc-strict-delta.json compares the exact clean parent to the isolated result. The original 21-member component split into the two older-member groups of 13 and 6. Two members and three original internal edges disappeared, with zero additions. Only the corresponding legacy inventory entry was updated. The scan rules, source selection and non-cycle inventory are unchanged. The measured maximum file fell from 3959 to 3717 lines.</li>
+<li>The focused native C06, frozen archive, exact schema, historical migration rollback, refresh, work decision, concurrency and original contract group passed 135 tests in 66.95 seconds. See c06-native-cold-final.xml. Hosted and independent review stay open.</li>
+<li>Final formatted C06, original archive and existing public/architecture checks passed all 47 tests in 37.60 seconds. Black, isort, mypy (175 source files) and Bandit also passed. See c06-exact-final-frozen.xml and the c06-*-final-check runner receipts.</li>
 </ul>
 
 
