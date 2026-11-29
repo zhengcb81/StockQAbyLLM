@@ -26,7 +26,10 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.providers.llm_client import LLMClient
 from src.utils.logger import log_native_refusal
-from src.utils.quick_scan_owner_refresh_api import owner_routing_policy
+from src.utils.quick_scan_owner_refresh_api import (
+    owner_recovery_authority,
+    owner_routing_policy,
+)
 from src.utils.quick_scan_result_outbox import canonical_sha256
 
 _logger = logging.getLogger(__name__)
@@ -1242,7 +1245,7 @@ class OwnerResearchServices:
             raise OwnerResearchRejected("finalization_original_lease_changed")
         lease = Lease(attempt["lease_token"], attempt["lease_epoch"])
         if _owner_runtime_projection(self.owner).recovery_only:
-            self.owner.assert_received_checkpoint_recovery(
+            owner_recovery_authority(self.owner).assert_received_checkpoint_recovery(
                 work_id, attempt["attempt_id"], store=self.store
             )
         else:

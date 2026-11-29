@@ -99,8 +99,28 @@ class OwnerRefreshRoutingPort(Protocol):
     ) -> None: ...
 
 
+class OwnerRefreshRecoveryPort(Protocol):
+    """Recover and inspect an already-registered original answer."""
+
+    def assert_reactivated_original_binding(
+        self, question_id: str, work: dict, binding: dict, *, store: Any
+    ) -> None: ...
+
+    def assert_received_checkpoint_recovery(
+        self, work_item_id: str, attempt_id: str, *, store: Any
+    ) -> None: ...
+
+    def restore_registered_checkpoint(self, question: Any, *, store: Any) -> Optional[dict]: ...
+
+    def recover_received_checkpoints(self, **kwargs: Any) -> dict: ...
+
+    def recovery_report(self) -> dict: ...
+
+
 @runtime_checkable
-class QuickScanOwnerRefreshPort(OwnerRefreshInputPort, OwnerRefreshRoutingPort, Protocol):
+class QuickScanOwnerRefreshPort(
+    OwnerRefreshInputPort, OwnerRefreshRoutingPort, OwnerRefreshRecoveryPort, Protocol
+):
     """Versioned integration seam for refresh approval and recovery workflows."""
 
     def snapshot(self) -> OwnerRefreshSnapshot: ...
@@ -125,23 +145,9 @@ class QuickScanOwnerRefreshPort(OwnerRefreshInputPort, OwnerRefreshRoutingPort, 
         self, question_ids: list[str], **kwargs: Any
     ) -> list[dict]: ...
 
-    def assert_reactivated_original_binding(
-        self, question_id: str, work: dict, binding: dict, *, store: Any
-    ) -> None: ...
-
-    def assert_received_checkpoint_recovery(
-        self, work_item_id: str, attempt_id: str, *, store: Any
-    ) -> None: ...
-
     def assert_execution_controls(self, **kwargs: Any) -> None: ...
 
-    def restore_registered_checkpoint(self, question: Any, *, store: Any) -> Optional[dict]: ...
-
-    def recover_received_checkpoints(self, **kwargs: Any) -> dict: ...
-
     def dispatch_scope_report(self, batch: Any) -> dict: ...
-
-    def recovery_report(self) -> dict: ...
 
     def subject_dispatch_setup(self) -> dict: ...
 
@@ -151,6 +157,7 @@ __all__ = [
     "QUICK_SCAN_OWNER_REFRESH_RUNTIME_PORT_PROTOCOL",
     "OwnerRefreshSnapshot",
     "OwnerRefreshInputPort",
+    "OwnerRefreshRecoveryPort",
     "OwnerRefreshRoutingPort",
     "OwnerRefreshRuntimeProjection",
     "QuickScanOwnerRefreshRuntimePort",

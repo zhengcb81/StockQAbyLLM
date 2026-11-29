@@ -70,7 +70,9 @@ from src.utils.logger import (
 from src.utils.quick_scan_cost_resolver import QuickScanCostResolver
 from src.utils.quick_scan_owner_refresh_api import (
     owner_input_sources,
+    owner_recovery_authority,
     owner_routing_policy,
+    runtime_projection,
     validate_owner_refresh_session,
 )
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
@@ -552,7 +554,7 @@ class QuickScanWorkLifecycle:
                 return old, None, "resume_original_work_context_required"
             if bound["binding"]["anchor_version"] != snapshot.plan["anchor_version"]:
                 try:
-                    session.assert_reactivated_original_binding(
+                    owner_recovery_authority(session).assert_reactivated_original_binding(
                         question_id, old, bound["binding"], store=self._store
                     )
                 except (ValueError, TypeError, KeyError):
@@ -792,10 +794,9 @@ class QuickScanWorkLifecycle:
         references = {"question_id": question_id, "run_id": self._run_id}
         try:
             if self._owner_refresh is not None:
-                if self._owner_refresh.snapshot().kind == "approved":
-                    checkpoint = self._owner_refresh.restore_registered_checkpoint(
-                        question, store=self._store
-                    )
+                if runtime_projection(self._owner_refresh).kind == "approved":
+                    recovery = owner_recovery_authority(self._owner_refresh)
+                    checkpoint = recovery.restore_registered_checkpoint(question, store=self._store)
                     if checkpoint is None:
                         return None
                     references.update(
@@ -1284,7 +1285,7 @@ class QuickScanWorkLifecycle:
             ):
                 raise WorkConflictError("question_skip_terminal_original_owner_context_changed")
             if bound["binding"]["anchor_version"] != owner_snapshot.plan["anchor_version"]:
-                owner.assert_reactivated_original_binding(
+                owner_recovery_authority(owner).assert_reactivated_original_binding(
                     qid, dict(item), bound["binding"], store=self._store
                 )
         self.assert_question_pack_ready([question])
@@ -2288,7 +2289,9 @@ class LLMRunner:
                     },
                 )
             )
-            result = session.recover_received_checkpoints(capture_policy=policy)
+            result = owner_recovery_authority(session).recover_received_checkpoints(
+                capture_policy=policy
+            )
             payload = dict(
                 schema="stockqa.seal_deliveries/1.0.0",
                 recovery_mode="received_original_response",

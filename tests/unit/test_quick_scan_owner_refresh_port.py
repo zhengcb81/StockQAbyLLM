@@ -175,6 +175,44 @@ def test_work_item_scope_checks_original_registration_without_copying_bundle():
         port.assert_work_item_scope(store, ("different-work",))
 
 
+def test_original_checkpoint_hydration_does_not_require_dispatch_or_full_snapshot(tmp_path):
+    from src.core.models import Question
+    from src.runners.llm_runner import QuickScanWorkLifecycle
+    from src.utils.quick_scan_work_store import QuickScanWorkStore
+
+    class ForbiddenDeepcopyDict(dict):
+        def __deepcopy__(self, memo):
+            raise AssertionError("checkpoint recovery cannot copy the full owner bundle")
+
+    store = QuickScanWorkStore(tmp_path / "readback.sqlite")
+    owner = _approved_owner(store)
+    owner.bundle = ForbiddenDeepcopyDict(owner.bundle)
+    owner.restore_registered_checkpoint = Mock(return_value=None)
+    owner.check = Mock(side_effect=AssertionError("cold recovery cannot authorize a send"))
+    port = adapt_owner_refresh(owner)
+    lifecycle = QuickScanWorkLifecycle(
+        store,
+        entity_id="ENT_1",
+        run_id="RUN_1",
+        scan_id="SCAN_1",
+        identity={},
+        owner_refresh_session=port,
+    )
+
+    question = Question(text="Original question", question_id="Q1")
+    assert lifecycle.hydrate_question(question) is None
+    owner.restore_registered_checkpoint.assert_called_once_with(question, store=store)
+    owner.check.assert_not_called()
+    recovery = quick_scan_owner_refresh_api.owner_recovery_authority(port)
+    for forbidden in (
+        "store",
+        "execution_routes",
+        "register_subject_dispatch",
+        "claim_registered_question_batch",
+    ):
+        assert not hasattr(recovery, forbidden)
+
+
 def test_registered_provider_actual_uses_runtime_projection_without_snapshot():
     from src.runners.llm_runner import RegisteredResearchWork
 

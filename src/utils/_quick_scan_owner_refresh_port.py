@@ -9,12 +9,14 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 
 from src.interfaces.quick_scan_owner_refresh import (
     OwnerRefreshInputPort,
+    OwnerRefreshRecoveryPort,
     OwnerRefreshRoutingPort,
     OwnerRefreshRuntimeProjection,
     OwnerRefreshSnapshot,
 )
 
 from ._quick_scan_owner_input_port import OwnerInputSources
+from ._quick_scan_owner_recovery_port import OwnerRecoveryAuthority
 from ._quick_scan_owner_routing_port import OwnerRoutingPolicy
 from .quick_scan_owner_process_env import system_subprocess_env
 
@@ -25,7 +27,7 @@ if TYPE_CHECKING:
 class _OwnerRefreshPort:
     """A native refresh owner's lifetime and operations, held by its own port."""
 
-    __slots__ = ("__owner", "__inputs", "__routing", "__weakref__")
+    __slots__ = ("__owner", "__inputs", "__routing", "__recovery", "__weakref__")
 
     def __init__(self, owner) -> None:
         from .quick_scan_owner_refresh import OwnerRefreshSession
@@ -37,6 +39,7 @@ class _OwnerRefreshPort:
         approved = isinstance(owner, ApprovedRefreshSession)
         self.__inputs = OwnerInputSources(owner, approved=approved)
         self.__routing = OwnerRoutingPolicy(owner, approved=approved)
+        self.__recovery = OwnerRecoveryAuthority(owner, approved=approved)
 
     def __reduce__(self):
         raise TypeError("owner refresh port cannot be serialized")
@@ -353,19 +356,18 @@ class _OwnerRefreshPort:
             self.__approved().claim_registered_question_batch(list(question_ids), **kwargs)
         )
 
+    def recovery_authority(self) -> OwnerRefreshRecoveryPort:
+        return self.__recovery
+
     def assert_reactivated_original_binding(self, question_id, work, binding, *, store):
-        owner = self.__owner
-        if not _is_approved(owner):
-            raise ValueError("approved_refresh_original_binding_required")
-        return owner.assert_reactivated_original_binding(
-            question_id, copy.deepcopy(work), copy.deepcopy(binding), store=store
+        return self.__recovery.assert_reactivated_original_binding(
+            question_id, work, binding, store=store
         )
 
     def assert_received_checkpoint_recovery(self, work_item_id, attempt_id, *, store):
-        owner = self.__owner
-        if not _is_approved(owner):
-            raise ValueError("approved_refresh_checkpoint_recovery_required")
-        return owner.assert_received_checkpoint_recovery(work_item_id, attempt_id, store=store)
+        return self.__recovery.assert_received_checkpoint_recovery(
+            work_item_id, attempt_id, store=store
+        )
 
     def assert_execution_controls(self, **kwargs):
         return self.__approved().assert_execution_controls(**kwargs)
@@ -374,18 +376,16 @@ class _OwnerRefreshPort:
         return self.__routing.assert_executor_policy(config_file, policy, **kwargs)
 
     def restore_registered_checkpoint(self, question, *, store):
-        return self.__approved().restore_registered_checkpoint(question, store=store)
+        return self.__recovery.restore_registered_checkpoint(question, store=store)
 
     def recover_received_checkpoints(self, **kwargs):
-        return copy.deepcopy(self.__approved().recover_received_checkpoints(**kwargs))
+        return self.__recovery.recover_received_checkpoints(**kwargs)
 
     def dispatch_scope_report(self, batch):
         return copy.deepcopy(self.__approved().dispatch_scope_report(batch))
 
     def recovery_report(self):
-        owner = self.__owner
-        operation = getattr(owner, "recovery_report", None)
-        return {} if not callable(operation) else copy.deepcopy(operation())
+        return self.__recovery.recovery_report()
 
     def subject_dispatch_setup(self) -> dict:
         owner = self.__owner
@@ -459,6 +459,12 @@ def owner_routing_policy(owner_port) -> OwnerRefreshRoutingPort:
     if not is_owner_refresh_port(owner_port):
         raise ValueError("owner_refresh_port_required")
     return owner_port.routing_policy()
+
+
+def owner_recovery_authority(owner_port) -> OwnerRefreshRecoveryPort:
+    if not is_owner_refresh_port(owner_port):
+        raise ValueError("owner_refresh_port_required")
+    return owner_port.recovery_authority()
 
 
 def original_semantic_resources(owner_port, context):

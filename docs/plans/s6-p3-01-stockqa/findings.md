@@ -61,3 +61,8 @@
 
 - The original route hash only uses the subject key and one request identity per question. It formerly called the whole owner snapshot, deep-copying input bundles and interpretation state. The native route role reads the exact required fields and retains the original canonical bytes rule.
 - Routing and budgeting are separate from raw source data, work claiming and recovery. The current owner policy and provider checks still use the actual original session. The legacy facade delegates to the same role.
+
+## Original paid recovery authority
+
+- Reading an already-registered response used the full mutable dispatch view merely to identify an approved owner. The separate recovery role uses the original frozen source and durable scope without exposing the send path or raw store. Scoped original bindings, leases, ACK handling and immutable response checks remain with their respective owners.
+- The scanner measures actual role definitions, and production callers use the separated capabilities. Existing external consumers can still use the documented combined compatibility type.

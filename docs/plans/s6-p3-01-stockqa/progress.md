@@ -70,3 +70,10 @@
 - Prior candidate dc8e50a81d8a32c2d5cdec9537f384bd44b98e4d passed original native hooks and holds the source input-role proof.
 - C:/Temp/s6a/qa31-proof/owner-routing-role-red.xml reproduces route fingerprinting attempting a full owner bundle copy. Routing and paid research now use the independently typed original route and budget capability. The fingerprints are unchanged and the projection no longer needs unrelated files or state.
 - C:/Temp/s6a/qa31-proof/owner-routing-role-green.xml records 147 passed and three opt-in skips for absent isolated IQS scripts. It includes native owner validity, historical routing, fee controls, compatibility contracts and unchanged anti-trick tests. No provider work was started.
+
+## Original paid checkpoint recovery
+
+- Prior candidate 89e0586cd5a19fc86031c6feda33531e1c79e80e passed original native hooks and contains the original route policy capability.
+- C:/Temp/s6a/qa31-proof/owner-recovery-role-red.xml reproduced a legitimate registered recovery failing while copying the full owner bundle merely to classify its mode. The engine now uses its small existing projection and calls the dedicated recovery authority. Existing readback proceeds without rechecking today's send authorization.
+- C:/Temp/s6a/qa31-proof/owner-recovery-role-green.xml records 125 passed and three optional original IQS scripts skips, including a frozen original-context integration, real paid-intent persistence, issuer scope and source architecture tests.
+- C:/Temp/s6a/qa31-proof/m10-owner-roles-metrics.json reports the largest individually declared port at 13 methods, one 55-member runtime cycle, 17 SQL waivers, largest file 5095 lines and largest function 882 lines. The aggregate compatibility surface stays available for old clients. No live provider work occurred.

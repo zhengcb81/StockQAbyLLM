@@ -69,3 +69,9 @@ Prompt and company-contract callers consume the original owner's read-only ident
 ## Routing authority checkpoint
 
 Original route and budget assertions are owned by a dedicated capability. The role reads the two fields used by the existing route fingerprint. Continue extracting the original recovery and live send capabilities. Keep old compatibility methods until the corresponding consumers use their explicit roles.
+
+## Original recovery checkpoint
+
+Original paid checkpoint recovery has its own capability. Its callers consume the original owner and its registered scope without requesting a route, starting work, or reading the whole bundle. The aggregate public compatibility interface keeps the same supported operations.
+
+The standalone static scanner now measures a 13-method largest individual port. Runtime cycle removal, the remaining journal boundaries, atomic published outputs, diagnostics and the combined release proof are still open.

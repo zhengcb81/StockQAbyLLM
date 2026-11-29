@@ -10,6 +10,7 @@ from src.interfaces.quick_scan_owner_refresh import (
     QUICK_SCAN_OWNER_REFRESH_PORT_PROTOCOL,
     QUICK_SCAN_OWNER_REFRESH_RUNTIME_PORT_PROTOCOL,
     OwnerRefreshInputPort,
+    OwnerRefreshRecoveryPort,
     OwnerRefreshRoutingPort,
     OwnerRefreshRuntimeProjection,
     OwnerRefreshSnapshot,
@@ -149,6 +150,11 @@ def owner_routing_policy(owner_port) -> OwnerRefreshRoutingPort:
     return cast(OwnerRefreshRoutingPort, _implementation().owner_routing_policy(owner_port))
 
 
+def owner_recovery_authority(owner_port) -> OwnerRefreshRecoveryPort:
+    """Return the original owner's authority for already-registered recovery."""
+    return cast(OwnerRefreshRecoveryPort, _implementation().owner_recovery_authority(owner_port))
+
+
 def original_semantic_resources(owner_port, context):
     """Return frozen answer semantics bound to this admitted owner."""
     return _implementation().original_semantic_resources(owner_port, context)
@@ -160,6 +166,7 @@ __all__ = [
     "QUICK_SCAN_OWNER_REFRESH_RUNTIME_PORT_PROTOCOL",
     "OwnerRefreshSnapshot",
     "OwnerRefreshInputPort",
+    "OwnerRefreshRecoveryPort",
     "OwnerRefreshRoutingPort",
     "OwnerRefreshRuntimeProjection",
     "QuickScanOwnerRefreshRuntimePort",
@@ -172,5 +179,6 @@ __all__ = [
     "build_refresh_result",
     "owner_input_sources",
     "owner_routing_policy",
+    "owner_recovery_authority",
     "original_semantic_resources",
 ]
