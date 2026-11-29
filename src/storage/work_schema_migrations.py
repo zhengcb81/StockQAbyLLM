@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
+from functools import cached_property
+from types import MappingProxyType
 from typing import Callable, Mapping, Protocol
 
 from src.interfaces.sqlite_reader import SQLiteReadConnection
@@ -24,8 +27,42 @@ class SchemaValidator(Protocol):
 @dataclass(frozen=True, slots=True)
 class WorkSchemaPlan:
     version: int
+    original_schema: tuple[str, ...]
     fresh_schema: tuple[str, ...]
     steps: Mapping[int, MigrationStep]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "steps", MappingProxyType(dict(self.steps)))
+
+
+class WorkSchemaLayout:
+    """Verify physical owners against one authoritative native migration plan."""
+
+    def __init__(self, plan: WorkSchemaPlan) -> None:
+        self.__plan = plan
+
+    @cached_property
+    def __versions(self) -> dict[int, dict[tuple[str, str], str]]:
+        # The canonical shape depends only on the plan and SQLite itself.
+        # The reference lives in memory, isolated from the owner's ledger.
+        versions = {}
+        with closing(sqlite3.connect(":memory:", isolation_level=None)) as reference:
+            reference.row_factory = sqlite3.Row
+            reference.execute("PRAGMA foreign_keys=ON")
+            reference.execute("PRAGMA user_version=1")
+            _execute_schema(reference, self.__plan.original_schema)
+            versions[1] = _normalized_objects(reference)
+            for version in range(2, self.__plan.version + 1):
+                _apply_step(reference, self.__plan.steps[version])
+                versions[version] = _normalized_objects(reference)
+        return versions
+
+    def verify(self, connection: SQLiteReadConnection, *, schema_version: int) -> None:
+        if schema_version < 1:
+            raise ValueError("unsupported quick-scan work database schema version")
+        expected = self.__versions[min(schema_version, self.__plan.version)]
+        if _normalized_objects(connection) != expected:
+            raise ValueError("quick-scan work database schema mismatch")
 
 
 def schema_objects(connection: SQLiteReadConnection) -> dict[tuple[str, str], str]:
@@ -34,6 +71,17 @@ def schema_objects(connection: SQLiteReadConnection) -> dict[tuple[str, str], st
         "WHERE name NOT LIKE 'sqlite_%' AND type IN ('table','index','view','trigger')"
     ).fetchall()
     return {(row["type"], row["name"]): row["sql"] for row in rows}
+
+
+def _normalized_objects(connection: SQLiteReadConnection) -> dict[tuple[str, str], str]:
+    return {key: " ".join(sql.split()) for key, sql in schema_objects(connection).items()}
+
+
+def _apply_step(connection: sqlite3.Connection, operation: MigrationStep) -> None:
+    if callable(operation):
+        operation(connection)
+    else:
+        _execute_schema(connection, operation)
 
 
 def _execute_schema(connection: sqlite3.Connection, statements: tuple[str, ...]) -> None:
@@ -77,11 +125,7 @@ def initialize_work_ledger(
         elif 1 <= original <= plan.version:
             validate(connection, schema_version=original)
             for target in range(original + 1, plan.version + 1):
-                program = plan.steps[target]
-                if callable(program):
-                    program(connection)
-                else:
-                    _execute_schema(connection, program)
+                _apply_step(connection, plan.steps[target])
         else:
             raise ValueError("unsupported quick-scan work database schema version")
         if original != plan.version:

@@ -110,3 +110,9 @@ Running both public CLI warm recovery cases found an earlier positive-path gap i
 The permissions-only reader used a full mutable registration module for path and snapshot validation and pulled in a live owner session solely to decode its JSON. The snapshot reader now owns the counted read, file identity and exact bytes. Its wire counterpart owns the provider-neutral decode and original error class. Real callers use those reader APIs directly. Existing versioned compatibility exports still resolve to the same underlying read operations.
 
 This preserves strict input and native refusal handling while removing an application dependency from quote, consent and decision authority. No result allowance or new caller permission was introduced.
+
+## Native migration-derived schema layout
+
+The original owner repeated every historic table, trigger and index in a second nominal map. The replacement applies the same frozen migration steps to an isolated in-memory SQLite reference and uses its native layout for exact inspection. No runner or durable database is opened to generate the reference. Compilation happens once per process; record-level audits and transaction semantics are still in the original path.
+
+Three old rollback fixtures previously changed mutable descriptors or patched a removed private migration. They now deny a specific real SQLite DDL operation. Each asserts that the intended late action was reached and that the original version and full dump are recovered.

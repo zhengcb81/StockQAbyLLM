@@ -8,7 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import pytest
@@ -32,6 +32,30 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 def _store(tmp_path, clock):
     return QuickScanWorkStore(tmp_path / "quick_scan_work.sqlite", clock=lambda: clock[0])
+
+
+@contextmanager
+def _deny_migration_action(monkeypatch, action, object_name):
+    """Make the original workspace's real SQLite writer reject one migration action."""
+    original_connect = QuickScanWorkStore._connect
+    denied = []
+
+    def connect(store):
+        connection = original_connect(store)
+
+        def authorizer(op, first, second, database, source):
+            if op == action and first == object_name:
+                denied.append(first)
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        connection.set_authorizer(authorizer)
+        return connection
+
+    with monkeypatch.context() as patch:
+        patch.setattr(QuickScanWorkStore, "_connect", connect)
+        yield
+    assert denied == [object_name]
 
 
 def _install_v1_fixture(tmp_path):
@@ -312,6 +336,49 @@ def test_identity_state_and_binding_version_are_required_and_frozen(tmp_path):
     promoted = _created(store, run_id="RUN_2", identity_state="provisional")
     assert promoted["work_item_id"] != first["work_item_id"]
     assert promoted["identity_state"] == "provisional"
+
+
+def test_migration_plan_produces_verified_historical_layouts_without_a_second_catalog():
+    from src.storage.work_schema_migrations import (
+        WorkSchemaLayout,
+        WorkSchemaPlan,
+        initialize_work_ledger,
+    )
+
+    original = ("CREATE TABLE original (ref TEXT NOT NULL)",)
+    latest = (
+        "CREATE TABLE original (ref TEXT NOT NULL, note TEXT)",
+        "CREATE INDEX original_note ON original (note)",
+    )
+
+    def upgrade(connection):
+        connection.execute("ALTER TABLE original ADD COLUMN note TEXT")
+        connection.execute(latest[1])
+
+    plan = WorkSchemaPlan(
+        version=2, original_schema=original, fresh_schema=latest, steps={2: upgrade}
+    )
+    layouts = WorkSchemaLayout(plan)
+
+    def validate(connection, *, schema_version, audit_records=True):
+        layouts.verify(connection, schema_version=schema_version)
+
+    with closing(sqlite3.connect(":memory:", isolation_level=None)) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute(original[0])
+        connection.execute("PRAGMA user_version=1")
+        connection.execute("INSERT INTO original (ref) VALUES ('retained')")
+        layouts.verify(connection, schema_version=1)
+        initialize_work_ledger(connection, plan, validate)
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert tuple(connection.execute("SELECT ref,note FROM original").fetchone()) == (
+            "retained",
+            None,
+        )
+        layouts.verify(connection, schema_version=2)
+        connection.execute("DROP INDEX original_note")
+        with pytest.raises(ValueError, match="database schema mismatch"):
+            layouts.verify(connection, schema_version=2)
 
 
 def test_schema_is_versioned_full_and_rejects_fake_or_extra_tables(tmp_path):
@@ -1565,18 +1632,16 @@ def test_q10_v7_old_request_cannot_be_authorized_by_new_alias_config(tmp_path):
 
 
 def test_q10_failed_v8_migration_rolls_back_original_v7_schema(tmp_path, monkeypatch):
-    from src.utils import quick_scan_work_store as module
-
     store = _store(tmp_path, [1_800_000_000.0])
     _created(store)
     with closing(store._connect()) as connection, connection:
         _q10_reconstruct_old_schema(connection, 7)
         before = tuple(connection.iterdump())
-    monkeypatch.setattr(
-        module, "_DDL_V8_ADDITIONS", (*module._DDL_V8_ADDITIONS, "CREATE TABLE broken(")
-    )
-    with pytest.raises(sqlite3.DatabaseError):
-        _store(tmp_path, [1_800_000_000.0])
+    with _deny_migration_action(
+        monkeypatch, sqlite3.SQLITE_CREATE_TRIGGER, "quick_scan_response_no_delete"
+    ):
+        with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+            _store(tmp_path, [1_800_000_000.0])
     with closing(sqlite3.connect(store.path)) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 7
         assert tuple(connection.iterdump()) == before
@@ -2957,16 +3022,14 @@ def test_upgrade_publishes_schema_only_after_the_ordered_steps(tmp_path, monkeyp
 
 
 def test_jr2_failed_v7_migration_rolls_back_original_v6_schema(tmp_path, monkeypatch):
-    from src.utils import quick_scan_work_store as module
-
     store, wid, _, clock = _jr2_legacy_v6_delivery(tmp_path, "ready")
     with closing(store._connect()) as connection:
         before = tuple(connection.iterdump())
-    monkeypatch.setattr(
-        module, "_DDL_V7_ADDITIONS", (*module._DDL_V7_ADDITIONS, "CREATE TABLE broken(")
-    )
-    with pytest.raises(ValueError, match="consumer binding migration"):
-        _store(tmp_path, clock)
+    with _deny_migration_action(
+        monkeypatch, sqlite3.SQLITE_CREATE_TRIGGER, "quick_scan_delivery_consumer_guard"
+    ):
+        with pytest.raises(ValueError, match="consumer binding migration"):
+            _store(tmp_path, clock)
     with closing(store._connect()) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 6
         assert tuple(connection.iterdump()) == before

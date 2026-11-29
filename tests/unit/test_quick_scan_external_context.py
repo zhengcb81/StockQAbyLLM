@@ -24,7 +24,11 @@ from src.utils.quick_scan_work_store import (
     WorkConflictError,
 )
 from tests.unit.test_qa_net01_search_boundary import _policy_document
-from tests.unit.test_quick_scan_work_store import _created, _store
+from tests.unit.test_quick_scan_work_store import (
+    _created,
+    _deny_migration_action,
+    _store,
+)
 
 
 def _policy(tmp_path, monkeypatch, mutate):
@@ -3283,17 +3287,11 @@ def test_external_checkpoint_migration_failure_rolls_back_exact_old_schema_and_r
     _install_checkpoint_v10(args["store"])
     with closing(args["store"]._connect()) as connection:
         before = tuple(connection.iterdump())
-    original = QuickScanWorkStore._apply_v11_migration
-
-    def fail_after_rebuild(connection):
-        original(connection)
-        raise sqlite3.OperationalError("synthetic migration interruption")
-
-    monkeypatch.setattr(
-        QuickScanWorkStore, "_apply_v11_migration", staticmethod(fail_after_rebuild)
-    )
-    with pytest.raises(sqlite3.OperationalError, match="synthetic migration interruption"):
-        QuickScanWorkStore(args["store"].path)
+    with _deny_migration_action(
+        monkeypatch, sqlite3.SQLITE_DROP_TEMP_TABLE, "checkpoint_migration_original"
+    ):
+        with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+            QuickScanWorkStore(args["store"].path)
     with closing(args["store"]._connect()) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 10
         assert tuple(connection.iterdump()) == before

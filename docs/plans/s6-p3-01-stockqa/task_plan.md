@@ -115,3 +115,7 @@ The main company preflight now imports the canonical Question model from its new
 ## Native deployment read boundaries
 
 Permissions-only quotes, registration, consent and recovery use the same immutable input bytes and native JSON decoder without importing the registration or live-session implementation. Keep the existing boundary and error types. Continue from the remaining SQLite work ledger, native budget read and raw journal owners. The exact combined deployment verification remains separate.
+
+## One physical schema source
+
+The native migration plan is the single descriptor for writer upgrades and historical expected layout. Verify existing database objects against the cached native layout and continue the scoped historical record audits. The remaining implementation work is the direct runtime dependency from journal parsers to the application facade, domain ownership of the remaining queries and writers, and exact installed/host acceptance.

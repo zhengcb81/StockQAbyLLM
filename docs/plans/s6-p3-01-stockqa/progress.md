@@ -134,3 +134,10 @@
 - C:/Temp/s6a/qa31-proof/native-admission-inputs-contract.xml records three Windows passes for the unchanged S6 production-source scan and original reactivated lease recovery.
 - C:/Temp/s6a/qa31-proof/strict-subset-scc-c19-receipt.json independently verifies the existing runtime cycle members narrowed from 32 to 30. No source scan area or other legacy record changed. The remaining 30-member cycle, 17 application SQL adapter waivers and maximum file 4881 still require work. No production files, provider requests or paid operations were involved.
 - C:/Temp/s6a/qa31-proof/native-admission-inputs-replay.xml records 22 additional Windows passes with the actual prior work decision and received-checkpoint recovery. The first decision replay selected an older test fixture using the removed private row accessor. The fixture now creates the same durable subject receipt through the existing transaction contract and all previous decision assertions are retained.
+
+## Native schema source deduplication
+
+- Prior clean candidate 61af5c2328812ea4f0fe09b7defa5030d00fc1ca passed all original hooks and kept the original-input and prior decision receipts.
+- The isolated pre-implementation probe C:/Temp/s6a/qa31-proof/check-native-schema-layout-c20.py exercised all 27 actual baseline upgrades through SQLite 3.51.0. Each matched the prior inspection recipe, and the fresh and fully upgraded layouts matched.
+- C:/Temp/s6a/qa31-proof/work-schema-plan-layout-red.xml reproduced the missing migration-derived shape. C:/Temp/s6a/qa31-proof/work-schema-plan-layout-migration-final.xml records 20 native Windows passes covering legacy physical layouts, real rollback for three specific DDL operations and original cold evidence.
+- C:/Temp/s6a/qa31-proof/work-schema-plan-layout-contract.xml records 29 Windows passes on existing versioned boundaries and the unchanged source gate. C:/Temp/s6a/qa31-proof/work-schema-plan-layout-c20-metrics.json records the largest file at 4629 lines, with the existing 30-member cycle and 17 raw SQL allowances still open. No real original, provider or external charge was touched.

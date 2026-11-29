@@ -121,6 +121,7 @@ from src.storage.work_schema_base import (
 )
 from src.storage.work_schema_base import SCHEMA_VERSION as SCHEMA_VERSION
 from src.storage.work_schema_migrations import (
+    WorkSchemaLayout,
     WorkSchemaPlan,
     expand_checkpoint_schema,
     initialize_work_ledger,
@@ -128,7 +129,6 @@ from src.storage.work_schema_migrations import (
     migrate_initial_checkpoint,
     migrate_original_delivery_revisions,
     migrate_terminal_budget,
-    schema_objects,
 )
 from src.utils.quick_scan_external_journal import DDL_V9_ADDITIONS as _DDL_V9_ADDITIONS
 from src.utils.quick_scan_external_journal import (
@@ -258,8 +258,48 @@ _DDL = (
 )
 
 
-def _normalized_sql(value: str) -> str:
-    return " ".join(value.split())
+_WORK_SCHEMA_PLAN = WorkSchemaPlan(
+    version=SCHEMA_VERSION,
+    original_schema=_DDL_V1,
+    fresh_schema=_DDL,
+    steps={
+        2: partial(migrate_initial_checkpoint, statements=_DDL_V2_ADDITIONS),
+        3: _DDL_V3_ADDITIONS,
+        4: partial(migrate_terminal_budget, statements=_DDL_V4_ADDITIONS),
+        5: _DDL_V5_ADDITIONS,
+        6: partial(migrate_original_delivery_revisions, statements=_DDL_V6_ADDITIONS),
+        7: partial(migrate_consumer_binding, statements=_DDL_V7_ADDITIONS),
+        8: _DDL_V8_ADDITIONS,
+        9: _DDL_V9_ADDITIONS,
+        10: _DDL_V10_ADDITIONS,
+        11: partial(
+            expand_checkpoint_schema,
+            checkpoint=_DDL_CHECKPOINT_V11,
+            remaining=_DDL_V2_ADDITIONS[1:],
+        ),
+        12: _DDL_V12_ADDITIONS,
+        13: _DDL_V13_ADDITIONS,
+        14: _DDL_V14_ADDITIONS,
+        15: _DDL_V15_ADDITIONS,
+        16: _DDL_V16_ADDITIONS,
+        17: _DDL_V17_ADDITIONS,
+        18: _DDL_V18_ADDITIONS,
+        19: _DDL_V19_ADDITIONS,
+        20: _DDL_V20_ADDITIONS,
+        21: ("DROP TRIGGER quick_scan_mcp_search_insert_guard", *_DDL_V21_ADDITIONS),
+        22: _DDL_V22_ADDITIONS,
+        23: _DDL_V23_ADDITIONS,
+        24: _DDL_V24_ADDITIONS,
+        25: partial(
+            expand_checkpoint_schema,
+            checkpoint=_DDL_CHECKPOINT_V25,
+            remaining=_DDL_V2_ADDITIONS[1:],
+        ),
+        26: _DDL_V26_ADDITIONS,
+        27: _DDL_V27_ADDITIONS,
+    },
+)
+_WORK_SCHEMA_LAYOUT = WorkSchemaLayout(_WORK_SCHEMA_PLAN)
 
 
 #: The exact field set of the historical COMPACT v1 observation. A package
@@ -381,259 +421,7 @@ class WorkLedgerReadQueries:
         Read-only previews inspect their requested rows and live budget in the
         same transaction. They do not re-audit every historical answer/package.
         """
-        actual = schema_objects(connection)
-        expected = {
-            ("table", "work_item"): _DDL_V1[0],
-            ("table", "work_run_ref"): _DDL_V1[1],
-            ("table", "attempt"): _DDL_V1[2],
-            ("table", "work_event"): _DDL_V1[3],
-            ("index", "work_item_status_expiry_idx"): _DDL_V1[4],
-            ("index", "attempt_work_phase_idx"): _DDL_V1[5],
-            ("index", "attempt_request_cache_key_idx"): _DDL_V1[6],
-        }
-        if schema_version >= 2:
-            expected.update(
-                {
-                    ("table", "answer_checkpoint"): (
-                        _DDL_CHECKPOINT_V25
-                        if schema_version >= 25
-                        else (_DDL_CHECKPOINT_V11 if schema_version >= 11 else _DDL_V2_ADDITIONS[0])
-                    ),
-                    ("trigger", "answer_checkpoint_no_update"): _DDL_V2_ADDITIONS[1],
-                    ("trigger", "answer_checkpoint_no_delete"): _DDL_V2_ADDITIONS[2],
-                }
-            )
-        if schema_version >= 3:
-            expected.update(
-                {
-                    ("table", "quick_scan_budget_policy"): _DDL_V3_ADDITIONS[0],
-                    ("table", "quick_scan_budget_attempt"): _DDL_V3_ADDITIONS[1],
-                    (
-                        "index",
-                        "quick_scan_budget_attempt_policy_idx",
-                    ): _DDL_V3_ADDITIONS[2],
-                    ("index", "quick_scan_budget_attempt_slots_idx"): _DDL_V3_ADDITIONS[3],
-                }
-            )
-        if schema_version >= 4:
-            expected.update(
-                {
-                    ("table", "quick_scan_budget_terminal"): _DDL_V4_ADDITIONS[0],
-                    (
-                        "trigger",
-                        "quick_scan_budget_terminal_no_update",
-                    ): _DDL_V4_ADDITIONS[1],
-                    (
-                        "trigger",
-                        "quick_scan_budget_terminal_no_delete",
-                    ): _DDL_V4_ADDITIONS[2],
-                }
-            )
-        if schema_version >= 5:
-            expected.update(
-                {
-                    ("table", "quick_scan_result_delivery"): _DDL_V5_ADDITIONS[0],
-                    ("index", "quick_scan_delivery_state_idx"): _DDL_V5_ADDITIONS[1],
-                    ("table", "quick_scan_result_delivery_event"): _DDL_V5_ADDITIONS[2],
-                    (
-                        "trigger",
-                        "quick_scan_delivery_package_immutable",
-                    ): (_DDL_V6_ADDITIONS[1] if schema_version >= 6 else _DDL_V5_ADDITIONS[3]),
-                    (
-                        "trigger",
-                        "quick_scan_delivery_state_transition",
-                    ): _DDL_V5_ADDITIONS[4],
-                    ("trigger", "quick_scan_delivery_no_delete"): _DDL_V5_ADDITIONS[5],
-                    (
-                        "trigger",
-                        "quick_scan_delivery_event_no_update",
-                    ): _DDL_V5_ADDITIONS[6],
-                    (
-                        "trigger",
-                        "quick_scan_delivery_event_no_delete",
-                    ): _DDL_V5_ADDITIONS[7],
-                    ("trigger", "quick_scan_delivery_ack_immutable"): _DDL_V5_ADDITIONS[8],
-                }
-            )
-        elif schema_version not in {1, 2, 3, 4}:
-            raise ValueError("unsupported quick-scan work database schema version")
-        if schema_version >= 6:
-            expected.update(
-                {
-                    ("table", "quick_scan_observation_context"): _DDL_V6_ADDITIONS[2],
-                    ("table", "quick_scan_work_context"): _DDL_V6_ADDITIONS[3],
-                    ("table", "quick_scan_standard_answer"): _DDL_V6_ADDITIONS[4],
-                    ("table", "quick_scan_delivery_revision"): _DDL_V6_ADDITIONS[5],
-                    (
-                        "index",
-                        "quick_scan_delivery_revision_head_idx",
-                    ): _DDL_V6_ADDITIONS[6],
-                    (
-                        "trigger",
-                        "quick_scan_observation_context_no_update",
-                    ): _DDL_V6_ADDITIONS[7],
-                    (
-                        "trigger",
-                        "quick_scan_observation_context_no_delete",
-                    ): _DDL_V6_ADDITIONS[8],
-                    ("trigger", "quick_scan_work_context_no_update"): _DDL_V6_ADDITIONS[9],
-                    ("trigger", "quick_scan_work_context_no_delete"): _DDL_V6_ADDITIONS[10],
-                    (
-                        "trigger",
-                        "quick_scan_standard_answer_no_update",
-                    ): _DDL_V6_ADDITIONS[11],
-                    (
-                        "trigger",
-                        "quick_scan_standard_answer_no_delete",
-                    ): _DDL_V6_ADDITIONS[12],
-                    (
-                        "trigger",
-                        "quick_scan_delivery_revision_no_update",
-                    ): _DDL_V6_ADDITIONS[13],
-                    (
-                        "trigger",
-                        "quick_scan_delivery_revision_no_delete",
-                    ): _DDL_V6_ADDITIONS[14],
-                }
-            )
-        if schema_version >= 7:
-            expected.update(
-                {
-                    (
-                        "table",
-                        "quick_scan_delivery_consumer_binding",
-                    ): _DDL_V7_ADDITIONS[0],
-                    (
-                        "trigger",
-                        "quick_scan_consumer_binding_insert_guard",
-                    ): _DDL_V7_ADDITIONS[1],
-                    (
-                        "trigger",
-                        "quick_scan_consumer_binding_no_update",
-                    ): _DDL_V7_ADDITIONS[2],
-                    (
-                        "trigger",
-                        "quick_scan_consumer_binding_no_delete",
-                    ): _DDL_V7_ADDITIONS[3],
-                    (
-                        "trigger",
-                        "quick_scan_delivery_consumer_guard",
-                    ): _DDL_V7_ADDITIONS[4],
-                }
-            )
-        if schema_version >= 8:
-            for statement in _DDL_V8_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 9:
-            for statement in _DDL_V9_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 10:
-            for statement in _DDL_V10_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 12:
-            for statement in _DDL_V12_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 13:
-            for statement in _DDL_V13_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 14:
-            for statement in _DDL_V14_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 15:
-            for statement in _DDL_V15_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 16:
-            for statement in _DDL_V16_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 17:
-            for statement in _DDL_V17_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 18:
-            for statement in _DDL_V18_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 19:
-            for statement in _DDL_V19_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 20:
-            for statement in _DDL_V20_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 21:
-            for statement in _DDL_V21_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quota schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 22:
-            for statement in _DDL_V22_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("quick-scan work database schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 23:
-            for statement in _DDL_V23_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("research output schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 24:
-            for statement in _DDL_V24_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("owner exposure schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if schema_version >= 26:
-            key = ("table", "quick_scan_research_intent")
-            expected[key] = expected[key].replace(
-                "binding_sha256 TEXT NOT NULL,",
-                "binding_sha256 TEXT NOT NULL, provided_context_json TEXT,",
-            )
-        if schema_version >= 27:
-            for statement in _DDL_V27_ADDITIONS:
-                match = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement)
-                if match is None:
-                    raise ValueError("research output recovery schema mismatch")
-                expected[(match[1].lower(), match[2])] = statement
-        if actual.keys() != expected.keys() or any(
-            _normalized_sql(actual[key]) != _normalized_sql(statement)
-            for key, statement in expected.items()
-        ):
-            raise ValueError("quick-scan work database schema mismatch")
+        _WORK_SCHEMA_LAYOUT.verify(connection, schema_version=schema_version)
         if not audit_records:
             return
         if schema_version >= 22:
@@ -1557,47 +1345,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
 
     @classmethod
     def _initialize(cls, connection: sqlite3.Connection) -> None:
-        plan = WorkSchemaPlan(
-            version=SCHEMA_VERSION,
-            fresh_schema=_DDL,
-            steps={
-                2: partial(migrate_initial_checkpoint, statements=_DDL_V2_ADDITIONS),
-                3: _DDL_V3_ADDITIONS,
-                4: partial(migrate_terminal_budget, statements=_DDL_V4_ADDITIONS),
-                5: _DDL_V5_ADDITIONS,
-                6: partial(migrate_original_delivery_revisions, statements=_DDL_V6_ADDITIONS),
-                7: partial(migrate_consumer_binding, statements=_DDL_V7_ADDITIONS),
-                8: _DDL_V8_ADDITIONS,
-                9: _DDL_V9_ADDITIONS,
-                10: _DDL_V10_ADDITIONS,
-                11: partial(
-                    expand_checkpoint_schema,
-                    checkpoint=_DDL_CHECKPOINT_V11,
-                    remaining=_DDL_V2_ADDITIONS[1:],
-                ),
-                12: _DDL_V12_ADDITIONS,
-                13: _DDL_V13_ADDITIONS,
-                14: _DDL_V14_ADDITIONS,
-                15: _DDL_V15_ADDITIONS,
-                16: _DDL_V16_ADDITIONS,
-                17: _DDL_V17_ADDITIONS,
-                18: _DDL_V18_ADDITIONS,
-                19: _DDL_V19_ADDITIONS,
-                20: _DDL_V20_ADDITIONS,
-                21: ("DROP TRIGGER quick_scan_mcp_search_insert_guard", *_DDL_V21_ADDITIONS),
-                22: _DDL_V22_ADDITIONS,
-                23: _DDL_V23_ADDITIONS,
-                24: _DDL_V24_ADDITIONS,
-                25: partial(
-                    expand_checkpoint_schema,
-                    checkpoint=_DDL_CHECKPOINT_V25,
-                    remaining=_DDL_V2_ADDITIONS[1:],
-                ),
-                26: _DDL_V26_ADDITIONS,
-                27: _DDL_V27_ADDITIONS,
-            },
-        )
-        initialize_work_ledger(connection, plan, cls._validate_schema)
+        initialize_work_ledger(connection, _WORK_SCHEMA_PLAN, cls._validate_schema)
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
