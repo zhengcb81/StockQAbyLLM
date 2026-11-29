@@ -51,3 +51,9 @@ The intent use case consumes the native read and write owner rather than opening
 ## Committed work archive checkpoint
 
 Read-only run items, delivery catalog, answer and original transmit projections now form a committed archive repository. Compatibility methods use its single real read capability. A separate owner still performs actual writes and migrations. Next extract the ordered migration transaction and compatibility catalog, then continue the remaining paid journals and runner boundaries.
+
+## Ordered native migration checkpoint
+
+The SQLite owner runs one version-ordered migration plan and publishes the result inside the same transaction. Early DDL and schema identifiers remain with that owner. The current module continues to supply the existing historical validation and extension catalog while the remaining journal owners are extracted.
+
+Next split working lifecycle and owner-refresh capabilities by their real consumers. Keep original owner authority and narrow the checks to the operation at hand. Use native C06, workload and recovery regressions before widening the integration set.

@@ -41,3 +41,8 @@
 
 - Historical listing, original transmission time, standard answer and delivery revision reads were still implemented in the large writer class. The archive owns their actual SQL and makes related multi-statement projections in one SQLite read snapshot. The checkpoint reader is an explicit dependency of the archive.
 - Existing write-time operations stay in their native transaction. Ordinary archive projections no longer compete for a write capability or allow one to escape. The read view adds the previously writer-only catalog operations without changing their return values.
+
+## Ordered migration owner
+
+- The previous initializer duplicated version decisions and stamped the final schema after each intermediate change. A native trace exposed 21 assignments for v6. The SQLite owner now locks, validates the source, executes applicable steps in version order and assigns the terminal version once. Failed steps restore the old schema and history.
+- Data transformations remain scoped to their actual version. Legacy budget truth, original C06 deliveries, unknown consumer authority and exact checkpoint contents are preserved. The work facade supplies the existing catalog and validation without opening a second store.

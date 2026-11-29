@@ -2817,6 +2817,40 @@ def test_jr2_target_binding_has_durable_database_tamper_guards(tmp_path):
     )
 
 
+def test_upgrade_publishes_schema_only_after_the_ordered_steps(tmp_path, monkeypatch):
+    from src.storage.sqlite_engine import WriteSQLiteEngine
+    from src.utils.quick_scan_work_store import SCHEMA_VERSION
+
+    store, work_item_id, _, clock = _jr2_legacy_v6_delivery(tmp_path, "ready")
+    original_connect = WriteSQLiteEngine.connect
+    trace = []
+
+    def traced_connect(engine):
+        connection = original_connect(engine)
+        connection.set_trace_callback(trace.append)
+        return connection
+
+    monkeypatch.setattr(WriteSQLiteEngine, "connect", traced_connect)
+    migrated = _store(tmp_path, clock)
+    statements = [statement.strip().upper() for statement in trace]
+    version_assignments = [
+        (index, statement)
+        for index, statement in enumerate(statements)
+        if statement.startswith("PRAGMA USER_VERSION=")
+    ]
+    assert len(version_assignments) == 1
+    index, value = version_assignments[0]
+    assert value == f"PRAGMA USER_VERSION={SCHEMA_VERSION}"
+    assert statements[:index].count("BEGIN IMMEDIATE") == 1
+    assert "COMMIT" in statements[index + 1 :]
+    assert not any(
+        statement.startswith(("ALTER ", "CREATE ", "DROP "))
+        for statement in statements[index + 1 :]
+    )
+    assert migrated.path == store.path
+    assert migrated.get_result_delivery(work_item_id)["state"] == "ready"
+
+
 def test_jr2_failed_v7_migration_rolls_back_original_v6_schema(tmp_path, monkeypatch):
     from src.utils import quick_scan_work_store as module
 

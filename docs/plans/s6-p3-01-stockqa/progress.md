@@ -46,3 +46,9 @@
 - Prior candidate af99c3941a3d5b3f80f7978a159eeaefe32edfd0 passed applicable original hooks and the research-intent receipts remain bound to that candidate.
 - C:/Temp/s6a/qa31-proof/work-archive-owner-red.xml exposed the same writer acquisition needed for actual historical attempts and report replay. Eleven related read operations now use the archive repository and its committed SQLite snapshot.
 - C:/Temp/s6a/qa31-proof/work-archive-owner-green.xml records 238 passes on Windows across the same original attempts, durable delivery, C06 seal, public contracts and live WAL. The native test prohibits opening a writer after committing the fixture and compares the write facade and read view payloads. No provider calls occurred.
+
+## Native migration ownership
+
+- Prior candidate c36f25d3c212c5e5a4e0c03e6ffdc4a90a638382 passed the actual pre-commit hooks and holds the archive proof.
+- C:/Temp/s6a/qa31-proof/migration-version-red.xml caught 21 assignments of the final version during a genuine v6-to-current SQLite upgrade. The new migration owner uses an ordered catalog and sets the version once, after applying the steps and before the same commit. Existing current-schema validation stays read-only.
+- C:/Temp/s6a/qa31-proof/migration-owner-green.xml records 228 passed on Windows, including failure rollback, original historical rows and ACK continuity, native owner boundaries, live WAL and unchanged static scanning. Source data was exercised only through isolated fixtures.
