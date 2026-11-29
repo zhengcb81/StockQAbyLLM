@@ -51,12 +51,21 @@ from src.interfaces.quick_scan_work_values import (
     NativeCheckpointReadError,
     WorkBudgetAuthority,
 )
-from src.interfaces.search_provider import SearchProvider
 from src.interfaces.transport_outcome import (
     UncertainTransportOutcome,
     iter_exception_chain,
 )
 from src.providers.llm_provider import LLMProvider
+from src.runners.company_provider_setup import (
+    CompanyProviderDependencies,
+    CompanyProviderOptions,
+)
+from src.runners.company_provider_setup import (
+    SearchGenerationOptions as _SearchGenerationOptions,
+)
+from src.runners.company_provider_setup import (
+    build_company_provider_plan,
+)
 from src.services.answer_generator import AnswerGenerator
 from src.storage.atomic_output import atomic_write_text
 from src.utils.llm_integration import OrderedSearchProviderCascade
@@ -70,6 +79,7 @@ from src.utils.logger import (
 )
 from src.utils.quick_scan_cost_resolver import QuickScanCostResolver
 from src.utils.quick_scan_owner_refresh_api import (
+    adapt_owner_refresh,
     owner_input_sources,
     owner_recovery_authority,
     owner_routing_policy,
@@ -88,11 +98,6 @@ if TYPE_CHECKING:
         QuickScanResultProofPort,
     )
     from src.utils.quick_scan_company_context import CompanyScanTaskPort
-
-
-class _SearchGenerationOptions(TypedDict, total=False):
-    thinking_enabled: bool
-    max_output_tokens: int
 
 
 class _QuestionProcessingOptions(_SearchGenerationOptions, total=False):
@@ -2547,8 +2552,7 @@ class LLMRunner:
             # observe an unbound name (explicit over implicit control flow).
             c06_authority: Optional[Dict[str, Any]] = None
             search_document = None
-            shared_budget_policy = None
-            provider_health = None
+            recovery_store = None
             approved_session = None
             approved_runtime = None
             shared_document = None
@@ -2809,182 +2813,67 @@ class LLMRunner:
             self.logger.info(f"配置文件: {config} ({config_format}格式)")
             self.logger.info("输出文件: %s\n", output)
 
-            # Quick-scan snapshots StockQA's ordered model policy at run start.
-            # With the default effective mode the snapshot applies to the whole
-            # run; explicit ``immediate`` re-reads the policy at each
-            # undispatched question boundary and records revision transitions.
-            quick_scan_policy = None
-            budget_store = None
-            cost_resolver = None
-            llm_config: Optional[LLMConfig] = None
-            if provider is None and not require_search:
-                raise ValueError("provider 参数不能为 None")
-            if require_search:
-                llm_config = LLMConfig("llm_apis.json")
-                policy = llm_config.get_quick_scan_model_policy(default_provider=provider)
-                quick_scan_policy = policy
-                if question_pack_size > 1 and not policy["configured"]:
-                    raise ValueError("question_pack_configured_model_budget_required")
-                if search_document is not None and search_document.requires_external:
-                    if not policy["configured"]:
-                        raise ValueError("external_context_requires_configured_model_budget")
-                    from src.utils.quick_scan_external_context import (
-                        build_shared_external_budget_policy,
-                    )
+            routing_authority = None
+            registered_protocol = None
+            if require_search and approved_session is not None:
+                routing_authority = owner_routing_policy(approved_session)
+                registered_protocol = runtime_projection(approved_session).request_protocol
 
-                    shared_budget_policy = build_shared_external_budget_policy(
-                        policy, search_document
-                    )
-                if approved_session is not None:
-                    budget_store = recovery_store
-                    approved_session.assert_executor_policy(
-                        llm_config.config_file,
-                        shared_budget_policy or policy,
-                        executor_store=budget_store,
-                    )
-                if policy["configured"]:
-                    cost_resolver = QuickScanCostResolver(
-                        llm_config.config_file.parent / "quick_scan_rate_cards.json",
-                        policy,
-                    )
-                    if (
-                        policy["cost_policy"]["pricing_basis"] == "verified_rate_card"
-                        and not cost_resolver.has_pricing_reference
-                    ):
-                        self.logger.warning(
-                            "Quick-scan rate card %s is unavailable; after the first provider "
-                            "attempt its reserved cost will remain unpriced and dispatch will pause.",
-                            policy["cost_policy"]["pricing_ref"],
-                        )
-                    if budget_store is None:
-                        budget_store = QuickScanWorkStore(
-                            llm_config.config_file.parent / "quick_scan_work.sqlite"
-                        )
-                    provider_health = QuickScanProviderHealth(
-                        llm_config.config_file.parent / "quick_scan_health.sqlite"
-                    )
-                    route_providers: List[Optional[LLMProvider]] = []
-                    if shared_company_recovery_only:
-                        from src.utils.quick_scan_shared_company import (
-                            registered_recovery_routes,
-                        )
-
-                    execution_routes = (
-                        registered_recovery_routes(approved_session, policy, store=recovery_store)
-                        if shared_company_recovery_only
-                        else (
-                            approved_session.execution_routes(policy)
-                            if approved_session is not None
-                            else policy["routes"]
-                        )
-                    )
-                    for route in execution_routes:
-                        if not route["eligible"] and not shared_company_recovery_only:
-                            route_providers.append(None)
-                            continue
-                        route_provider = LLMProvider(
-                            provider_name=route["provider_config_ref"],
-                            model=route["model"],
-                            company_name=company,
-                            config_file=str(llm_config.config_file),
-                            require_search=True,
-                            entity_id=entity_id,
-                            model_resolution=route.get("model_resolution"),
-                            **generation_options,
-                        )
-                        # A quota-rejected route should advance promptly instead
-                        # of retrying the same exhausted account. Later quota
-                        # policy work can add persisted, category-specific waits.
-                        route_provider.max_retries = 1
-                        route_provider.retry_strategy.max_retries = 1
-                        # A separate repair request has no independent budget in
-                        # model-policy v2; keep it from exceeding the dispatch cap.
-                        route_provider.format_repair_budget = 0
-                        route_providers.append(route_provider)
-
-                    def policy_provider() -> Dict[str, Any]:
-                        try:
-                            fresh = LLMConfig(str(llm_config.config_file))
-                            snapshot = fresh.get_quick_scan_model_policy(default_provider=provider)
-                            if snapshot.get("configured"):
-                                return snapshot
-                        except Exception:
-                            self.logger.exception(
-                                "Quick-scan hot policy reload failed; keeping the "
-                                "running revision."
-                            )
-                        return quick_scan_policy
-
-                    freeze_policy_source = False
-                    if approved_session is not None:
-
-                        def approved_policy_reader():
-                            fresh = LLMConfig(
-                                str(llm_config.config_file)
-                            ).get_quick_scan_model_policy(default_provider=provider)
-                            if search_document is not None and search_document.requires_external:
-                                return build_shared_external_budget_policy(fresh, search_document)
-                            return fresh
-
-                        approved_session.assert_executor_policy(
-                            llm_config.config_file,
-                            shared_budget_policy or policy,
-                            executor_store=budget_store,
-                            policy_reader=approved_policy_reader,
-                        )
-                        approved_proof = approved_session.snapshot().proof
-                        if approved_proof is None:
-                            raise ValueError("approved_refresh_original_proof_unavailable")
-                        freeze_policy_source = (
-                            approved_proof["request"]["protocol"] == "iqs.refresh_request/1.3.0"
-                        )
-
-                    llm_provider: SearchProvider = OrderedSearchProviderCascade(
-                        providers=route_providers,
-                        routes=execution_routes,
-                        policy_version=policy["policy_version"],
-                        max_attempts_per_dispatch_round=policy["max_attempts_per_dispatch_round"],
-                        require_search=True,
-                        health_store=provider_health,
-                        quota_groups=policy["quota_groups"],
-                        policy_source=(
-                            None
-                            if freeze_policy_source
-                            else {
-                                "policy_provider": policy_provider,
-                                "provider_factory": lambda snapshot: self._build_route_providers(
-                                    snapshot,
-                                    company=company,
-                                    entity_id=entity_id,
-                                    config_file=llm_config.config_file,
-                                    **generation_options,
-                                ),
-                                "effective_mode": lambda: self._read_policy_effective_mode(
-                                    llm_config.config_file
-                                ),
-                            }
-                        ),
-                    )
-                else:
-                    # Preserve existing retry behavior until the user activates
-                    # an ordered multi-model policy.
-                    llm_provider = LLMProvider(
-                        provider_name=policy["routes"][0]["provider_config_ref"],
-                        model=policy["routes"][0]["model"] or None,
-                        company_name=company,
-                        config_file=str(llm_config.config_file),
-                        require_search=True,
-                        entity_id=entity_id,
-                        model_resolution=policy["routes"][0].get("model_resolution"),
-                        **generation_options,
-                    )
-            else:
-                llm_provider = LLMProvider(
-                    provider_name=provider,
-                    company_name=company,
-                    require_search=False,
-                    entity_id=entity_id,
+            external_budget_policy = None
+            if search_document is not None and search_document.requires_external:
+                from src.utils.quick_scan_external_context import (
+                    build_shared_external_budget_policy,
                 )
+
+                external_budget_policy = lambda policy: build_shared_external_budget_policy(
+                    policy, search_document
+                )
+
+            recovery_routes = None
+            if shared_company_recovery_only:
+                from src.utils.quick_scan_shared_company import (
+                    registered_recovery_routes,
+                )
+
+                recovery_routes = lambda policy: registered_recovery_routes(
+                    approved_session, policy, store=recovery_store
+                )
+
+            provider_plan = build_company_provider_plan(
+                CompanyProviderOptions(
+                    company=company,
+                    entity_id=entity_id,
+                    selected_provider=provider,
+                    require_search=require_search,
+                    question_pack_size=question_pack_size,
+                    generation_options=generation_options,
+                    routing_authority=routing_authority,
+                    registered_protocol=registered_protocol,
+                    original_ledger=recovery_store,
+                    external_budget_policy=external_budget_policy,
+                    recovery_routes=recovery_routes,
+                ),
+                CompanyProviderDependencies(
+                    read_config=LLMConfig,
+                    make_provider=LLMProvider,
+                    open_ledger=QuickScanWorkStore,
+                    make_health=QuickScanProviderHealth,
+                    make_cost_resolver=QuickScanCostResolver,
+                    make_cascade=OrderedSearchProviderCascade,
+                    build_route_providers=self._build_route_providers,
+                    read_effective_mode=self._read_policy_effective_mode,
+                    logger=self.logger,
+                ),
+            )
+            llm_provider = provider_plan.provider
+            llm_config = provider_plan.config
+            quick_scan_policy = provider_plan.policy
+            shared_budget_policy = provider_plan.shared_budget_policy
+            budget_store = provider_plan.ledger
+            provider_health = provider_plan.health
+            cost_resolver = provider_plan.cost_resolver
+            execution_routes = provider_plan.routes
+            route_providers = provider_plan.route_providers
 
             answer_generator = AnswerGenerator()
             work_lifecycle = None
@@ -3083,9 +2972,6 @@ class LLMRunner:
                     from datetime import datetime, timezone
 
                     from src.utils.quick_scan_owner_refresh import OwnerRefreshClient
-                    from src.utils.quick_scan_owner_refresh_api import (
-                        adapt_owner_refresh,
-                    )
 
                     if (
                         primary_route is None

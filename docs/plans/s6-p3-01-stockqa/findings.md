@@ -76,3 +76,8 @@
 
 - Two provider entrypoints previously depended on ambient loop lookup and optional installation, while the batch entry matched an interpreter exception string. They now share one explicit sync-to-async boundary with deterministic ownership and cleanup. Active-loop requests fail before constructing a coroutine.
 - Original retry failures keep their source errors and use the runtime exception family. Awaitable provider and batch paths keep their ordinary behavior.
+
+## Provider composition boundary
+
+- The former single-company runner embedded route selection, pricing and provider factories. It called the same original executor policy validation twice in the configured path, once without the pending policy reader. The provider composition now receives the bound original routing role and installs the live policy callback with one call.
+- Native recovery receives the exact frozen original route/client list from the provider plan. Ledger ownership stays with the original owner. Local policy reuse and the typed non-search path do not require another lookup.

@@ -380,3 +380,75 @@ class TestLogFinalResults:
         # 验证skipped_count被记录
         calls = [str(call) for call in mock_logger.info.call_args_list]
         assert any("skipped_count" in str(c) or "已跳过" in str(c) for c in calls)
+
+
+def test_company_provider_assembly_binds_the_original_policy_once(tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from src.runners.company_provider_setup import (
+        CompanyProviderDependencies,
+        CompanyProviderOptions,
+        build_company_provider_plan,
+    )
+
+    route = {
+        "provider_config_ref": "original-account",
+        "model": "original-model",
+        "eligible": True,
+    }
+    policy = {
+        "configured": True,
+        "routes": [route],
+        "policy_version": "test-version",
+        "max_attempts_per_dispatch_round": 2,
+        "quota_groups": {},
+        "cost_policy": {"pricing_basis": "estimated"},
+    }
+    config_path = tmp_path / "provider.json"
+    ledger = SimpleNamespace(path=tmp_path / "original.sqlite")
+    client = SimpleNamespace(retry_strategy=SimpleNamespace())
+    setup = CompanyProviderDependencies(
+        read_config=Mock(
+            return_value=SimpleNamespace(
+                config_file=config_path,
+                get_quick_scan_model_policy=Mock(return_value=policy),
+            )
+        ),
+        make_provider=Mock(return_value=client),
+        open_ledger=Mock(side_effect=AssertionError("cannot create another owner ledger")),
+        make_health=Mock(),
+        make_cost_resolver=Mock(),
+        make_cascade=Mock(),
+        build_route_providers=Mock(),
+        read_effective_mode=Mock(),
+        logger=Mock(),
+    )
+    authority = SimpleNamespace(
+        assert_executor_policy=Mock(), execution_routes=Mock(return_value=[route])
+    )
+
+    plan = build_company_provider_plan(
+        CompanyProviderOptions(
+            company="Synthetic",
+            entity_id="ENT_1",
+            selected_provider=None,
+            require_search=True,
+            question_pack_size=1,
+            generation_options={},
+            routing_authority=authority,
+            registered_protocol="iqs.refresh_request/1.6.0",
+            original_ledger=ledger,
+        ),
+        setup,
+    )
+    authority.assert_executor_policy.assert_called_once()
+    args = authority.assert_executor_policy.call_args
+    assert args.args == (config_path, policy)
+    assert args.kwargs["executor_store"] is ledger
+    assert args.kwargs["policy_reader"]() is policy
+    assert plan.ledger is ledger
+    assert plan.routes == [route] and plan.route_providers == [client]
+    assert client.max_retries == client.retry_strategy.max_retries == 1
+    assert client.format_repair_budget == 0
+    assert setup.make_cascade.call_args.kwargs["providers"] == [client]

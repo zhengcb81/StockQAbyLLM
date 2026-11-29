@@ -83,3 +83,7 @@ The engine, run and scope reports, configured LLM policy and native feedback rec
 ## Synchronous async-runner checkpoint
 
 The async provider's two sync endpoints and the async batch strategy use the same owned runtime bridge. Active async callers use the existing awaitable interfaces. Continue extracting the single-company preflight, provider alignment and result publication from its long coordinator while keeping the native acceptance paths.
+
+## Provider composition checkpoint
+
+The single-company coordinator delegates model config, original route and budget policy composition to its own module. Setup returns the established provider plan and retained recovery routes. Continue splitting input preparation and report publication through their actual contracts.

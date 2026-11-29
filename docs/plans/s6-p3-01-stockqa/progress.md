@@ -89,3 +89,9 @@
 - Prior candidate 06efa0bf71551eb872ae98a2035cf0431296bf5b passed all original applicable hooks and holds the atomic publication receipts.
 - C:/Temp/s6a/qa31-proof/native-provider-loop-red.xml reproduces both sync entry failures. StockQA borrowed a caller-provided event loop and created a new request before declining a nested active-loop invocation. The new bridge owns and closes a per-call loop, cancels its leftover child tasks, and preserves the caller's ambient runtime.
 - C:/Temp/s6a/qa31-proof/native-provider-loop-green.xml records 67 passed on Windows across ordinary provider/async batch behavior, original typed fault reporting, native runtime cases, and the original architecture checks. No provider work or external acquisition occurred.
+
+## Company provider composition
+
+- Prior candidate 2cb28025aab032bcef0d8e38fbb9ea18b5cfd68d passed original applicable hooks with the native async ownership evidence.
+- C:/Temp/s6a/qa31-proof/company-provider-composition-red.xml records the missing direct setup seam. The new plan binds the original executor policy once before constructing clients and preserves exact original ledger and route identities, model generation settings and warm-policy reload.
+- An intermediate 168-test native run passed. The direct type check also caught three downstream references to formerly local route/client collections. The final plan now returns both explicitly. The exact focused receipt company-provider-composition-final.xml records 74 passed on Windows. No provider acquisition occurred. The runner function is now approximately 765 source lines and the real provider module is 229 lines.
