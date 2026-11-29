@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator, ValidationError
 
+from src.interfaces.model_resolution import model_resolution_sha256
 from src.providers.llm_client import (
     SEARCH_MAX_OUTPUT_TOKENS,
     LLMTransportAttemptError,
@@ -29,7 +30,6 @@ from src.providers.llm_client import (
     utc_now,
     validate_search_generation_controls,
 )
-from src.providers.model_resolution import model_resolution_sha256
 from src.utils.http_client import http_client_manager
 from src.utils.quick_scan_work_transport import (
     assert_controlled_generation_payload,

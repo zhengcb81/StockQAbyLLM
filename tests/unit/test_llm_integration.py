@@ -12,8 +12,8 @@ import pytest
 
 from src.config.llm_config import LLMConfig
 from src.core.models import Question, SearchResult
+from src.interfaces.model_resolution import model_resolution_sha256
 from src.providers.llm_provider import LLMProvider
-from src.providers.model_resolution import model_resolution_sha256
 from src.utils.llm_integration import (
     OrderedSearchProviderCascade,
     ProviderCascade,

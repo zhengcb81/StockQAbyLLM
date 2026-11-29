@@ -103,7 +103,9 @@ def test_presend_failure_releases_exact_pack_and_fences_old_worker(pack, monkeyp
         calls = []
 
         def guard():
-            assert getattr(store._transaction_state, "connection", None) is None
+            with closing(sqlite3.connect(store.path, timeout=0.01)) as probe:
+                probe.execute("BEGIN IMMEDIATE")
+                probe.rollback()
             calls.append(True)
             if len(calls) == 1:
                 raise source

@@ -21,7 +21,6 @@ SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
 
 #: Modules that own a raw SQLite connection or an owner transaction seam.
 STORE_SQL_ADAPTERS = {
-    "utils/quick_scan_delivery_seal.py",
     "utils/quick_scan_external_continuation.py",
     "utils/quick_scan_external_journal.py",
     "utils/quick_scan_known_outcome_journal.py",
@@ -39,7 +38,6 @@ STORE_SQL_ADAPTERS = {
     "utils/quick_scan_research_output.py",
     "utils/quick_scan_research_session.py",
     "utils/quick_scan_saved_research_publication.py",
-    "utils/quick_scan_uncertain_seal.py",
     "utils/quick_scan_work_store.py",
 }
 
@@ -234,7 +232,7 @@ def test_raw_store_connections_are_confined_to_declared_storage_adapters():
     violations = []
     for source_path in _source_paths():
         relative = _relative(source_path)
-        if relative in STORE_SQL_ADAPTERS:
+        if relative.startswith("storage/") or relative in STORE_SQL_ADAPTERS:
             continue
         for node in ast.walk(_tree(source_path)):
             if isinstance(node, ast.Attribute) and node.attr in {"connect", "transaction"}:

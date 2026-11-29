@@ -214,12 +214,13 @@ def seal_result_delivery(
 
     checkpoint = store.get_answer_checkpoint(work_item_id, allow_research=True)
     if checkpoint is not None and checkpoint["checkpoint_schema_version"] == 3:
-        from contextlib import closing
+        from .quick_scan_saved_research_publication import (
+            require_saved_publication_authority,
+        )
 
-        from .quick_scan_saved_research_publication import require_publisher
-
-        with closing(store.connect()) as connection:
-            require_publisher(store, connection, work_item_id, publisher_authority)
+        require_saved_publication_authority(
+            checkpoint["payload"]["publication"], publisher_authority, clock=store.now
+        )
     existing = store.get_result_delivery(work_item_id)
     sealed = existing is not None and existing.get("package") is not None
 

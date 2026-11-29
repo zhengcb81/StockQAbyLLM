@@ -24,4 +24,10 @@ class SQLiteReadConnection(Protocol):
     def execute(self, sql: str, parameters: Sequence[Any] = ...) -> SQLiteCursorReader: ...
 
 
-__all__ = ["SQLiteCursorReader", "SQLiteReadConnection"]
+class CloseableSQLiteReader(SQLiteReadConnection, Protocol):
+    """A connection owned by the reader that opens a query."""
+
+    def close(self) -> None: ...
+
+
+__all__ = ["SQLiteCursorReader", "SQLiteReadConnection", "CloseableSQLiteReader"]

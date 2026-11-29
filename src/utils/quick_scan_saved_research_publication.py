@@ -14,7 +14,7 @@ import uuid
 from contextlib import closing
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import NoReturn
+from typing import Callable, NoReturn
 
 from .quick_scan_known_outcome_journal import (
     api_known_outcome_journal_authorize as _authorize,
@@ -581,13 +581,29 @@ def require_publisher(store, connection, work_item_id, authority, *, preauthoriz
     if row is None or row["checkpoint_schema_version"] != 3:
         return None
     payload = strict_json_loads(row["payload_json"])
-    request = payload["publication"]["request"]
+    return require_saved_publication_authority(
+        payload["publication"],
+        authority,
+        clock=store.now,
+        preauthorized_grant=preauthorized_grant,
+    )
+
+
+def require_saved_publication_authority(
+    publication: dict,
+    authority: object,
+    *,
+    clock: Callable[[], float],
+    preauthorized_grant: dict | None = None,
+) -> dict:
+    """Check the owner grant of a previously validated original publication."""
+    request: dict = publication["request"]
     if preauthorized_grant is not None:
         # Inside the publishing transaction the publisher was already authorized
         # for this exact request. A fresh owner round-trip here would spawn a
         # reader while this connection holds the write lock, so compare against
         # the grant that is being committed instead.
-        stored = payload["publication"]["grant"]
+        stored = publication["grant"]
         if preauthorized_grant != stored or stored.get("request_sha256") != canonical_sha256(
             request
         ):
@@ -596,8 +612,8 @@ def require_publisher(store, connection, work_item_id, authority, *, preauthoriz
         if confirmation is not None and stored.get("confirmation_id") != confirmation:
             _reject("current_publisher_authority_changed")
         return request
-    grant = _authorize(authority, request, store.now())
-    if grant != payload["publication"]["grant"]:
+    grant = _authorize(authority, request, clock())
+    if grant != publication["grant"]:
         _reject("current_publisher_authority_changed")
     return request
 

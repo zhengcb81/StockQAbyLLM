@@ -13,6 +13,11 @@ import re
 import unicodedata
 from contextlib import closing
 
+from src.storage.uncertain_budget_repo import (
+    normalize_independent_task,
+    register_task,
+)
+
 DDL_V22_ADDITIONS = (
     """CREATE TABLE quick_scan_external_research_admission (
         policy_id TEXT NOT NULL,task_id TEXT NOT NULL,task_sha256 TEXT NOT NULL,
@@ -39,7 +44,6 @@ def _canonical(value):
 
 
 def _task(value):
-    from src.utils.quick_scan_uncertain_seal import normalize_independent_task
 
     task = normalize_independent_task(value)
     if task is None:
@@ -128,7 +132,6 @@ def _sealed_source_ids(connection, policy_id, source_task):
 
 def register(store, *, policy, independent_task, registration):
     from src.utils.quick_scan_external_journal import build_external_request_context
-    from src.utils.quick_scan_uncertain_seal import register_task
     from src.utils.quick_scan_work_store import Lease, budget_policy_projection
 
     task = _task(independent_task)

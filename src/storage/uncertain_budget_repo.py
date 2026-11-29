@@ -11,6 +11,13 @@ import re
 import sqlite3
 from typing import Optional
 
+from src.interfaces.quick_scan_work_values import (
+    BudgetAdmissionError,
+    BudgetPolicyConflict,
+    WorkConflictError,
+    budget_policy_projection,
+)
+
 DDL_V20_ADDITIONS = (
     (
         """CREATE TABLE quick_scan_research_task (
@@ -102,8 +109,6 @@ def continuation_exclusion(
     connection: sqlite3.Connection, policy_id: str, task: Optional[dict]
 ) -> str:
     """Validate all unresolved requests; return SQL exclusion for this dispatch."""
-    from src.utils.quick_scan_work_store import BudgetAdmissionError
-
     if task is None:
         return "0"
     register_task(connection, policy_id, task)
@@ -123,8 +128,6 @@ def continuation_exclusion(
 
 def seal_uncertain(store, budget_attempt_id: str, *, source_task: dict, audit: dict) -> dict:
     """Append a review with exact CAS facts; no original ledger row is updated."""
-    from src.utils.quick_scan_work_store import WorkConflictError
-
     task = normalize_independent_task(source_task)
     required = {
         "operator_ref",
@@ -211,11 +214,6 @@ def amend_research_budget(
     its original active/unreconciled guard. Audit is caller-reviewed evidence,
     not a substitute for a production owner authority.
     """
-    from src.utils.quick_scan_work_store import (
-        BudgetPolicyConflict,
-        budget_policy_projection,
-    )
-
     old = budget_policy_projection(old_policy)
     new = budget_policy_projection(new_policy)
     if old["policy_snapshot_sha256"] != expected_policy_snapshot_sha256:

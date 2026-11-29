@@ -11,6 +11,7 @@ from contextlib import closing
 from typing import TYPE_CHECKING, Any
 
 from src.interfaces.sqlite_reader import SQLiteReadConnection
+from src.storage.budget_journal import ensure_policy, record_outcome
 from src.utils.quick_scan_external_journal import (
     ENDPOINTS,
     MODEL_BUDGET_LABEL,
@@ -36,6 +37,7 @@ from src.utils.quick_scan_prepaid_quota import (
 if TYPE_CHECKING:
     import sqlite3
 
+    from src.storage.budget_ledger_repo import BudgetLedgerRepository
     from src.utils.quick_scan_work_store import Lease, QuickScanWorkStore
 
 PROTOCOL_VERSION = "2025-03-26"
@@ -396,6 +398,7 @@ def begin(
     work_item_id: str,
     lease: "Lease",
     *,
+    budget: "BudgetLedgerRepository",
     stage: str,
     policy: dict,
     **request: Any,
@@ -443,7 +446,7 @@ def begin(
             if parent is None or not _ready(parent, now):
                 raise BudgetAdmissionError.for_rule("mcp_parent_not_ready")
         assert_scope_resolved(connection, context)
-        normalized = store.ensure_budget_policy_tx(connection, normalized, now=now)
+        normalized = ensure_policy(connection, normalized, now=now)
         stage_id = "MCP_" + digest_external_json({"sequence_key": sequence_key, "stage": stage})
         budget_id = "DISPATCH_" + digest_external_json({"mcp_stage": stage_id})
         meta = {
@@ -459,7 +462,7 @@ def begin(
         }
         if len(canonical_external_json(meta).encode("utf-8")) > 30000:
             raise ValueError("MCP intent exceeds bound")
-        store.reserve_budget_attempt_tx(
+        budget.reserve_in_transaction(
             connection,
             normalized_policy=normalized,
             budget_attempt_id=budget_id,
@@ -584,7 +587,7 @@ def record_result(
             )
         except LeaseFencedError:
             late = True
-        store.record_budget_outcome_tx(
+        record_outcome(
             connection,
             row["budget_attempt_id"],
             outcome=safe["outcome"],

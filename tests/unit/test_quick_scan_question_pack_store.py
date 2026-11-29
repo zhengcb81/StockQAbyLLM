@@ -12,7 +12,7 @@ from contextlib import closing
 
 import pytest
 
-from src.providers.model_resolution import model_resolution_sha256
+from src.interfaces.model_resolution import model_resolution_sha256
 from src.utils.quick_scan_work_store import (
     BudgetAdmissionError,
     LeaseFencedError,

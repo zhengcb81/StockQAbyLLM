@@ -13,6 +13,10 @@ import json
 import uuid
 from contextlib import contextmanager
 
+from src.interfaces.model_resolution import (
+    model_resolution_sha256,
+)
+
 DDL_RESEARCH_SESSION = (
     """CREATE TABLE quick_scan_research_session (
         session_id TEXT PRIMARY KEY,
@@ -82,7 +86,6 @@ def register(
     identical registration; they cannot renew the turn cap or replace inputs.
     """
     from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
-    from src.providers.model_resolution import model_resolution_sha256
 
     from .quick_scan_owner_refresh_api import adapt_owner_refresh
     from .quick_scan_work_store import QuickScanWorkStore
@@ -218,7 +221,6 @@ def guard_turn(
 ):
     """Run in prepare_attempt's SAME transaction before allocating the attempt."""
     from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
-    from src.providers.model_resolution import model_resolution_sha256
 
     _sha256(intent_sha256, "research intent hash")
     from .quick_scan_research_output import api_research_output_read as read

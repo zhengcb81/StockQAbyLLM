@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from src.providers.model_resolution import model_resolution_sha256
+from src.interfaces.model_resolution import model_resolution_sha256
 from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_store import QuickScanWorkStore, _sanitized_receipt

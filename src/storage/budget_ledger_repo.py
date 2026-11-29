@@ -1,0 +1,242 @@
+"""Application-facing Q09 operations with a single budget unit of work."""
+
+import sqlite3
+from contextlib import AbstractContextManager, closing
+from typing import Callable, Optional
+
+from src.interfaces.quick_scan_work_values import (
+    WorkConflictError,
+    budget_policy_projection,
+    cost_to_micros,
+)
+from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
+from src.interfaces.quick_scan_work_values import validate_transport_text as _safe_text
+from src.storage.attempt_repo import persist_response
+from src.storage.budget_journal import (
+    ReservationChecks,
+    ensure_policy,
+    record_outcome,
+    reserve_attempt,
+)
+
+
+class BudgetLedgerRepository:
+    """Manage admission and settlement against one authoritative ledger."""
+
+    def __init__(
+        self,
+        transaction: Callable[[], AbstractContextManager[sqlite3.Connection]],
+        connect: Callable[[], sqlite3.Connection],
+        now: Callable[[], float],
+        checks: ReservationChecks,
+    ) -> None:
+        self.__transaction = transaction
+        self.__connect = connect
+        self.__now = now
+        self.__checks = checks
+
+    def configure_quick_scan_budget(self, policy: dict) -> dict:
+        """Persist a secret-free budget/dispatch snapshot without resetting spend."""
+        normalized = budget_policy_projection(policy)
+        with self.__transaction() as connection:
+            return ensure_policy(connection, normalized, now=self.__now())
+
+    def reserve_budget_attempt(
+        self,
+        policy: dict,
+        *,
+        budget_attempt_id: str,
+        route_id: str,
+        provider: str,
+        model_requested: str,
+        quota_group: str,
+        model_resolution: Optional[dict] = None,
+        independent_task: Optional[dict] = None,
+        company_request_scope=None,
+    ) -> dict:
+        """Atomically reserve cost, request count, and global/group/route slots."""
+        normalized = budget_policy_projection(policy)
+        with self.__transaction() as connection:
+            now = self.__now()
+            ensure_policy(connection, normalized, now=now)
+            return self.reserve_in_transaction(
+                connection,
+                normalized_policy=normalized,
+                budget_attempt_id=budget_attempt_id,
+                work_attempt_id=None,
+                route_id=route_id,
+                provider=provider,
+                model_requested=model_requested,
+                quota_group=quota_group,
+                now=now,
+                model_resolution=model_resolution,
+                independent_task=independent_task,
+                company_request_scope=company_request_scope,
+            )
+
+    def reserve_in_transaction(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        normalized_policy: dict,
+        budget_attempt_id: str,
+        work_attempt_id: str | None,
+        route_id: str,
+        provider: str,
+        model_requested: str,
+        quota_group: str,
+        now: float,
+        work_item_id: str | None = None,
+        model_resolution: dict | None = None,
+        independent_task: dict | None = None,
+        company_request_scope=None,
+    ) -> dict:
+        return reserve_attempt(
+            connection,
+            checks=self.__checks,
+            normalized_policy=normalized_policy,
+            budget_attempt_id=budget_attempt_id,
+            work_attempt_id=work_attempt_id,
+            route_id=route_id,
+            provider=provider,
+            model_requested=model_requested,
+            quota_group=quota_group,
+            now=now,
+            work_item_id=work_item_id,
+            model_resolution=model_resolution,
+            independent_task=independent_task,
+            company_request_scope=company_request_scope,
+        )
+
+    def record_budget_outcome(
+        self,
+        budget_attempt_id: str,
+        *,
+        outcome: str,
+        http_status_code: Optional[int],
+        actual_cost: Optional[object] = None,
+        cost_source_ref: Optional[str] = None,
+        execution_receipt: Optional[dict] = None,
+    ) -> dict:
+        """Record transport completion; unknown charges remain reserved and pause admission."""
+        actual_micros = (
+            None
+            if actual_cost is None
+            else cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
+        )
+        with self.__transaction() as connection:
+            now = self.__now()
+            if execution_receipt is not None:
+                persist_response(
+                    connection,
+                    budget_attempt_id,
+                    execution_receipt,
+                    receipt_sha256=None,
+                    now=now,
+                )
+            return record_outcome(
+                connection,
+                budget_attempt_id,
+                outcome=outcome,
+                http_status_code=http_status_code,
+                now=now,
+                actual_cost_micros=actual_micros,
+                cost_source_ref=cost_source_ref,
+            )
+
+    def reconcile_budget_attempt(
+        self,
+        budget_attempt_id: str,
+        *,
+        resolved_outcome: str,
+        actual_cost: object,
+        cost_source_ref: str,
+    ) -> dict:
+        """Settle a retained reservation only after a verifiable provider cost/outcome."""
+        if resolved_outcome not in {
+            "completed",
+            "confirmed_failure",
+            "confirmed_not_sent",
+        }:
+            raise ValueError("invalid reconciled outcome")
+        actual_micros = cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
+        if resolved_outcome == "confirmed_not_sent" and actual_micros != 0:
+            raise ValueError("confirmed_not_sent must have zero cost")
+        request_counted = 0 if resolved_outcome == "confirmed_not_sent" else 1
+        source = _safe_text(cost_source_ref, "cost_source_ref", maximum=300)
+        with self.__transaction() as connection:
+            now = self.__now()
+            row = connection.execute(
+                "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=?",
+                (budget_attempt_id,),
+            ).fetchone()
+            if row is None:
+                raise KeyError("unknown budget attempt")
+            quota_proof = connection.execute(
+                "SELECT 1 FROM quick_scan_quota_proof WHERE budget_attempt_id=?",
+                (budget_attempt_id,),
+            ).fetchone()
+            if quota_proof is not None and resolved_outcome != "completed":
+                raise WorkConflictError(
+                    "observed prepaid response cannot be reclassified as not sent or failed"
+                )
+            if row["status"] == "settled":
+                prior_terminal = connection.execute(
+                    "SELECT terminal_outcome FROM quick_scan_budget_terminal "
+                    "WHERE budget_attempt_id=?",
+                    (budget_attempt_id,),
+                ).fetchone()
+                if (
+                    prior_terminal is not None
+                    and prior_terminal["terminal_outcome"] == resolved_outcome
+                    and row["actual_cost_micros"] == actual_micros
+                    and row["cost_source_ref"] == source
+                    and row["request_counted"] == request_counted
+                ):
+                    return dict(row)
+                raise WorkConflictError("budget attempt was already reconciled differently")
+            prior_terminal = connection.execute(
+                "SELECT terminal_outcome FROM quick_scan_budget_terminal "
+                "WHERE budget_attempt_id=?",
+                (budget_attempt_id,),
+            ).fetchone()
+            if prior_terminal is not None:
+                raise WorkConflictError("budget attempt has an unexpected prior terminal outcome")
+            connection.execute(
+                "UPDATE quick_scan_budget_attempt SET status='settled',actual_cost_micros=?,"
+                "request_counted=?,in_flight=0,cost_source_ref=?,completed_at=?,reconciled_at=? "
+                "WHERE budget_attempt_id=?",
+                (actual_micros, request_counted, source, now, now, budget_attempt_id),
+            )
+            connection.execute(
+                "INSERT INTO quick_scan_budget_terminal "
+                "(budget_attempt_id,terminal_outcome,settled_at) VALUES (?,?,?)",
+                (budget_attempt_id, resolved_outcome, now),
+            )
+            return dict(
+                connection.execute(
+                    "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=?",
+                    (budget_attempt_id,),
+                ).fetchone()
+            )
+
+    def count_route_in_flight_budget_attempts(self, policy_id: str, route_id: str) -> int:
+        """Count active reservations for one route without exposing ledger SQL."""
+        _safe(policy_id, "policy_id")
+        _safe(route_id, "route_id")
+        with closing(self.__connect()) as connection:
+            if not connection.in_transaction:
+                connection.execute("BEGIN")
+            if (
+                connection.execute(
+                    "SELECT 1 FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
+                ).fetchone()
+                is None
+            ):
+                raise KeyError("unknown budget policy")
+            row = connection.execute(
+                "SELECT COUNT(*) FROM quick_scan_budget_attempt "
+                "WHERE policy_id=? AND route_id=? AND in_flight=1",
+                (policy_id, route_id),
+            ).fetchone()
+            return int(row[0] or 0)

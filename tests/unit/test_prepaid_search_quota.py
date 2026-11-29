@@ -289,16 +289,13 @@ def test_concurrent_account_group_reservations_cannot_overspend(tmp_path, monkey
     def begin(index):
         try:
             with args["store"]._transaction() as c:
-                args["store"]._reserve_budget_attempt_tx(
-                    c,
-                    normalized_policy=normalized,
+                args["store"].reserve_budget_attempt(
+                    req["policy"],
                     budget_attempt_id="CONCURRENT_" + str(index),
-                    work_attempt_id=None,
                     route_id=req["route_id"],
                     provider=req["provider"],
                     model_requested="external_retrieval_v1",
                     quota_group=req["quota_group"],
-                    now=args["store"]._now(),
                 )
                 reserve_tx(c, "CONCURRENT_" + str(index), context, "search_tool")
             return "reserved"

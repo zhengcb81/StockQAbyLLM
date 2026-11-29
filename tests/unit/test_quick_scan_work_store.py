@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from src.providers.model_resolution import (
+from src.interfaces.model_resolution import (
     model_resolution_sha256,
     normalize_model_resolution,
 )

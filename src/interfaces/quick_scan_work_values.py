@@ -17,6 +17,39 @@ from typing import Any, Optional, Sequence
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
+class BudgetAdmissionError(RuntimeError):
+    """A quick-scan dispatch cannot be admitted under its durable policy."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        self.public_code: str | None = None
+        super().__init__(reason)
+
+    @classmethod
+    def for_rule(cls, code: str):
+        """Local policy selected a named rule; external exceptions keep their text private."""
+        error = cls(code)
+        error.public_code = code
+        return error
+
+
+class BudgetPolicyConflict(ValueError):
+    """An immutable budget identity was rebound to an incompatible currency."""
+
+
+@dataclass(frozen=True)
+class SendPermit:
+    """Durable intent receipt, not an HTTP one-shot token by itself.
+
+    The future transport hook must consume this for one POST only; merely
+    returning a permit cannot prevent a caller from posting twice.
+    """
+
+    attempt_id: str
+    committed_at: float
+    lease_epoch: int
+
+
 class WorkConflictError(ValueError):
     """An existing logical item or attempt disagrees with immutable inputs."""
 

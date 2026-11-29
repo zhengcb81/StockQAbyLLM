@@ -12,12 +12,17 @@ import json
 import uuid
 from contextlib import contextmanager
 
+from src.interfaces.model_resolution import (
+    model_resolution_allowed,
+    model_resolution_sha256,
+    normalize_model_resolution,
+)
 from src.interfaces.quick_scan_work_values import (
     Lease,
     LeaseFencedError,
     WorkConflictError,
 )
-from src.utils.quick_scan_attempt_receipts import response_record
+from src.storage.attempt_repo import response_record
 
 _DDL_V17_ADDITIONS = [
     """CREATE TABLE quick_scan_question_pack (
@@ -212,7 +217,6 @@ def _read(connection, pack_id):
 def _validate_frozen(connection, pack):
     from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
     from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
-    from src.providers.model_resolution import model_resolution_sha256
 
     for key in ("pack_id", "execution_attempt_id", "route_id", "provider", "model_requested"):
         _safe(pack[key], key)
@@ -333,7 +337,6 @@ def prepare(
 ):
     from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
     from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
-    from src.providers.model_resolution import normalize_model_resolution
 
     if search_mode != "native_search":
         raise ValueError(
@@ -516,10 +519,6 @@ def record(
     )
     from src.interfaces.quick_scan_work_values import (
         sanitize_transport_receipt as _sanitized_receipt,
-    )
-    from src.providers.model_resolution import (
-        model_resolution_allowed,
-        model_resolution_sha256,
     )
 
     from .quick_scan_subject_journal import guard_response

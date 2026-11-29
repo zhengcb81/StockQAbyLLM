@@ -9,8 +9,8 @@ import sqlite3
 
 import pytest
 
+from src.interfaces.model_resolution import model_resolution_sha256
 from src.providers.llm_research_client import ResearchChatSession
-from src.providers.model_resolution import model_resolution_sha256
 from src.utils.quick_scan_research_session import _encode, _sha, bind, register
 from src.utils.quick_scan_work_store import (
     LeaseFencedError,

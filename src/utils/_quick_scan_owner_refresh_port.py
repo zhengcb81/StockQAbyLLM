@@ -15,6 +15,7 @@ from src.interfaces.quick_scan_owner_refresh import (
     OwnerRefreshRuntimeProjection,
     OwnerRefreshSnapshot,
 )
+from src.interfaces.quick_scan_work_values import budget_policy_projection
 
 from .quick_scan_owner_process_env import system_subprocess_env
 
@@ -294,10 +295,9 @@ class _OwnerRefreshPort:
         if not _is_approved(owner):
             raise ValueError("owner_refresh_approved_budget_policy_required")
         from .quick_scan_result_outbox import canonical_bytes
-        from .quick_scan_work_store import api_work_store_budget_policy_projection
 
-        if canonical_bytes(api_work_store_budget_policy_projection(policy)) != canonical_bytes(
-            api_work_store_budget_policy_projection(owner.service.budget)
+        if canonical_bytes(budget_policy_projection(policy)) != canonical_bytes(
+            budget_policy_projection(owner.service.budget)
         ):
             raise ValueError("approved_budget_policy_required")
 

@@ -20,6 +20,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Optional
 
+from src.interfaces.model_resolution import (
+    model_resolution_sha256,
+    normalize_model_resolution,
+)
 from src.interfaces.quick_scan_result_proof import QuickScanProofLedger
 from src.interfaces.quick_scan_work_values import (
     ResearchOutputProjectionError,
@@ -36,6 +40,9 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.transport_outcome import (
     UncertainTransportOutcome,
     iter_exception_chain,
+)
+from src.storage.uncertain_budget_repo import (
+    normalize_independent_task,
 )
 from src.utils.logger import record_execution_phase
 from src.utils.quick_scan_work_store import (
@@ -776,7 +783,6 @@ def bind_quick_scan_route(
     model_resolution: Any = None,
 ) -> Iterator[None]:
     """Bind the actual model route used by one ordered-cascade dispatch."""
-    from src.providers.model_resolution import normalize_model_resolution
 
     route = QuickScanRouteBinding(
         route_id,
@@ -806,7 +812,6 @@ def bind_quick_scan_budget(
         store.configure_quick_scan_budget(policy)
     except Exception as error:
         raise QuickScanBudgetDeferredError("budget_policy_unavailable") from error
-    from src.utils.quick_scan_uncertain_seal import normalize_independent_task
 
     task = normalize_independent_task(independent_task)
     binding = QuickScanBudgetBinding(store, policy, cost_resolver, task, company_request_scope)
@@ -916,7 +921,6 @@ def quick_scan_request_identity_required() -> bool:
 
 def frozen_quick_scan_model_resolution(model_resolution: Any = None) -> dict:
     """Use the dispatch snapshot even when the legacy path owns admission."""
-    from src.providers.model_resolution import normalize_model_resolution
 
     route = _ROUTE_BINDING.get()
     return normalize_model_resolution(
@@ -1663,10 +1667,6 @@ def _begin_quick_scan_send(
     ):
         raise ValueError("invalid request_payload_sha256")
     _validate_owner_refresh_guard()
-    from src.providers.model_resolution import (
-        model_resolution_sha256,
-        normalize_model_resolution,
-    )
 
     work = _WORK_BINDING.get()
     external = _validate_external_binding()

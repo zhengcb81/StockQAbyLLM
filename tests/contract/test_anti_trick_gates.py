@@ -23,7 +23,7 @@ def test_runtime_scan_has_no_new_or_unscanned_legacy_violations():
     result = scan(
         ROOT,
         ("src", "main.py", "main_with_llm.py", "scripts"),
-        ("src/utils/quick_scan_work_store.py",),
+        ("src/storage", "src/utils/quick_scan_work_store.py"),
         ("src/utils/quick_scan_feedback_owner.py",),
     )
     previous = json.loads((CONTRACT / "ratchet_baseline.json").read_bytes())

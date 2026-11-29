@@ -8,3 +8,9 @@
 - 第二轮独审问题已复现并修复。loan-lifetime-red.xml 的 7 项确认旧候选实际越界，loan-lifetime-green.xml 的 40 项全部通过，包含原冻结问组、独立 WAL、借用与关闭。既有读写回执和返回协议维持原组成。新冻结候选待独审复验。
 - 独审复验发现 fetchmany 指定大小仍走未检查的分支。loan-sized-fetch-red.xml 仅该分支失败。两种批量读取均先检查借用寿命，测试同时覆盖逐项与批量读取、迭代和光标元数据。
 - Hosted Linux/Windows 两条精确测试指出 Control 与 Generation 夹具还在写所有者旧路径注入失配。真实本地复现见 hosted-retry-kernel-red.xml。改在 ReadOnlyWorkView 原只读 SQLite 响应上注入，并明确断言逐次命中登记的目标，保留两个真实失配拒绝、正常重试、原 cohort 拒绝和账本字节不变。实现和 CI 检查未改。复验见 hosted-retry-kernel-green.xml。
+
+## 发布后续施工
+
+- 真实起点为本地及 GitHub master 的 b66f3eff。此前只读引擎切片已发布，原内容过滤分支仍在自己的工区。当前隔离候选 C:/Temp/s6a/qa31。
+- RED 收据为 budget-red.xml、evidence-red.xml、delivery-red.xml。首次复测 50 项预算与接口通过、105 项原生冷读与原历史费用恢复通过。最终候选另跑定向回归及类型检查，收据目录 C:/Temp/s6a/qa31-proof。
+- OBS 保持原收据和原价，未调用外部供应商。SQLite 架构与纯合同组合已切换，旧存储仍有业务剩余。完整 P3-01 退出仍待后续事务、运行上下文、安装、依赖环和全包独审，不能沿用第一片验收。

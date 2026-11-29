@@ -14,7 +14,10 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Callable, Iterator
 
+from src.interfaces.execution_evidence import ExecutionEvidenceSnapshot
 from src.interfaces.sqlite_reader import SQLiteReadConnection
+from src.storage.execution_evidence_repo import SQLiteExecutionEvidenceSnapshot
+from src.storage.sqlite_engine import ReadOnlySQLiteEngine
 from src.utils.quick_scan_question_pack_journal import read_question_pack
 from src.utils.quick_scan_refresh_admission_journal import read_record
 from src.utils.quick_scan_result_outbox import canonical_sha256
@@ -23,7 +26,6 @@ from src.utils.quick_scan_work_store import (
 )
 from src.utils.quick_scan_work_store import (
     SCHEMA_VERSION,
-    ReadOnlySQLiteEngine,
     WorkLedgerReadQueries,
     budget_policy_projection,
     validate_safe_identifier,
@@ -53,6 +55,7 @@ READ_ONLY_VIEW_API_METHODS = frozenset(
         "owner_refresh_projection",
         "response_for_checkpoint",
         "response_record",
+        "snapshot",
         "validate_schema",
     }
 )
@@ -62,10 +65,19 @@ class ReadOnlyWorkView(WorkLedgerReadQueries):
     """Compose the owner queries with SQLite's native read-only connection."""
 
     def __init__(self, path, *, clock: Callable[[], float] = time.time):
-        self.__engine = ReadOnlySQLiteEngine(path)
+        self.__engine = ReadOnlySQLiteEngine(path, self.__validate_snapshot)
         self.path = self.__engine.path
         self._clock = clock
         super().__init__(self.__engine.connect)
+
+    @staticmethod
+    def __validate_snapshot(connection: SQLiteReadConnection) -> None:
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        if version not in READ_ONLY_SCHEMA_VERSIONS:
+            raise ValueError("refresh_executor_schema_unavailable")
+        WorkLedgerReadQueries.validate_schema(
+            connection, schema_version=version, audit_records=False
+        )
 
     def connect(self):
         return self.__engine.connect()
@@ -75,6 +87,19 @@ class ReadOnlyWorkView(WorkLedgerReadQueries):
         """Expose only the typed read port for a consistent native snapshot."""
         with self.__engine.snapshot() as connection:
             yield connection
+
+    @property
+    def ledger_ref(self) -> str:
+        return str(self.path)
+
+    @contextmanager
+    def snapshot(self) -> Iterator[ExecutionEvidenceSnapshot]:
+        """Read exported execution evidence without passing a connection to the caller."""
+        with self.__engine.snapshot() as connection:
+            if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                raise ValueError("execution_inspection_schema_unavailable")
+            self.validate_schema(connection, schema_version=SCHEMA_VERSION)
+            yield SQLiteExecutionEvidenceSnapshot(self, connection)
 
     @classmethod
     def from_transaction(cls, path, connection):

@@ -13,12 +13,10 @@ import json
 import math
 import re
 import sqlite3
-import stat
 import threading
 import time
 import uuid
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Sequence, cast
 
@@ -26,14 +24,26 @@ from src.core.models import (
     QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS,
     REUSABLE_ANSWER_STATUSES,
 )
+from src.interfaces.model_resolution import (
+    model_resolution_allowed,
+    model_resolution_sha256,
+    normalize_model_resolution,
+)
 from src.interfaces.quick_scan_work_values import BINDING_ID as _BINDING_ID
 from src.interfaces.quick_scan_work_values import ENTITY_ID as _ENTITY_ID
+from src.interfaces.quick_scan_work_values import (
+    BudgetAdmissionError as BudgetAdmissionError,
+)
+from src.interfaces.quick_scan_work_values import (
+    BudgetPolicyConflict as BudgetPolicyConflict,
+)
 from src.interfaces.quick_scan_work_values import Lease as Lease
 from src.interfaces.quick_scan_work_values import LeaseFencedError as LeaseFencedError
 from src.interfaces.quick_scan_work_values import (
     NativeCheckpointReadError,
     ResearchOutputProjectionError,
 )
+from src.interfaces.quick_scan_work_values import SendPermit as SendPermit
 from src.interfaces.quick_scan_work_values import WorkConflictError as WorkConflictError
 from src.interfaces.quick_scan_work_values import (
     budget_policy_projection as _budget_policy_projection,
@@ -54,15 +64,30 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.quick_scan_work_values import (
     sanitize_transport_receipt as _sanitized_receipt,
 )
-from src.interfaces.quick_scan_work_values import (
-    sensitive_query_parameter as _sensitive_query_parameter,
-)
 from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
 from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
 from src.interfaces.quick_scan_work_values import validate_timestamp as _timestamp
 from src.interfaces.quick_scan_work_values import validate_transport_text as _safe_text
-from src.interfaces.sqlite_reader import SQLiteReadConnection
-from src.utils.quick_scan_attempt_receipts import resolution_record, response_record
+from src.interfaces.sqlite_reader import CloseableSQLiteReader, SQLiteReadConnection
+from src.storage.attempt_repo import (
+    freeze_resolution,
+    persist_response,
+    resolution_record,
+    response_record,
+)
+from src.storage.budget_journal import (
+    ReservationChecks,
+    company_request_count,
+    record_outcome,
+)
+from src.storage.budget_ledger_repo import BudgetLedgerRepository
+from src.storage.sqlite_engine import ReadOnlySQLiteEngine as ReadOnlySQLiteEngine
+from src.storage.sqlite_engine import WriteSQLiteEngine
+from src.storage.uncertain_budget_repo import DDL_V20_ADDITIONS as _DDL_V20_ADDITIONS
+from src.storage.uncertain_budget_repo import (
+    amend_research_budget,
+    seal_uncertain,
+)
 from src.utils.quick_scan_external_journal import DDL_V9_ADDITIONS as _DDL_V9_ADDITIONS
 from src.utils.quick_scan_external_journal import (
     DDL_V10_ADDITIONS as _DDL_V10_ADDITIONS,
@@ -82,7 +107,6 @@ from src.utils.quick_scan_refresh_admission_journal import (
     DDL_V16_ADDITIONS as _DDL_V16_ADDITIONS,
 )
 from src.utils.quick_scan_subject_journal import DDL_V15_ADDITIONS as _DDL_V15_ADDITIONS
-from src.utils.quick_scan_uncertain_seal import DDL_V20_ADDITIONS as _DDL_V20_ADDITIONS
 
 _MCP_GUARD_OLD = next(
     s
@@ -99,6 +123,13 @@ from src.utils.quick_scan_external_continuation import (
 )
 from src.utils.quick_scan_owner_budget_continuation import (
     DDL_V24_ADDITIONS as _DDL_V24_ADDITIONS,
+)
+from src.utils.quick_scan_owner_budget_continuation import (
+    reserve_projection,
+    risk_hold_total,
+)
+from src.utils.quick_scan_owner_refresh_journal import (
+    api_owner_refresh_journal_read as read_reservation_binding,
 )
 from src.utils.quick_scan_research_output import (
     api_research_output_ddl_v23 as _DDL_V23_ADDITIONS,
@@ -124,39 +155,6 @@ _DELIVERY_NOT_SENT_REASONS = {
     "request_body_not_dispatched",
     "caller_cancelled_before_send",
 }
-
-
-class BudgetAdmissionError(RuntimeError):
-    """A quick-scan dispatch cannot be admitted under its durable policy."""
-
-    def __init__(self, reason: str):
-        self.reason = reason
-        self.public_code: str | None = None
-        super().__init__(reason)
-
-    @classmethod
-    def for_rule(cls, code: str):
-        """Local policy selected a named rule; external exceptions keep their text private."""
-        error = cls(code)
-        error.public_code = code
-        return error
-
-
-class BudgetPolicyConflict(ValueError):
-    """An immutable budget identity was rebound to an incompatible currency."""
-
-
-@dataclass(frozen=True)
-class SendPermit:
-    """Durable intent receipt, not an HTTP one-shot token by itself.
-
-    The future transport hook must consume this for one POST only; merely
-    returning a permit cannot prevent a caller from posting twice.
-    """
-
-    attempt_id: str
-    committed_at: float
-    lease_epoch: int
 
 
 _DDL_V1 = (
@@ -796,303 +794,7 @@ def _unmapped_run_scan_pairs(context: dict, refs) -> set:
     return pairs - set(refs)
 
 
-class _ReadOnlyCursor:
-    __slots__ = ("__cursor", "__connection")
-
-    def __init__(self, cursor: sqlite3.Cursor, connection: _Borrowed) -> None:
-        self.__cursor = cursor
-        self.__connection = connection
-
-    def __active_cursor(self) -> sqlite3.Cursor:
-        self.__connection._require_open()
-        return self.__cursor
-
-    def execute(self, sql, parameters=()):
-        self.__connection._execute(self.__cursor.execute, sql, parameters)
-        return self
-
-    def executemany(self, sql, parameters):
-        raise sqlite3.OperationalError("read-only view does not allow executemany")
-
-    def executescript(self, sql):
-        raise sqlite3.OperationalError("read-only view does not allow executescript")
-
-    def fetchone(self):
-        return self.__active_cursor().fetchone()
-
-    def fetchmany(self, size=None):
-        cursor = self.__active_cursor()
-        return cursor.fetchmany() if size is None else cursor.fetchmany(size)
-
-    def fetchall(self):
-        return self.__active_cursor().fetchall()
-
-    @property
-    def description(self):
-        return self.__active_cursor().description
-
-    @property
-    def rowcount(self):
-        return self.__active_cursor().rowcount
-
-    @property
-    def lastrowid(self):
-        return self.__active_cursor().lastrowid
-
-    def close(self):
-        self.__cursor.close()
-
-    def __iter__(self):
-        self.__connection._require_open()
-        return self
-
-    def __next__(self):
-        return next(self.__active_cursor())
-
-
-def _assert_read_only_sql(sql, *, owns_transaction):
-    if not isinstance(sql, str):
-        raise sqlite3.OperationalError("read-only view requires a SQL query")
-    statement = sql.lstrip()
-    while statement.startswith("--"):
-        _, separator, statement = statement.partition("\n")
-        if not separator:
-            statement = ""
-            break
-        statement = statement.lstrip()
-    keyword = statement.split(None, 1)[0].upper() if statement else ""
-    if statement.strip().rstrip(";").upper() in {
-        "BEGIN",
-        "BEGIN TRANSACTION",
-        "COMMIT",
-        "COMMIT TRANSACTION",
-        "END",
-        "ROLLBACK",
-        "ROLLBACK TRANSACTION",
-    }:
-        if not owns_transaction:
-            raise sqlite3.OperationalError("read-only view does not own this transaction")
-        return
-    if keyword in {"SELECT", "WITH", "EXPLAIN"}:
-        return
-    if keyword == "PRAGMA":
-        pragma = statement[6:].strip().split("=", 1)[0].strip().split("(", 1)[0].strip().lower()
-        readonly_pragmas = {
-            "application_id",
-            "compile_options",
-            "database_list",
-            "foreign_key_check",
-            "foreign_key_list",
-            "foreign_keys",
-            "freelist_count",
-            "index_info",
-            "index_list",
-            "index_xinfo",
-            "integrity_check",
-            "journal_mode",
-            "max_page_count",
-            "page_count",
-            "quick_check",
-            "query_only",
-            "schema_version",
-            "table_info",
-            "table_list",
-            "table_xinfo",
-            "user_version",
-        }
-        has_assignment = "=" in statement
-        has_arguments = "(" in statement
-        if (
-            pragma in readonly_pragmas
-            and not has_assignment
-            and (
-                not has_arguments
-                or pragma
-                in {
-                    "foreign_key_list",
-                    "index_info",
-                    "index_list",
-                    "index_xinfo",
-                    "table_info",
-                    "table_xinfo",
-                }
-            )
-        ):
-            return
-    raise sqlite3.OperationalError("read-only view does not allow this SQL operation")
-
-
-class _Borrowed:
-    __slots__ = (
-        "__connection",
-        "__query_only_before",
-        "__closed",
-        "__owns_connection",
-        "__writer_loan",
-        "__parent",
-    )
-
-    def __init__(
-        self,
-        connection: sqlite3.Connection,
-        *,
-        owns_connection: bool = False,
-        writer_loan: bool = False,
-        parent: _Borrowed | None = None,
-    ) -> None:
-        self.__connection = connection
-        self.__closed = False
-        self.__owns_connection = owns_connection
-        self.__writer_loan = writer_loan
-        self.__parent = parent
-        self.__query_only_before: int | None = None
-        if parent is None:
-            self.__query_only_before = connection.execute("PRAGMA query_only").fetchone()[0]
-            if self.__query_only_before == 0:
-                connection.execute("PRAGMA query_only=ON")
-
-    def _require_open(self) -> None:
-        current: _Borrowed | None = self
-        while current is not None:
-            if current.__closed:
-                raise sqlite3.ProgrammingError("read-only view connection is closed")
-            current = current.__parent
-
-    def _read_loan(self) -> _Borrowed:
-        """Issue a dependent capability without giving its holder the SQLite handle."""
-        self._require_open()
-        return _Borrowed(self.__connection, writer_loan=self.__writer_loan, parent=self)
-
-    def _execute(self, execute, sql, parameters):
-        self._require_open()
-        _assert_read_only_sql(sql, owns_transaction=self.__owns_connection)
-        writer_enabled = (
-            self.__writer_loan and not self.__connection.execute("PRAGMA query_only").fetchone()[0]
-        )
-        if writer_enabled:
-            self.__connection.execute("PRAGMA query_only=ON")
-        try:
-            return execute(sql, parameters)
-        finally:
-            if writer_enabled:
-                self.__connection.execute("PRAGMA query_only=OFF")
-
-    def execute(self, sql, parameters=()):
-        return _ReadOnlyCursor(self._execute(self.__connection.execute, sql, parameters), self)
-
-    def cursor(self):
-        self._require_open()
-        return _ReadOnlyCursor(self.__connection.cursor(), self)
-
-    def executemany(self, sql, parameters):
-        raise sqlite3.OperationalError("read-only view does not allow executemany")
-
-    def executescript(self, sql):
-        raise sqlite3.OperationalError("read-only view does not allow executescript")
-
-    @property
-    def in_transaction(self):
-        self._require_open()
-        return self.__connection.in_transaction
-
-    def close(self):
-        if self.__closed:
-            return
-        self.__closed = True
-        if self.__query_only_before == 0:
-            self.__connection.execute("PRAGMA query_only=OFF")
-        if self.__owns_connection:
-            self.__connection.close()
-
-    def __enter__(self):
-        self._require_open()
-        return self
-
-    def __exit__(self, exc_type, exc, traceback):
-        self.close()
-
-
 READ_ONLY_SCHEMA_VERSIONS = frozenset({18, 22, 23, 24, 25, SCHEMA_VERSION})
-
-
-class ReadOnlySQLiteEngine:
-    """Own a native read snapshot or use the original owner's transaction on loan."""
-
-    def __init__(self, path: Path) -> None:
-        raw_path = Path(path)
-        sidecars = tuple(
-            raw_path.with_name(raw_path.name + suffix) for suffix in ("-wal", "-shm", "-journal")
-        )
-        for entry in (raw_path, *raw_path.parents, *sidecars):
-            try:
-                meta = entry.lstat()
-            except FileNotFoundError:
-                continue
-            if entry.is_symlink() or getattr(meta, "st_file_attributes", 0) & getattr(
-                stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
-            ):
-                raise ValueError("refresh_executor_store_unavailable")
-        self.path = raw_path.resolve()
-        self.__connection: sqlite3.Connection | _Borrowed | None = None
-        self.__writer_loan = False
-        if not self.path.is_file() or any(p.exists() and not p.is_file() for p in sidecars):
-            raise ValueError("refresh_executor_store_unavailable")
-
-    def borrow_transaction(self, connection: sqlite3.Connection | SQLiteReadConnection) -> None:
-        """Read the current owner's pending state within its existing transaction."""
-        if not isinstance(connection, (sqlite3.Connection, _Borrowed)):
-            raise TypeError("read-only SQLite connection port required")
-        self.__connection = connection
-        self.__writer_loan = isinstance(connection, sqlite3.Connection)
-
-    @staticmethod
-    def __validate(connection: sqlite3.Connection) -> None:
-        version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version not in READ_ONLY_SCHEMA_VERSIONS:
-            raise ValueError("refresh_executor_schema_unavailable")
-        WorkLedgerReadQueries.validate_schema(
-            connection, schema_version=version, audit_records=False
-        )
-
-    def __open(self) -> sqlite3.Connection:
-        # mode=ro can see committed WAL state. immutable=1 would lose that state.
-        connection = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=5)
-        try:
-            connection.row_factory = sqlite3.Row
-            connection.execute("PRAGMA query_only=ON")
-            return connection
-        except BaseException:
-            connection.close()
-            raise
-
-    def connect(self) -> _Borrowed:
-        source = self.__connection
-        if isinstance(source, _Borrowed):
-            return source._read_loan()
-        if source is not None:
-            return _Borrowed(source, writer_loan=self.__writer_loan)
-        connection = self.__open()
-        try:
-            self.__validate(connection)
-            return _Borrowed(connection, owns_connection=True)
-        except BaseException:
-            connection.close()
-            raise
-
-    @contextmanager
-    def snapshot(self) -> Iterator[SQLiteReadConnection]:
-        if self.__connection is not None:
-            raise ValueError("refresh_inspection_transaction_already_active")
-        with closing(self.__open()) as connection:
-            connection.execute("BEGIN")
-            self.__validate(connection)
-            self.__connection = connection
-            try:
-                with closing(self.connect()) as reader:
-                    yield reader
-            finally:
-                self.__connection = None
-                connection.rollback()
 
 
 class WorkLedgerReadQueries:
@@ -1102,7 +804,7 @@ class WorkLedgerReadQueries:
     retains initialization, migrations, mutation and writer transactions.
     """
 
-    def __init__(self, open_query_connection: Callable[[], sqlite3.Connection | _Borrowed]) -> None:
+    def __init__(self, open_query_connection: Callable[[], CloseableSQLiteReader]) -> None:
         self.__open_query_connection = open_query_connection
 
     _response_record = staticmethod(response_record)
@@ -1585,7 +1287,6 @@ class WorkLedgerReadQueries:
     def _response_for_checkpoint(
         cls, connection: SQLiteReadConnection, attempt: sqlite3.Row, receipt_sha256: str
     ) -> dict:
-        from src.providers.model_resolution import model_resolution_allowed
 
         final_attempt = connection.execute(
             "SELECT attempt_id FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
@@ -2474,9 +2175,6 @@ class WorkLedgerReadQueries:
 
 
 class QuickScanWorkStore(WorkLedgerReadQueries):
-    # Existing-ledger adapters can bypass the initializer to avoid schema writes.
-    _create = False
-
     """SQLite ledger for per-question work, answer checkpoints, and attempts."""
 
     def __init__(
@@ -2494,20 +2192,17 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         super().__init__(lambda: self._connect())
         self.path = Path(path)
         self.clock = clock
-        self._create = create
+        self.__writer = WriteSQLiteEngine(self.path, create=create)
+        self.__budget = BudgetLedgerRepository(
+            self._transaction,
+            self._connect,
+            self._now,
+            ReservationChecks(read_reservation_binding, reserve_projection, risk_hold_total),
+        )
         self._transaction_state = threading.local()
 
     def _connect(self) -> sqlite3.Connection:
-        target = str(self.path) if self._create else self.path.absolute().as_uri() + "?mode=rw"
-        connection = sqlite3.connect(
-            target, uri=not self._create, timeout=120, isolation_level=None
-        )
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA busy_timeout=120000")
-        connection.execute("PRAGMA foreign_keys=ON")
-        # A returned SendPermit must survive a power/process crash before POST.
-        connection.execute("PRAGMA synchronous=FULL")
-        return connection
+        return self.__writer.connect()
 
     @classmethod
     def _validate_current_snapshot(cls, connection: sqlite3.Connection) -> bool:
@@ -2795,31 +2490,8 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
-        # Pack operations call the released logical/budget methods atomically.
-        # A thread-local connection preserves each method's rollback boundary.
-        active = getattr(self._transaction_state, "connection", None)
-        if active is not None:
-            savepoint = "nested_" + uuid.uuid4().hex
-            active.execute(f"SAVEPOINT {savepoint}")
-            try:
-                yield active
-                active.execute(f"RELEASE SAVEPOINT {savepoint}")
-            except BaseException:
-                active.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
-                active.execute(f"RELEASE SAVEPOINT {savepoint}")
-                raise
-            return
-        with closing(self._connect()) as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            self._transaction_state.connection = connection
-            try:
-                yield connection
-                connection.execute("COMMIT")
-            except BaseException:
-                connection.execute("ROLLBACK")
-                raise
-            finally:
-                self._transaction_state.connection = None
+        with self.__writer.transaction(self._connect) as connection:
+            yield connection
 
     def _now(self) -> float:
         return _positive_number(self.clock(), "clock", maximum=10**12)
@@ -2853,140 +2525,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             or now >= row["lease_expires_at"]
         ):
             raise LeaseFencedError("quick-scan work lease is stale")
-
-    @staticmethod
-    def _freeze_resolution_tx(
-        connection: sqlite3.Connection,
-        attempt_id: str,
-        requested: str,
-        policy: object,
-        *,
-        budget_only: bool,
-        now: float,
-    ) -> None:
-        from src.providers.model_resolution import (
-            model_resolution_sha256,
-            normalize_model_resolution,
-        )
-
-        normalized = normalize_model_resolution(policy)
-        encoded = json.dumps(normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        connection.execute(
-            "INSERT INTO quick_scan_attempt_resolution "
-            "(attempt_id,work_attempt_id,budget_attempt_id,model_requested,policy_json,policy_sha256,prepared_at) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (
-                attempt_id,
-                None if budget_only else attempt_id,
-                attempt_id if budget_only else None,
-                requested,
-                encoded,
-                model_resolution_sha256(normalized),
-                now,
-            ),
-        )
-
-    @staticmethod
-    def _persist_native_events_tx(
-        connection: sqlite3.Connection,
-        attempt_id: str,
-        receipt: object,
-        *,
-        new_response: bool = False,
-    ) -> None:
-        if not isinstance(receipt, dict) or "web_search_calls" not in receipt:
-            return  # Historical receipts are never upgraded into invented events.
-        canonical = json.dumps(
-            _canonical_native_events(receipt["web_search_calls"]),
-            ensure_ascii=True,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
-        previous = connection.execute(
-            "SELECT events_json FROM quick_scan_native_search_events WHERE attempt_id=?",
-            (attempt_id,),
-        ).fetchone()
-        if previous is not None:
-            if previous["events_json"] != canonical:
-                raise WorkConflictError("durable native events are immutable")
-            return
-        if not new_response:
-            raise WorkConflictError(
-                "historical response with absent native events cannot be backfilled"
-            )
-        connection.execute(
-            "INSERT INTO quick_scan_native_search_events VALUES (?,?,?,?,?)",
-            (
-                attempt_id,
-                quick_scan_receipt_sha256(receipt),
-                receipt["response_sha256"],
-                canonical,
-                hashlib.sha256(canonical.encode()).hexdigest(),
-            ),
-        )
-
-    @classmethod
-    def _persist_response_tx(
-        cls,
-        connection: sqlite3.Connection,
-        attempt_id: str,
-        receipt: object,
-        *,
-        receipt_sha256: Optional[str],
-        now: float,
-    ) -> None:
-        safe = _sanitized_receipt(receipt)
-        if safe.get("response_sha256") is None:
-            return  # No decodable HTTP JSON, not a fabricated response.
-        resolution = connection.execute(
-            "SELECT * FROM quick_scan_attempt_resolution WHERE attempt_id=?",
-            (attempt_id,),
-        ).fetchone()
-        if resolution is None:
-            raise WorkConflictError("durable response requires a frozen dispatch")
-        frozen = cls._resolution_record(resolution)
-        actual_hash = quick_scan_receipt_sha256(safe)
-        if receipt_sha256 is not None and receipt_sha256 != actual_hash:
-            raise WorkConflictError("durable response receipt hash mismatch")
-        if (
-            safe.get("requested_model") != frozen["model_requested"]
-            or safe.get("model_resolution_sha256") != frozen["policy_sha256"]
-        ):
-            raise WorkConflictError("durable response does not match frozen request")
-        _sha256(safe.get("response_sha256"), "HTTP canonical JSON hash")
-        encoded = json.dumps(safe, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        previous = connection.execute(
-            "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
-            (attempt_id,),
-        ).fetchone()
-        if previous is not None:
-            if previous["receipt_json"] != encoded:
-                raise WorkConflictError("durable model response is immutable")
-            cls._persist_native_events_tx(connection, attempt_id, receipt)
-            cls._response_record(connection, previous)
-            return
-        connection.execute(
-            "INSERT INTO quick_scan_attempt_response (attempt_id,receipt_json,receipt_sha256,response_sha256,provider,protocol,model_requested,model_resolved,response_id,provider_attempt_id,recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (
-                attempt_id,
-                encoded,
-                actual_hash,
-                safe["response_sha256"],
-                safe.get("provider"),
-                safe.get("search_protocol"),
-                safe.get("requested_model"),
-                safe.get("actual_model"),
-                safe.get("response_id"),
-                safe.get("attempt_id"),
-                now,
-            ),
-        )
-        row = connection.execute(
-            "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
-            (attempt_id,),
-        ).fetchone()
-        cls._persist_native_events_tx(connection, attempt_id, receipt, new_response=True)
-        cls._response_record(connection, row)
 
     def read_external_checkpoint_search(
         self, attempt_id: str, original_receipt: dict, proof: dict
@@ -3051,261 +2589,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
 
     def configure_quick_scan_budget(self, policy: dict) -> dict:
         """Persist a secret-free budget/dispatch snapshot without resetting spend."""
-        normalized = _budget_policy_projection(policy)
-        with self._transaction() as connection:
-            return self._ensure_budget_policy_tx(connection, normalized, now=self._now())
-
-    @staticmethod
-    def _ensure_budget_policy_tx(
-        connection: sqlite3.Connection, normalized: dict, *, now: float
-    ) -> dict:
-        """Reuse the Q09 policy owner inside a caller's atomic intent transaction."""
-        previous = connection.execute(
-            "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?",
-            (normalized["policy_id"],),
-        ).fetchone()
-        attempts = connection.execute(
-            "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=?",
-            (normalized["policy_id"],),
-        ).fetchone()[0]
-        if previous is not None:
-            if previous["currency"] != normalized["currency"] and attempts:
-                raise BudgetPolicyConflict("currency cannot change after budget attempts")
-            if (
-                previous["policy_version"] != normalized["policy_version"]
-                and connection.execute(
-                    "SELECT COUNT(*) FROM quick_scan_budget_attempt "
-                    "WHERE policy_id=? AND status!='settled'",
-                    (normalized["policy_id"],),
-                ).fetchone()[0]
-            ):
-                raise BudgetPolicyConflict(
-                    "policy version cannot change while attempts are active or unreconciled"
-                )
-            if (
-                previous["policy_version"] == normalized["policy_version"]
-                and previous["policy_snapshot_sha256"] != normalized["policy_snapshot_sha256"]
-            ):
-                raise BudgetPolicyConflict("policy version has conflicting contents")
-        connection.execute(
-            "INSERT INTO quick_scan_budget_policy (policy_id,policy_version,currency,"
-            "pricing_basis,pricing_ref,max_cost_micros,max_requests,"
-            "max_cost_per_attempt_micros,max_in_flight_total,quota_group_limits_json,"
-            "route_limits_json,policy_snapshot_sha256,updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(policy_id) DO UPDATE SET policy_version=excluded.policy_version,"
-            "currency=excluded.currency,pricing_basis=excluded.pricing_basis,"
-            "pricing_ref=excluded.pricing_ref,max_cost_micros=excluded.max_cost_micros,"
-            "max_requests=excluded.max_requests,"
-            "max_cost_per_attempt_micros=excluded.max_cost_per_attempt_micros,"
-            "max_in_flight_total=excluded.max_in_flight_total,"
-            "quota_group_limits_json=excluded.quota_group_limits_json,"
-            "route_limits_json=excluded.route_limits_json,"
-            "policy_snapshot_sha256=excluded.policy_snapshot_sha256,updated_at=excluded.updated_at",
-            (
-                normalized["policy_id"],
-                normalized["policy_version"],
-                normalized["currency"],
-                normalized["pricing_basis"],
-                normalized["pricing_ref"],
-                normalized["max_cost_micros"],
-                normalized["max_requests"],
-                normalized["max_cost_per_attempt_micros"],
-                normalized["max_in_flight_total"],
-                normalized["group_limits_json"],
-                normalized["route_limits_json"],
-                normalized["policy_snapshot_sha256"],
-                now,
-            ),
-        )
-        return normalized
-
-    @staticmethod
-    def _reserve_budget_attempt_tx(
-        connection: sqlite3.Connection,
-        *,
-        normalized_policy: dict,
-        budget_attempt_id: str,
-        work_attempt_id: Optional[str],
-        route_id: str,
-        provider: str,
-        model_requested: str,
-        quota_group: str,
-        now: float,
-        model_resolution: Optional[dict] = None,
-        work_item_id: Optional[str] = None,
-        independent_task: Optional[dict] = None,
-        company_request_scope=None,
-    ) -> dict:
-        _safe(budget_attempt_id, "budget_attempt_id")
-        QuickScanWorkStore._check_company_request_scope_tx(connection, company_request_scope)
-        if work_attempt_id is not None:
-            _safe(work_attempt_id, "work_attempt_id")
-        route_id = _safe_text(route_id, "route_id", maximum=200)
-        provider = _safe_text(provider, "provider", maximum=200)
-        model_requested = _safe_text(model_requested, "model_requested", maximum=200)
-        quota_group = _safe_text(quota_group, "quota_group", maximum=200)
-        policy_id = normalized_policy["policy_id"]
-        current = connection.execute(
-            "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
-        ).fetchone()
-        if current is None:
-            raise BudgetAdmissionError.for_rule("budget_policy_not_configured")
-        if (
-            current["policy_version"] != normalized_policy["policy_version"]
-            or current["policy_snapshot_sha256"] != normalized_policy["policy_snapshot_sha256"]
-        ):
-            raise BudgetAdmissionError.for_rule("budget_policy_version_stale")
-        route_identity = normalized_policy["route_identity"].get(route_id)
-        if route_identity != {
-            "quota_group": quota_group,
-            "provider_config_ref": provider,
-            "model": model_requested,
-        }:
-            raise BudgetAdmissionError.for_rule("budget_route_not_in_policy")
-        from src.utils.quick_scan_uncertain_seal import (
-            continuation_exclusion,
-            normalize_independent_task,
-        )
-
-        task = normalize_independent_task(independent_task)
-        if task is not None and work_attempt_id is not None:
-            raise BudgetAdmissionError.for_rule("research_continuation_cannot_bind_owner_work")
-        exclusion = continuation_exclusion(connection, policy_id, task)
-        from src.utils.quick_scan_owner_budget_continuation import reserve_projection
-
-        try:
-            owner_projection = reserve_projection(
-                connection,
-                budget_attempt_id=budget_attempt_id,
-                work_attempt_id=work_attempt_id,
-                policy_id=policy_id,
-                route_id=route_id,
-                provider=provider,
-                model_requested=model_requested,
-                quota_group=quota_group,
-                now=now,
-                work_item_id=work_item_id,
-            )
-        except ValueError as error:
-            raise BudgetAdmissionError(str(error)) from error
-        extra_risk_hold = 0
-        extra_params: tuple = ()
-        if owner_projection is not None:
-            if task is not None:
-                raise BudgetAdmissionError.for_rule("owner_exposure_cannot_mix_research_task")
-            excluded = tuple(owner_projection["excluded_refs"])
-            exclusion = "0"
-            if excluded:
-                # Only '?' placeholders are built here; all ids stay bound params.
-                exclusion = "budget_attempt_id IN (" + ",".join("?" for _ in excluded) + ")"
-                extra_params = excluded
-        # Holds are conservative capacity reservations, never fabricated cash.
-        from src.utils.quick_scan_owner_budget_continuation import risk_hold_total
-
-        try:
-            extra_risk_hold = risk_hold_total(connection, policy_id)
-        except ValueError as error:
-            raise BudgetAdmissionError(str(error)) from error
-        unreconciled = connection.execute(
-            "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=? "  # nosec B608
-            "AND status IN ('response_unpriced','failure_unpriced','outcome_uncertain') "
-            f"AND NOT ({exclusion}) "
-            "AND budget_attempt_id NOT IN (SELECT budget_attempt_id FROM quick_scan_quota_proof)",
-            (policy_id, *extra_params),
-        ).fetchone()[0]
-        if unreconciled:
-            raise BudgetAdmissionError.for_rule("budget_reconciliation_required")
-        totals = connection.execute(
-            "SELECT COALESCE(SUM(CASE WHEN status='settled' THEN actual_cost_micros ELSE 0 END),0) "
-            "AS spent,COALESCE(SUM(CASE WHEN status!='settled' THEN reserved_cost_micros ELSE 0 END),0) "
-            "AS reserved,COALESCE(SUM(request_counted),0) AS requests "
-            "FROM quick_scan_budget_attempt WHERE policy_id=?",
-            (policy_id,),
-        ).fetchone()
-        if (
-            totals["spent"]
-            + totals["reserved"]
-            + extra_risk_hold
-            + current["max_cost_per_attempt_micros"]
-            > current["max_cost_micros"]
-        ):
-            raise BudgetAdmissionError.for_rule("budget_cost_limit")
-        if totals["requests"] >= current["max_requests"]:
-            raise BudgetAdmissionError.for_rule("budget_request_limit")
-
-        # Retained old unknowns keep their original in-flight capacity too.
-        # Only the reconciliation pause is narrowly excepted by owner policy.
-        capacity_exclusion = "0" if owner_projection is not None else exclusion
-        in_flight = connection.execute(
-            "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=? AND in_flight=1 "  # nosec B608
-            f"AND NOT ({capacity_exclusion})",
-            (policy_id,),
-        ).fetchone()[0]
-        if in_flight >= current["max_in_flight_total"]:
-            raise BudgetAdmissionError.for_rule("dispatch_global_capacity_full")
-        group_limits = json.loads(current["quota_group_limits_json"])
-        route_limits = json.loads(current["route_limits_json"])
-        if quota_group not in group_limits or route_id not in route_limits:
-            raise BudgetAdmissionError.for_rule("budget_route_limit_missing")
-        group_active = connection.execute(
-            "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=? "  # nosec B608
-            "AND quota_group=? AND in_flight=1 "
-            f"AND NOT ({capacity_exclusion})",
-            (policy_id, quota_group),
-        ).fetchone()[0]
-        if group_active >= group_limits[quota_group]:
-            raise BudgetAdmissionError.for_rule("dispatch_quota_group_capacity_full")
-        route_active = connection.execute(
-            "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=? "  # nosec B608
-            "AND route_id=? AND in_flight=1 "
-            f"AND NOT ({capacity_exclusion})",
-            (policy_id, route_id),
-        ).fetchone()[0]
-        if route_active >= route_limits[route_id]:
-            raise BudgetAdmissionError.for_rule("dispatch_route_capacity_full")
-        connection.execute(
-            "INSERT INTO quick_scan_budget_attempt (budget_attempt_id,work_attempt_id,policy_id,"
-            "policy_version,route_id,provider,model_requested,quota_group,currency,pricing_basis,"
-            "pricing_ref,reserved_cost_micros,actual_cost_micros,request_counted,in_flight,status,"
-            "created_at,send_intent_at) VALUES (?,?,?,?,?,?,?,?,?,?,?, ?,NULL,1,1,'in_flight',?,?)",
-            (
-                budget_attempt_id,
-                work_attempt_id,
-                policy_id,
-                current["policy_version"],
-                route_id,
-                provider,
-                model_requested,
-                quota_group,
-                current["currency"],
-                current["pricing_basis"],
-                current["pricing_ref"],
-                current["max_cost_per_attempt_micros"],
-                now,
-                now,
-            ),
-        )
-        if task is not None:
-            connection.execute(
-                "INSERT INTO quick_scan_research_attempt VALUES (?,?,?)",
-                (budget_attempt_id, policy_id, task["task_id"]),
-            )
-        if work_attempt_id is None:
-            QuickScanWorkStore._freeze_resolution_tx(
-                connection,
-                budget_attempt_id,
-                model_requested,
-                model_resolution,
-                budget_only=True,
-                now=now,
-            )
-        return dict(
-            connection.execute(
-                "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=?",
-                (budget_attempt_id,),
-            ).fetchone()
-        )
+        return self.__budget.configure_quick_scan_budget(policy)
 
     def reserve_budget_attempt(
         self,
@@ -3321,22 +2605,17 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         company_request_scope=None,
     ) -> dict:
         """Atomically reserve cost, request count, and global/group/route slots."""
-        normalized = self.configure_quick_scan_budget(policy)
-        with self._transaction() as connection:
-            return self._reserve_budget_attempt_tx(
-                connection,
-                normalized_policy=normalized,
-                budget_attempt_id=budget_attempt_id,
-                work_attempt_id=None,
-                route_id=route_id,
-                provider=provider,
-                model_requested=model_requested,
-                quota_group=quota_group,
-                now=self._now(),
-                model_resolution=model_resolution,
-                independent_task=independent_task,
-                company_request_scope=company_request_scope,
-            )
+        return self.__budget.reserve_budget_attempt(
+            policy,
+            budget_attempt_id=budget_attempt_id,
+            route_id=route_id,
+            provider=provider,
+            model_requested=model_requested,
+            quota_group=quota_group,
+            model_resolution=model_resolution,
+            independent_task=independent_task,
+            company_request_scope=company_request_scope,
+        )
 
     def configure_prepaid_search_quota(self, budget_policy, search_policy):
         from src.utils.quick_scan_prepaid_quota import configure
@@ -3381,6 +2660,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             self,
             work_item_id,
             lease,
+            budget=self.__budget,
             policy=policy,
             plan=plan,
             route_id=route_id,
@@ -3397,7 +2677,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
     ) -> dict:
         from src.utils.quick_scan_mcp_journal import begin
 
-        return begin(self, work_item_id, lease, stage=stage, **request)
+        return begin(self, work_item_id, lease, budget=self.__budget, stage=stage, **request)
 
     def get_mcp_stage(self, stage_id: str) -> dict:
         from src.utils.quick_scan_mcp_journal import get
@@ -3507,122 +2787,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             cost_source_ref=cost_source_ref,
         )
 
-    @staticmethod
-    def _record_budget_outcome_tx(
-        connection: sqlite3.Connection,
-        budget_attempt_id: str,
-        *,
-        outcome: str,
-        http_status_code: Optional[int],
-        now: float,
-        actual_cost_micros: Optional[int] = None,
-        cost_source_ref: Optional[str] = None,
-    ) -> dict:
-        row = connection.execute(
-            "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=?",
-            (budget_attempt_id,),
-        ).fetchone()
-        if row is None:
-            raise KeyError("unknown budget attempt")
-        if outcome not in {"confirmed_failure", "response_available", "unknown"}:
-            raise ValueError("invalid budget attempt outcome")
-        if http_status_code is not None and (
-            type(http_status_code) is not int or not 100 <= http_status_code <= 599
-        ):
-            raise ValueError("invalid http_status_code")
-        if outcome == "response_available" and (
-            http_status_code is None or not 200 <= http_status_code < 300
-        ):
-            raise ValueError("successful outcome requires a 2xx response")
-        if outcome == "confirmed_failure" and (
-            http_status_code is None or not 400 <= http_status_code <= 599
-        ):
-            raise ValueError("confirmed failure requires a received error response")
-        if actual_cost_micros is not None:
-            if type(actual_cost_micros) is not int or actual_cost_micros < 0:
-                raise ValueError("invalid actual cost")
-            if not cost_source_ref:
-                raise ValueError("exact actual cost requires a source reference")
-            cost_source_ref = _safe_text(cost_source_ref, "cost_source_ref", maximum=300)
-        if actual_cost_micros is not None and (
-            outcome != "unknown" or http_status_code is not None
-        ):
-            status = "settled"
-            in_flight = 0
-            reconciled_at = now
-        else:
-            reconciled_at = None
-            if outcome == "unknown" and http_status_code is None:
-                status = "outcome_uncertain"
-                in_flight = 1
-            elif outcome == "response_available":
-                status = "response_unpriced"
-                in_flight = 0
-            else:
-                status = "failure_unpriced"
-                in_flight = 0
-        expected_cost = actual_cost_micros if status == "settled" else None
-        expected_source = cost_source_ref if status == "settled" else None
-        if row["status"] != "in_flight":
-            terminal_matches = True
-            if row["status"] == "settled":
-                prior_terminal = connection.execute(
-                    "SELECT terminal_outcome FROM quick_scan_budget_terminal "
-                    "WHERE budget_attempt_id=?",
-                    (budget_attempt_id,),
-                ).fetchone()
-                expected_terminal = {
-                    "response_available": "completed",
-                    "confirmed_failure": "confirmed_failure",
-                    "unknown": "unknown",
-                }[outcome]
-                terminal_matches = (
-                    prior_terminal is not None
-                    and prior_terminal["terminal_outcome"] == expected_terminal
-                )
-            if (
-                row["status"] == status
-                and row["in_flight"] == in_flight
-                and row["http_status_code"] == http_status_code
-                and row["actual_cost_micros"] == expected_cost
-                and row["cost_source_ref"] == expected_source
-                and terminal_matches
-            ):
-                return dict(row)
-            raise WorkConflictError("budget attempt already has a different outcome")
-        connection.execute(
-            "UPDATE quick_scan_budget_attempt SET status=?,in_flight=?,http_status_code=?,"
-            "actual_cost_micros=?,cost_source_ref=?,completed_at=?,reconciled_at=? "
-            "WHERE budget_attempt_id=? AND status='in_flight'",
-            (
-                status,
-                in_flight,
-                http_status_code,
-                expected_cost,
-                expected_source,
-                now,
-                reconciled_at,
-                budget_attempt_id,
-            ),
-        )
-        if status == "settled":
-            terminal_outcome = {
-                "response_available": "completed",
-                "confirmed_failure": "confirmed_failure",
-                "unknown": "unknown",
-            }[outcome]
-            connection.execute(
-                "INSERT INTO quick_scan_budget_terminal "
-                "(budget_attempt_id,terminal_outcome,settled_at) VALUES (?,?,?)",
-                (budget_attempt_id, terminal_outcome, now),
-            )
-        return dict(
-            connection.execute(
-                "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=?",
-                (budget_attempt_id,),
-            ).fetchone()
-        )
-
     def record_budget_outcome(
         self,
         budget_attempt_id: str,
@@ -3634,30 +2798,14 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         execution_receipt: Optional[dict] = None,
     ) -> dict:
         """Record transport completion; unknown charges remain reserved and pause admission."""
-        actual_micros = (
-            None
-            if actual_cost is None
-            else _cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
+        return self.__budget.record_budget_outcome(
+            budget_attempt_id,
+            outcome=outcome,
+            http_status_code=http_status_code,
+            actual_cost=actual_cost,
+            cost_source_ref=cost_source_ref,
+            execution_receipt=execution_receipt,
         )
-        with self._transaction() as connection:
-            now = self._now()
-            if execution_receipt is not None:
-                self._persist_response_tx(
-                    connection,
-                    budget_attempt_id,
-                    execution_receipt,
-                    receipt_sha256=None,
-                    now=now,
-                )
-            return self._record_budget_outcome_tx(
-                connection,
-                budget_attempt_id,
-                outcome=outcome,
-                http_status_code=http_status_code,
-                now=now,
-                actual_cost_micros=actual_micros,
-                cost_source_ref=cost_source_ref,
-            )
 
     def reconcile_budget_attempt(
         self,
@@ -3668,72 +2816,12 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         cost_source_ref: str,
     ) -> dict:
         """Settle a retained reservation only after a verifiable provider cost/outcome."""
-        if resolved_outcome not in {
-            "completed",
-            "confirmed_failure",
-            "confirmed_not_sent",
-        }:
-            raise ValueError("invalid reconciled outcome")
-        actual_micros = _cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
-        if resolved_outcome == "confirmed_not_sent" and actual_micros != 0:
-            raise ValueError("confirmed_not_sent must have zero cost")
-        request_counted = 0 if resolved_outcome == "confirmed_not_sent" else 1
-        source = _safe_text(cost_source_ref, "cost_source_ref", maximum=300)
-        with self._transaction() as connection:
-            now = self._now()
-            row = connection.execute(
-                "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=?",
-                (budget_attempt_id,),
-            ).fetchone()
-            if row is None:
-                raise KeyError("unknown budget attempt")
-            quota_proof = connection.execute(
-                "SELECT 1 FROM quick_scan_quota_proof WHERE budget_attempt_id=?",
-                (budget_attempt_id,),
-            ).fetchone()
-            if quota_proof is not None and resolved_outcome != "completed":
-                raise WorkConflictError(
-                    "observed prepaid response cannot be reclassified as not sent or failed"
-                )
-            if row["status"] == "settled":
-                prior_terminal = connection.execute(
-                    "SELECT terminal_outcome FROM quick_scan_budget_terminal "
-                    "WHERE budget_attempt_id=?",
-                    (budget_attempt_id,),
-                ).fetchone()
-                if (
-                    prior_terminal is not None
-                    and prior_terminal["terminal_outcome"] == resolved_outcome
-                    and row["actual_cost_micros"] == actual_micros
-                    and row["cost_source_ref"] == source
-                    and row["request_counted"] == request_counted
-                ):
-                    return dict(row)
-                raise WorkConflictError("budget attempt was already reconciled differently")
-            prior_terminal = connection.execute(
-                "SELECT terminal_outcome FROM quick_scan_budget_terminal "
-                "WHERE budget_attempt_id=?",
-                (budget_attempt_id,),
-            ).fetchone()
-            if prior_terminal is not None:
-                raise WorkConflictError("budget attempt has an unexpected prior terminal outcome")
-            connection.execute(
-                "UPDATE quick_scan_budget_attempt SET status='settled',actual_cost_micros=?,"
-                "request_counted=?,in_flight=0,cost_source_ref=?,completed_at=?,reconciled_at=? "
-                "WHERE budget_attempt_id=?",
-                (actual_micros, request_counted, source, now, now, budget_attempt_id),
-            )
-            connection.execute(
-                "INSERT INTO quick_scan_budget_terminal "
-                "(budget_attempt_id,terminal_outcome,settled_at) VALUES (?,?,?)",
-                (budget_attempt_id, resolved_outcome, now),
-            )
-            return dict(
-                connection.execute(
-                    "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=?",
-                    (budget_attempt_id,),
-                ).fetchone()
-            )
+        return self.__budget.reconcile_budget_attempt(
+            budget_attempt_id,
+            resolved_outcome=resolved_outcome,
+            actual_cost=actual_cost,
+            cost_source_ref=cost_source_ref,
+        )
 
     def amend_isolated_research_budget(
         self,
@@ -3744,7 +2832,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         audit: dict,
     ) -> dict:
         """Explicit audited expansion under the existing research budget identity."""
-        from src.utils.quick_scan_uncertain_seal import amend_research_budget
 
         return amend_research_budget(
             self,
@@ -3758,30 +2845,12 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         self, budget_attempt_id: str, *, source_task: dict, audit: dict
     ) -> dict:
         """Record reviewed isolation, preserving unknown outcome and full reservation."""
-        from src.utils.quick_scan_uncertain_seal import seal_uncertain
 
         return seal_uncertain(self, budget_attempt_id, source_task=source_task, audit=audit)
 
     def count_route_in_flight_budget_attempts(self, policy_id: str, route_id: str) -> int:
         """Count active reservations for one route without exposing ledger SQL."""
-        _safe(policy_id, "policy_id")
-        _safe(route_id, "route_id")
-        with closing(self._connect()) as connection:
-            if not connection.in_transaction:
-                connection.execute("BEGIN")
-            if (
-                connection.execute(
-                    "SELECT 1 FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
-                ).fetchone()
-                is None
-            ):
-                raise KeyError("unknown budget policy")
-            row = connection.execute(
-                "SELECT COUNT(*) FROM quick_scan_budget_attempt "
-                "WHERE policy_id=? AND route_id=? AND in_flight=1",
-                (policy_id, route_id),
-            ).fetchone()
-            return int(row[0] or 0)
+        return self.__budget.count_route_in_flight_budget_attempts(policy_id, route_id)
 
     def create_or_attach(
         self,
@@ -4209,7 +3278,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 )
                 if not is_explicit_format_repair:
                     raise WorkConflictError("previous attempt is unresolved")
-                from src.providers.model_resolution import model_resolution_sha256
 
                 frozen = connection.execute(
                     "SELECT * FROM quick_scan_attempt_resolution WHERE attempt_id=?",
@@ -4236,10 +3304,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ):
                 raise WorkConflictError("request key conflicts with frozen attempt inputs")
             if same_key is not None:
-                from src.providers.model_resolution import (
-                    model_resolution_sha256,
-                    normalize_model_resolution,
-                )
 
                 frozen = connection.execute(
                     "SELECT * FROM quick_scan_attempt_resolution WHERE attempt_id=?",
@@ -4271,7 +3335,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     now,
                 ),
             )
-            self._freeze_resolution_tx(
+            freeze_resolution(
                 connection,
                 attempt_id,
                 model_requested,
@@ -4356,7 +3420,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     or quota_group is None
                 ):
                     raise RuntimeError("mark_send_intent: budget_route fields are missing")
-                self._reserve_budget_attempt_tx(
+                self.__budget.reserve_in_transaction(
                     connection,
                     normalized_policy=normalized_policy,
                     budget_attempt_id=attempt_id,
@@ -4480,7 +3544,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 from src.utils.quick_scan_subject_journal import guard_response
 
                 guard_response(connection, attempt_id, execution_receipt)
-                self._persist_response_tx(
+                persist_response(
                     connection,
                     attempt_id,
                     execution_receipt,
@@ -4520,7 +3584,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 (attempt_id,),
             ).fetchone()
             if budget_attempt is not None:
-                self._record_budget_outcome_tx(
+                record_outcome(
                     connection,
                     budget_attempt["budget_attempt_id"],
                     outcome=outcome,
@@ -4920,7 +3984,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     attempt_id=attempt_id,
                 )
             if execution_receipt is not None:
-                self._persist_response_tx(
+                persist_response(
                     connection,
                     attempt_id,
                     execution_receipt,
@@ -4937,7 +4001,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     raise WorkConflictError("late budget outcome has no linked reservation")
                 if budget_attempt["status"] != "in_flight" and previous is None:
                     raise WorkConflictError("late budget reservation is no longer in flight")
-                self._record_budget_outcome_tx(
+                record_outcome(
                     connection,
                     budget_attempt["budget_attempt_id"],
                     outcome=budget_outcome,
@@ -6532,20 +5596,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             return "cancelled"
 
     @staticmethod
-    def _company_request_count_tx(connection, work_ids):
-        encoded_ids = json.dumps(list(work_ids))
-        return connection.execute(
-            "SELECT COUNT(DISTINCT b.budget_attempt_id) FROM quick_scan_budget_attempt b "
-            "LEFT JOIN attempt a ON a.attempt_id=b.work_attempt_id "
-            "LEFT JOIN quick_scan_question_pack_send s ON s.budget_attempt_id=b.budget_attempt_id "
-            "LEFT JOIN quick_scan_question_pack_member m ON m.pack_id=s.pack_id "
-            "WHERE b.request_counted=1 "
-            "AND (a.work_item_id IN (SELECT value FROM json_each(?)) "
-            "OR m.work_item_id IN (SELECT value FROM json_each(?)))",
-            (encoded_ids, encoded_ids),
-        ).fetchone()[0]
-
-    @staticmethod
     def _attempt_failure_settled_tx(connection, attempt):
         return (
             connection.execute(
@@ -6559,33 +5609,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ).fetchone()
             is not None
         )
-
-    @staticmethod
-    def _check_company_request_scope_tx(connection, scope):
-        if scope is None:
-            return
-        work_ids, cap = scope
-        if (
-            not isinstance(work_ids, (list, tuple))
-            or not work_ids
-            or len(set(work_ids)) != len(work_ids)
-            or type(cap) is not int
-            or cap < 1
-        ):
-            raise ValueError("original_company_request_scope_required")
-        from .quick_scan_owner_refresh_journal import (
-            api_owner_refresh_journal_read as read,
-        )
-
-        for wid in work_ids:
-            binding = read(connection, wid)
-            if (
-                binding is None
-                or binding["binding"]["protocol"] != "stockqa.owner_refresh_binding/5.0.0"
-            ):
-                raise ValueError("original_company_ordered_binding_required")
-        if QuickScanWorkStore._company_request_count_tx(connection, work_ids) >= cap:
-            raise BudgetAdmissionError.for_rule("shared_company_model_request_cap_reached")
 
     def company_scan_progress(self, work_item_ids):
         """Original native rows and physical request count; detached, read-only."""
@@ -6617,7 +5640,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                         latest_attempt=attempt,
                     )
                 )
-            count = self._company_request_count_tx(connection, work_item_ids)
+            count = company_request_count(connection, work_item_ids)
         return dict(rows=rows, model_requests=count)
 
     def list_run_refs(self, work_item_id: str) -> list[dict]:
@@ -7237,9 +6260,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
     now = _now
     record_event = _event
     assert_lease = _assert_lease
-    ensure_budget_policy_tx = _ensure_budget_policy_tx
-    reserve_budget_attempt_tx = _reserve_budget_attempt_tx
-    record_budget_outcome_tx = _record_budget_outcome_tx
     external_checkpoint_projection = WorkLedgerReadQueries._external_checkpoint_projection
     store_side_tables = _store_side_tables
     record_frozen_run_refs = _record_frozen_run_refs
@@ -7275,7 +6295,6 @@ WORK_STORE_API_METHODS = frozenset(
         "create_or_attach",
         "current_question_pack_id",
         "delivery_row",
-        "ensure_budget_policy_tx",
         "external_checkpoint_projection",
         "fail_received_without_answer",
         "find_work_items",
@@ -7332,7 +6351,6 @@ WORK_STORE_API_METHODS = frozenset(
         "question_pack_operation",
         "record_attempt_outcome",
         "record_budget_outcome",
-        "record_budget_outcome_tx",
         "record_event",
         "record_external_context_use_intent",
         "record_external_search",
@@ -7342,7 +6360,6 @@ WORK_STORE_API_METHODS = frozenset(
         "record_question_pack_outcome",
         "recover_expired",
         "reserve_budget_attempt",
-        "reserve_budget_attempt_tx",
         "resolve_known_response",
         "seal_uncertain_budget_attempt",
         "response_for_checkpoint",
@@ -7394,26 +6411,3 @@ canonical_source_urls = _canonical_source_urls
 validate_safe_identifier = _safe
 validate_timestamp = _timestamp
 unmapped_run_scan_pairs = _unmapped_run_scan_pairs
-
-
-# Additive, versioned owner exports for cross-module consumers.
-MODULE_API_PROTOCOL = "stockqa.quick-scan-work-store-module/1.10.0"
-api_work_store_budget_policy_projection = _budget_policy_projection
-api_work_store_canonical_bindings = _canonical_bindings
-api_work_store_canonical_source_urls = _canonical_source_urls
-api_work_store_safe = _safe
-api_work_store_sanitized_receipt = _sanitized_receipt
-api_work_store_sensitive_query_parameter = _sensitive_query_parameter
-api_work_store_sha256 = _sha256
-MODULE_API_EXPORTS = frozenset(
-    set(globals().get("MODULE_API_EXPORTS", ()))
-    | {
-        "api_work_store_budget_policy_projection",
-        "api_work_store_canonical_bindings",
-        "api_work_store_canonical_source_urls",
-        "api_work_store_safe",
-        "api_work_store_sanitized_receipt",
-        "api_work_store_sensitive_query_parameter",
-        "api_work_store_sha256",
-    }
-)

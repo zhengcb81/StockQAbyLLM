@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from src.providers.model_resolution import model_resolution_sha256
+from src.interfaces.model_resolution import model_resolution_sha256
 from src.utils.quick_scan_c06_adapter import build_complete_c06_package
 from src.utils.quick_scan_c06_authority import (
     authority_adapter_input,

@@ -72,7 +72,7 @@ def test_cold_value_only_consumer_does_not_load_work_store(tmp_path, exercise):
     assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
 
 
-def test_receipt_digest_matches_released_value_and_old_store_aliases():
+def test_receipt_digest_matches_released_value_and_existing_public_contract():
     from src.interfaces import quick_scan_work_values as values
     from src.utils import quick_scan_work_store as legacy
 
@@ -82,6 +82,4 @@ def test_receipt_digest_matches_released_value_and_old_store_aliases():
     assert values.sanitize_transport_receipt(SAMPLE)["source_urls"] == [
         "https://issuer.example.invalid/report?tag=operating"
     ]
-    assert legacy.api_work_store_budget_policy_projection is values.budget_policy_projection
-    assert legacy.api_work_store_sha256 is values.validate_sha256
-    assert legacy.api_work_store_canonical_source_urls is values.canonical_source_urls
+    assert not any(name.startswith("api_work_store_") for name in vars(legacy))

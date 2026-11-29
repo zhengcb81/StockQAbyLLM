@@ -16,6 +16,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
 from src.config.settings import DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT
+from src.interfaces.model_resolution import (
+    normalize_model_resolution,
+)
 from src.utils.logger import get_logger, log_caught_failure
 
 logger = get_logger(__name__)
@@ -138,7 +141,6 @@ class LLMConfig:
         """Return one validated, detached permission projection for this call."""
         # The providers package eagerly imports this config; defer its shared
         # resolution helper until runtime to avoid an import cycle.
-        from src.providers.model_resolution import normalize_model_resolution
 
         return normalize_model_resolution(self.config.get("quick_scan_model_resolution"))
 

@@ -20,6 +20,10 @@ from pathlib import Path
 from sqlite3 import Error as SQLiteError
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, TypedDict, cast
 
+from src.interfaces.model_resolution import (
+    model_resolution_allowed,
+    normalize_model_resolution,
+)
 from src.runner_entries import LLM_RUNNER
 
 if __name__ == "__main__":
@@ -317,7 +321,6 @@ class QuickScanWorkLifecycle:
         self._route_id = route_id
         self._provider_name = provider_name
         self._model_requested = model_requested
-        from src.providers.model_resolution import normalize_model_resolution
 
         self._model_resolution = normalize_model_resolution(model_resolution)
         self._scope = scope
@@ -426,7 +429,6 @@ class QuickScanWorkLifecycle:
 
     def for_approved_company_route(self, route, client):
         """Bind a new facade to an approved ordered route without changing the original."""
-        from src.providers.model_resolution import normalize_model_resolution
 
         try:
             owner = self._registered_research_owner()
@@ -1446,7 +1448,6 @@ class QuickScanWorkLifecycle:
             standard_body: Optional[Dict[str, Any]] = None
             try:
                 from src.core.models import execution_receipt_for_checkpoint
-                from src.providers.model_resolution import model_resolution_allowed
 
                 receipt = execution_receipt_for_checkpoint(
                     getattr(getattr(result, "answer", None), "metadata", None)

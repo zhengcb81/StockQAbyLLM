@@ -20,6 +20,9 @@ from src.config.settings import (
     DEFAULT_TIMEOUT,
 )
 from src.core.models import Question, SearchResult
+from src.interfaces.model_resolution import (
+    normalize_model_resolution,
+)
 from src.interfaces.search_provider import SearchProvider
 from src.utils.logger import get_logger
 
@@ -216,7 +219,6 @@ class BaseLLMProvider(SearchProvider):
     ):
         """初始化。"""
         self.config_manager = LLMConfig(config_file)
-        from .model_resolution import normalize_model_resolution
 
         self.model_resolution = normalize_model_resolution(
             self.config_manager.get_quick_scan_model_resolution()

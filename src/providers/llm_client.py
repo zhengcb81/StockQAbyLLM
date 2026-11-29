@@ -19,7 +19,7 @@ from typing import Any, Dict, Optional, Tuple, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from src.config.settings import DEFAULT_TIMEOUT, MAX_TOKENS, TEMPERATURE
-from src.providers.model_resolution import (
+from src.interfaces.model_resolution import (
     model_resolution_allowed,
     model_resolution_sha256,
     normalize_model_resolution,

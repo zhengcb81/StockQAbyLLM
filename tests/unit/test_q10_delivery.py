@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from src.core.models import Question
-from src.providers.model_resolution import model_resolution_sha256
+from src.interfaces.model_resolution import model_resolution_sha256
 from src.utils import quick_scan_result_outbox as outbox
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 

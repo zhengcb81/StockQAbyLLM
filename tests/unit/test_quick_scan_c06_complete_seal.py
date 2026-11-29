@@ -190,7 +190,7 @@ def _checkpointed(
         "completed_at": "2026-09-27T12:00:00Z",
         "source_urls": [SOURCE_URL],
     }
-    from src.providers.model_resolution import model_resolution_sha256
+    from src.interfaces.model_resolution import model_resolution_sha256
 
     receipt.update(
         requested_model=MODEL,

@@ -15,7 +15,15 @@ from sqlite3 import Error as SQLiteError
 
 from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
 from src.interfaces.quick_scan_result_proof import QuickScanResultProofPort
-from src.interfaces.quick_scan_work_values import NativeCheckpointReadError
+from src.interfaces.quick_scan_work_values import (
+    NativeCheckpointReadError,
+)
+from src.interfaces.quick_scan_work_values import (
+    budget_policy_projection as _budget_policy_projection,
+)
+from src.interfaces.quick_scan_work_values import (
+    canonical_bindings as _canonical_bindings,
+)
 
 from .logger import record_execution_failure
 from .quick_scan_owner_refresh import OwnerRefreshRejected, public_observation_reference
@@ -26,12 +34,6 @@ from .quick_scan_refresh_batch import SPEC_FIELDS
 from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
 from .quick_scan_work_store import (
     QuickScanWorkStore,
-)
-from .quick_scan_work_store import (
-    api_work_store_budget_policy_projection as _budget_policy_projection,
-)
-from .quick_scan_work_store import (
-    api_work_store_canonical_bindings as _canonical_bindings,
 )
 
 

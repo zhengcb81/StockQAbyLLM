@@ -15,7 +15,14 @@ from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
+from src.interfaces.model_resolution import (
+    model_resolution_allowed,
+)
 from src.interfaces.sqlite_reader import SQLiteReadConnection
+from src.storage.budget_journal import record_outcome
+from src.storage.uncertain_budget_repo import (
+    normalize_independent_task,
+)
 from src.utils.quick_scan_prepaid_quota import (
     accounted,
     projection,
@@ -26,6 +33,7 @@ from src.utils.quick_scan_prepaid_quota import (
 if TYPE_CHECKING:
     import sqlite3
 
+    from src.storage.budget_ledger_repo import BudgetLedgerRepository
     from src.utils.quick_scan_work_store import Lease, QuickScanWorkStore
 
 MODEL_BUDGET_LABEL = "external_retrieval_v1"  # Internal budget label, never an answer model.
@@ -681,7 +689,6 @@ def _request_context(
     }
     if independent_task is not None:
         from src.utils.quick_scan_external_continuation import validate_context
-        from src.utils.quick_scan_uncertain_seal import normalize_independent_task
 
         context["research_task"] = normalize_independent_task(independent_task)
         validate_context(
@@ -808,6 +815,7 @@ def begin(
     work_item_id: str,
     lease: "Lease",
     *,
+    budget: "BudgetLedgerRepository",
     policy: dict,
     plan: dict,
     route_id: str,
@@ -853,7 +861,7 @@ def begin(
 
             read_mcp_search_binding(connection, cache_key, now=now)
         budget_attempt_id = "DISPATCH_" + _digest({"external_operation": operation_id})
-        store.reserve_budget_attempt_tx(
+        budget.reserve_in_transaction(
             connection,
             normalized_policy=normalized,
             budget_attempt_id=budget_attempt_id,
@@ -1008,7 +1016,7 @@ def record_result(
             )
         except LeaseFencedError:
             late = True
-        store.record_budget_outcome_tx(
+        record_outcome(
             connection,
             row["budget_attempt_id"],
             outcome=safe["outcome"],
@@ -1066,7 +1074,6 @@ _USE_KEYS = frozenset(
 
 def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     """Read immutable intent, derive proof only from the existing actual response."""
-    from src.providers.model_resolution import model_resolution_allowed
     from src.utils.quick_scan_work_store import QuickScanWorkStore
 
     meta = strict_search_json(row["metadata_json"])

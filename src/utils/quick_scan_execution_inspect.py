@@ -8,12 +8,12 @@ Execution integrity does not establish source correctness or scoring accuracy.
 
 import copy
 import re
-from contextlib import closing
 from datetime import datetime, timezone
 
+from src.interfaces.execution_evidence import ExecutionEvidenceSource
+from src.interfaces.quick_scan_work_values import WorkConflictError
 from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
 from src.utils.quick_scan_result_outbox import canonical_bytes, canonical_sha256
-from src.utils.quick_scan_work_store import SCHEMA_VERSION, WorkConflictError
 
 
 def validate_request(request):
@@ -52,54 +52,30 @@ def validate_request(request):
 
 def inspect_executions(path, request):
     request = validate_request(request)
-    view = ReadOnlyWorkView(path)
+    return _inspect_execution_evidence(ReadOnlyWorkView(path), request)
+
+
+def inspect_execution_evidence(source: ExecutionEvidenceSource, request: dict) -> dict:
+    return _inspect_execution_evidence(source, validate_request(request))
+
+
+def _inspect_execution_evidence(source: ExecutionEvidenceSource, request: dict) -> dict:
     proofs = {}
     read_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     try:
-        with view.inspection_transaction() as connection:
-            if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-                raise ValueError("execution_inspection_schema_unavailable")
-            view.validate_schema(connection, schema_version=SCHEMA_VERSION)
+        with source.snapshot() as snapshot:
             for target in request["observations"]:
                 work = target["work_item_id"]
-                item = view.get_item(work)
-                checkpoint = view.get_answer_checkpoint(work)
-                delivery = view.get_result_delivery(work)
+                evidence = snapshot.read(work)
+                original = evidence.original
+                item, checkpoint, delivery = evidence.item, evidence.checkpoint, evidence.delivery
+                pre, response = evidence.pre_dispatch, evidence.response
                 if (
-                    item["status"] not in {"result_ready", "delivered"}
-                    or checkpoint is None
-                    or delivery is None
-                    or delivery["package"] is None
-                    or delivery["state"] == "blocked"
-                ):
-                    raise ValueError("execution_inspection_original_unavailable")
-                original = delivery["package"]["items"][0]["observation"]
-                context = view.get_observation_context(work)
-                if (
-                    original.get("schema_version") not in {"1.1.0", "1.2.0"}
-                    or context is None
-                    or context["context"].get("schema")
-                    != "stockqa.quick_scan_observation_context/2.0.0"
-                    or checkpoint["payload"]["provenance"].get("model_resolution_binding")
-                    != "durable-response-v1"
-                    or original["observation_id"] != target["observation_id"]
+                    original["observation_id"] != target["observation_id"]
                     or canonical_sha256(original) != target["payload_sha256"]
                     or delivery["payload_sha256"] != target["payload_sha256"]
                 ):
                     raise ValueError("execution_inspection_original_mismatch")
-                # Original algorithm: durable standard body, context,
-                # run/scan map and pre-POST instant must rebuild exactly.
-                view.assert_complete_observation_binding(
-                    connection,
-                    work_item_id=work,
-                    item=item,
-                    checkpoint=checkpoint,
-                    package=delivery["package"],
-                )
-                pre = view.get_subject_dispatch_receipt(checkpoint["attempt_id"])
-                response = view.get_attempt_response(checkpoint["attempt_id"])
-                if pre is None or response is None:
-                    raise ValueError("execution_inspection_durable_receipt_missing")
                 receipt = pre["receipt"]
                 dispatch = receipt["dispatch_request"]
                 execution = original["execution"]
@@ -158,7 +134,7 @@ def inspect_executions(path, request):
         protocol="stockqa.execution_inspection/1.0.0",
         owner_store_id=request["owner_store_id"],
         request_sha256=canonical_sha256(request),
-        ledger_ref_sha256=canonical_sha256(str(view.path)),
+        ledger_ref_sha256=canonical_sha256(source.ledger_ref),
         read_at=read_at,
         source_consistency="one_native_read_transaction",
         observations=proofs,
