@@ -600,6 +600,33 @@ def test_public_actual_producer_to_iqs_routing_preserves_binding(
         fixture.doCleanups()
 
 
+def test_original_external_context_needs_only_the_owner_read_operations(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from src.utils.quick_scan_external_context import build_external_question_context
+
+    args, original, search, sync, _, _, _, _, _ = _external_answer_fixture(tmp_path, monkeypatch)
+    store = args["store"]
+    read_port = SimpleNamespace(
+        get_item=store.get_item,
+        get_external_search=store.get_external_search,
+        now=store.now,
+    )
+    original_budget = store.get_quick_scan_budget_status("q09-fixture")
+    reconstructed = build_external_question_context(
+        read_port,
+        args["work_item_id"],
+        args["lease"],
+        args["policy"],
+        [row["operation_id"] for row in original["retrievals"]],
+        question_manifest_sha256=args["question_manifest_sha256"],
+    )
+    assert reconstructed == original
+    assert store.get_quick_scan_budget_status("q09-fixture") == original_budget
+    assert search.request.call_count == 1
+    assert sync.post.call_count == 0
+
+
 def test_detached_source_match_keeps_entity_path_and_original_as_of():
     from src.core.quick_scan_external_match import bind_external_candidate
 
@@ -2939,7 +2966,8 @@ def test_previous_generation_external_evidence_is_rejected_before_new_model_http
 def test_external_use_rehashed_previous_generation_reference_is_rejected_by_owner(
     tmp_path, monkeypatch
 ):
-    from src.utils.quick_scan_external_journal import _canonical, _digest
+    from src.interfaces.json_fields import canonical_external_json as _canonical
+    from src.interfaces.json_fields import digest_external_json as _digest
 
     args, old_context, search, sync, _, model, url, _, _ = _external_answer_fixture(
         tmp_path, monkeypatch

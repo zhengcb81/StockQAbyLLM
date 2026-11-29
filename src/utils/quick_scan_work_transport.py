@@ -50,6 +50,7 @@ from src.storage.uncertain_budget_repo import (
     normalize_independent_task,
 )
 from src.utils.logger import record_execution_phase
+from src.utils.quick_scan_external_read import build_external_question_context
 from src.utils.quick_scan_work_store import (
     BudgetAdmissionError,
     Lease,
@@ -565,8 +566,6 @@ def bind_external_question_context(
 ) -> Iterator[dict]:
     if _QUESTION_PACK_BINDING.get() is not None:
         raise QuickScanWorkPersistenceError("question packs require native search")
-    from src.utils.quick_scan_external_context import build_external_question_context
-
     context = build_external_question_context(
         store,
         work_item_id,
@@ -609,8 +608,6 @@ def _validate_external_binding() -> Optional[dict]:
     binding = _EXTERNAL_CONTEXT.get()
     if binding is None:
         return None
-    from src.utils.quick_scan_external_context import build_external_question_context
-
     work = _WORK_BINDING.get()
     if (
         work is None

@@ -10,10 +10,12 @@ and a body that cannot be decoded is a ``parse_failure`` — never a fabricated
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import json
 from typing import Any, Mapping
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
+
+from src.core.quick_scan_external_match import validate_fetch_url as validate_fetch_url
+from src.interfaces.json_fields import strict_search_json as strict_search_json
 
 __all__ = [
     "DEFAULT_MAX_IN_MEMORY_BYTES",
@@ -29,26 +31,6 @@ __all__ = [
 
 DEFAULT_MAX_UNWRAP_LAYERS = 3
 DEFAULT_MAX_IN_MEMORY_BYTES = 1_000_000
-
-
-def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate_json_key")
-        result[key] = value
-    return result
-
-
-def _reject_constant(value: str) -> Any:
-    raise ValueError("nonfinite_json_number")
-
-
-def strict_search_json(text: str) -> Any:
-    """Reject ambiguous objects and all nonfinite numbers, including 1e400."""
-    result = json.loads(text, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
-    json.dumps(result, allow_nan=False)
-    return result
 
 
 class ParsedCandidates(dict):
@@ -320,62 +302,6 @@ def parse_zai_mcp_streamable(payload: Any, **limits: Any) -> ParsedCandidates:
             if candidate is not None:
                 entries.append(candidate)
     return _finalize(entries, route="zai_mcp_streamable", raw_count=raw_count)
-
-
-def validate_fetch_url(url: Any, *, allow_document_links: bool = False) -> str:
-    """Only exact public HTTPS page URLs, never local/binary/document targets."""
-    if (
-        not isinstance(url, str)
-        or not 1 <= len(url) <= 2000
-        or any(ord(c) < 33 or c == "\\" for c in url)
-    ):
-        raise ValueError("unsafe_fetch_url")
-    try:
-        parts = urlsplit(url)
-        host = parts.hostname
-        if (
-            parts.scheme != "https"
-            or not host
-            or parts.username is not None
-            or parts.password is not None
-            or parts.port not in {None, 443}
-            or parts.fragment
-            or "%" in parts.netloc
-            or "." not in host
-            or host.endswith(".")
-            or host.endswith((".local", ".localhost", ".internal"))
-        ):
-            raise ValueError("unsafe_fetch_url")
-        try:
-            address = ipaddress.ip_address(host)
-        except ValueError:
-            address = None
-        if address is not None:  # refuse all IP literals, including public ones
-            raise ValueError("unsafe_fetch_url")
-        path = unquote(parts.path).lower()
-        if not allow_document_links and any(
-            ext in unquote(url).lower()
-            for ext in (
-                ".pdf",
-                ".doc",
-                ".xls",
-                ".ppt",
-                ".zip",
-                ".exe",
-                ".png",
-                ".jpg",
-                ".jpeg",
-                ".gif",
-                ".mp4",
-                ".bin",
-            )
-        ):
-            raise ValueError("fetch_document_or_binary_forbidden")
-        if any(part in {".", ".."} for part in path.split("/")):
-            raise ValueError("unsafe_fetch_url")
-    except (ValueError, UnicodeError) as source_error:
-        raise ValueError("unsafe_fetch_url") from source_error
-    return url
 
 
 def parse_deepseek_search(payload: Any, **limits: Any) -> ParsedCandidates:

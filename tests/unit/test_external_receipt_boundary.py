@@ -2,8 +2,8 @@
 
 import unittest
 
+from src.config.quick_scan_external_values import validate_external_receipt as _receipt
 from src.providers import external_search_parsers as parser
-from src.utils.quick_scan_external_journal import _receipt
 
 
 class ReceiptBoundary(unittest.TestCase):

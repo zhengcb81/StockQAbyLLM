@@ -8,8 +8,30 @@ state; no control response is financial evidence or an LLM answer attempt.
 from __future__ import annotations
 
 from contextlib import closing
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
+from src.config.quick_scan_external_values import (
+    WORK_FINGERPRINT_KEYS,
+    can_resume_unsent_external_operation,
+    external_operation_cache_key,
+)
+from src.config.quick_scan_external_values import (
+    validate_external_hash as validate_sha256,
+)
+from src.config.quick_scan_external_values import (
+    validate_external_plan,
+    validate_external_receipt,
+)
+from src.config.quick_scan_search_policy import EXTERNAL_ENDPOINTS as ENDPOINTS
+from src.core.quick_scan_external_match import (
+    MODEL_BUDGET_LABEL,
+    external_usage_accounted,
+)
+from src.interfaces.json_fields import (
+    canonical_external_json,
+    digest_external_json,
+    strict_search_json,
+)
 from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError,
     Lease,
@@ -21,23 +43,7 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.budget_journal import ensure_policy, record_outcome
-from src.utils.quick_scan_external_journal import (
-    ENDPOINTS,
-    MODEL_BUDGET_LABEL,
-    WORK_FINGERPRINT_KEYS,
-    assert_scope_resolved,
-    build_external_request_context,
-    can_resume_unsent_external_operation,
-    canonical_external_json,
-    digest_external_json,
-    external_operation_cache_key,
-    strict_search_json,
-    validate_external_plan,
-    validate_external_receipt,
-    validate_sha256,
-)
 from src.utils.quick_scan_prepaid_quota import (
-    accounted,
     projection,
     record_tx,
     reserve_tx,
@@ -205,7 +211,7 @@ def _control(value: Any, stage: str, receipt: dict) -> dict | None:
 def _ready(record: dict, now: float) -> bool:
     result = record["result"]
     return bool(
-        accounted(record)
+        external_usage_accounted(record)
         and result is not None
         and not result["late"]
         and result["control"] is not None
@@ -382,7 +388,7 @@ def validate_tables(connection: SQLiteReadConnection) -> None:
         read_record(connection, row)
 
 
-def assert_no_unknown_scope(connection: "sqlite3.Connection", context: dict) -> None:
+def assert_no_unknown_scope(connection: SQLiteReadConnection, context: dict) -> None:
     item = context["work_fingerprint"]
     for row in connection.execute(
         "SELECT s.* FROM quick_scan_mcp_stage s JOIN work_item w USING(work_item_id) WHERE w.entity_id=? AND w.scope=? AND w.scope_id=?",
@@ -393,7 +399,7 @@ def assert_no_unknown_scope(connection: "sqlite3.Connection", context: dict) -> 
             "SELECT terminal_outcome FROM quick_scan_budget_terminal WHERE budget_attempt_id=?",
             (record["budget_attempt_id"],),
         ).fetchone()
-        if not accounted(record) or (
+        if not external_usage_accounted(record) or (
             record.get("quota_accounting") is None
             and (terminal is None or terminal[0] == "unknown")
         ):
@@ -406,6 +412,8 @@ def begin(
     lease: "Lease",
     *,
     budget: "BudgetLedgerRepository",
+    build_external_request_context: Callable[..., dict],
+    assert_scope_resolved: Callable[[SQLiteReadConnection, dict], None],
     stage: str,
     policy: dict,
     **request: Any,
@@ -428,7 +436,7 @@ def begin(
             if can_resume_unsent_external_operation(record, work_item_id, lease):
                 return {**record, "send_required": True}
             if (
-                not accounted(record)
+                not external_usage_accounted(record)
                 or record["result"] is None
                 or record["result"]["receipt"]["outcome"] == "unknown"
             ):

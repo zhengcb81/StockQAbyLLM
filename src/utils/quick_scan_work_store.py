@@ -134,10 +134,15 @@ from src.utils.quick_scan_external_journal import DDL_V9_ADDITIONS as _DDL_V9_AD
 from src.utils.quick_scan_external_journal import (
     DDL_V10_ADDITIONS as _DDL_V10_ADDITIONS,
 )
+from src.utils.quick_scan_external_journal import (
+    assert_scope_resolved,
+    build_external_request_context,
+)
 from src.utils.quick_scan_known_outcome_journal import (
     DDL_V19_ADDITIONS as _DDL_V19_ADDITIONS,
 )
 from src.utils.quick_scan_mcp_journal import DDL_V13_ADDITIONS as _DDL_V13_ADDITIONS
+from src.utils.quick_scan_mcp_journal import begin as begin_mcp
 from src.utils.quick_scan_owner_refresh_journal import (
     api_owner_refresh_journal_bind as bind_owner_refresh,
 )
@@ -1494,9 +1499,16 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
     def begin_mcp_stage(
         self, work_item_id: str, lease: Lease, *, stage: str, **request: Any
     ) -> dict:
-        from src.utils.quick_scan_mcp_journal import begin
-
-        return begin(self, work_item_id, lease, budget=self.__budget, stage=stage, **request)
+        return begin_mcp(
+            self,
+            work_item_id,
+            lease,
+            budget=self.__budget,
+            build_external_request_context=build_external_request_context,
+            assert_scope_resolved=assert_scope_resolved,
+            stage=stage,
+            **request,
+        )
 
     def get_mcp_stage(self, stage_id: str) -> dict:
         from src.utils.quick_scan_mcp_journal import get

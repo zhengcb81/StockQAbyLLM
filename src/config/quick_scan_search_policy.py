@@ -23,7 +23,9 @@ from typing import Any
 
 from jsonschema import Draft7Validator
 
-from src.providers.external_search_parsers import strict_search_json
+from src.config.quick_scan_prepaid_values import validate_config
+from src.core.quick_scan_external_match import validate_fetch_url
+from src.interfaces.json_fields import strict_search_json
 
 __all__ = [
     "POLICY_SCHEMA_ID",
@@ -279,8 +281,6 @@ def _validate_quota_shape(document):
     base["schema_version"] = "1.2.0"
     for route in base["external_routes"]:
         if "prepaid_quota" in route:
-            from src.utils.quick_scan_prepaid_quota import validate_config
-
             validate_config(route.pop("prepaid_quota"))
             route["metering"]["charge_policy"] = "all_http_requests"
             route["metering"]["usage_unit"] = "http_requests"
@@ -305,8 +305,6 @@ def _validate_tools_shape(document: dict[str, Any]) -> None:
     kinds = {route["kind"] for route in document["external_routes"]}
     for query in document["execution_plan"]["queries"]:
         if query["operation"] == "fetch":
-            from src.providers.external_search_parsers import validate_fetch_url
-
             validate_fetch_url(query["query"])
             _require(
                 query["top_k"] == 1
@@ -368,8 +366,6 @@ def _admit(
     if route["cost_bound_verified"] is not True:
         return False, "cost_bound_unverified"
     if "prepaid_quota" in route:
-        from src.utils.quick_scan_prepaid_quota import validate_config
-
         try:
             validate_config(route["prepaid_quota"])
         except ValueError:

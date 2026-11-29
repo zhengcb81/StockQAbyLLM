@@ -8,14 +8,34 @@ answer attempt. All HTTP sends require a persisted one-use dispatch boundary.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from contextlib import closing
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import urlsplit
 
-from src.core.quick_scan_external_match import bind_external_candidate
+from src.config.quick_scan_external_values import (
+    WORK_FINGERPRINT_KEYS,
+    can_resume_unsent_external_operation,
+    external_operation_cache_key,
+)
+from src.config.quick_scan_external_values import (
+    validate_external_hash as validate_sha256,
+)
+from src.config.quick_scan_external_values import (
+    validate_external_plan,
+    validate_external_receipt,
+    validate_external_text,
+)
+from src.config.quick_scan_search_policy import EXTERNAL_ENDPOINTS as ENDPOINTS
+from src.core.quick_scan_external_match import (
+    MODEL_BUDGET_LABEL,
+    assert_external_operation_reusable,
+    bind_external_candidate,
+    external_identity_basis,
+    external_usage_accounted,
+)
+from src.interfaces.json_fields import canonical_external_json, digest_external_json
+from src.interfaces.json_fields import strict_search_json as strict_search_json
 from src.interfaces.model_resolution import (
     model_resolution_allowed,
 )
@@ -32,11 +52,14 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import response_record
 from src.storage.budget_journal import record_outcome
+from src.storage.external_request_repo import (
+    build_external_request_context as read_external_request_context,
+)
 from src.storage.uncertain_budget_repo import (
     normalize_independent_task,
 )
+from src.utils.quick_scan_external_read import build_external_question_context
 from src.utils.quick_scan_prepaid_quota import (
-    accounted,
     projection,
     record_tx,
     reserve_tx,
@@ -47,16 +70,6 @@ if TYPE_CHECKING:
 
     from src.storage.budget_ledger_repo import BudgetLedgerRepository
     from src.utils.quick_scan_work_store import QuickScanWorkStore
-
-MODEL_BUDGET_LABEL = "external_retrieval_v1"  # Internal budget label, never an answer model.
-ENDPOINTS = {
-    "deepseek_search": "https://api.deepseek.com/v1/tools/search",
-    "deepseek_fetch": "https://api.deepseek.com/v1/tools/fetch",
-    "brave": "https://api.search.brave.com/res/v1/web/search",
-    "tavily": "https://api.tavily.com/search",
-    "zai_rest": "https://api.z.ai/api/paas/v4/web_search",
-    "zai_mcp_streamable": "https://api.z.ai/api/mcp/web_search_prime/mcp",
-}
 
 DDL_V9_ADDITIONS = (
     """CREATE TABLE quick_scan_external_operation (
@@ -147,127 +160,11 @@ DDL_V10_ADDITIONS = (
         BEGIN SELECT RAISE(ABORT,'external context use intents are immutable'); END""",
 )
 
-_PLAN_KEYS = frozenset(
-    {
-        "schema_version",
-        "entity_id",
-        "identity_snapshot_sha256",
-        "question_manifest_sha256",
-        "question_ids",
-        "query_id",
-        "query",
-        "information_as_of",
-        "locale",
-        "ttl_seconds",
-        "top_k",
-        "company_limit",
-        "snippet_limit",
-        "entity_domain_bindings",
-    }
-)
-_RECEIPT_KEYS = frozenset(
-    {
-        "origin",
-        "adapter_version",
-        "route_id",
-        "route_kind",
-        "attempt_id",
-        "http_request_count",
-        "http_status_code",
-        "request_id",
-        "provider_request_id",
-        "usage",
-        "usage_status",
-        "retry_after_seconds",
-        "outcome",
-        "response_body_sha256",
-        "parse_status",
-        "provider_result_count",
-        "entries",
-        "provider_error_code",
-        "failure_type",
-    }
-)
-_ENTRY_KEYS = frozenset(
-    {
-        "url",
-        "title",
-        "snippet",
-        "publisher",
-        "published_at",
-        "query",
-        "snippet_kind",
-        "content_sha256",
-    }
-)
-_WORK_KEYS = (
-    "entity_id",
-    "question_id",
-    "generation",
-    "scope",
-    "scope_id",
-    "identity_revision",
-    "source_binding_version",
-    "identity_state",
-    "source_binding_ref",
-    "source_binding_refs_json",
-    "identity_snapshot_sha256",
-    "question_fingerprint",
-    "routing_fingerprint",
-)
-
-
-def _canonical(value: Any) -> str:
-    return json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
-    )
-
-
-def strict_search_json(value: str) -> Any:
-    # providers.__init__ imports transport -> work_store. Defer the shared
-    # parser import until this store is fully defined, preserving standalone
-    # crash/recovery workers without duplicating the strict JSON parser.
-    from src.providers.external_search_parsers import strict_search_json as decode
-
-    return decode(value)
-
-
-def _digest(value: Any) -> str:
-    return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
-
-
-def _identity_basis(context: dict) -> dict:
-    # A query can serve several questions. The manifest binds all question
-    # definitions; an individual question id/fingerprint is not a cache key.
-    return {
-        key: value
-        for key, value in context["work_fingerprint"].items()
-        if key not in {"question_id", "question_fingerprint", "routing_fingerprint", "generation"}
-    }
-
-
-def _cache_key(context: dict) -> str:
-    # Same-generation questions share one query. An explicitly new scan must
-    # be able to refresh stale evidence, retaining all earlier fees/history.
-    # This schema is still private/unpublished; no production v9 history exists.
-    return _digest(
-        {
-            "cache_schema": "external_query_cache/1.1.0",
-            "identity": _identity_basis(context),
-            "generation": context["work_fingerprint"]["generation"],
-            "plan": context["plan"],
-            "route": context["route"],
-            "search_policy_sha256": context["search_policy_sha256"],
-            "budget_policy_id": context["budget"]["policy_id"],
-            **({"research_task": context["research_task"]} if "research_task" in context else {}),
-        }
-    )
-
 
 def _corpus_key(context: dict) -> str:
-    return _digest(
+    return digest_external_json(
         {
-            "identity": _identity_basis(context),
+            "identity": external_identity_basis(context),
             "generation": context["work_fingerprint"]["generation"],
             "plan": {
                 key: context["plan"][key]
@@ -284,239 +181,14 @@ def _corpus_key(context: dict) -> str:
     )
 
 
-def _text(value: Any, maximum: int) -> str:
-    if (
-        not isinstance(value, str)
-        or not value.strip()
-        or len(value) > maximum
-        or any(ord(c) < 32 for c in value)
-    ):
-        raise ValueError("invalid external journal text")
-    return value
-
-
-def _hash(value: Any) -> str:
-    if not isinstance(value, str) or re.fullmatch(r"[a-f0-9]{64}", value) is None:
-        raise ValueError("invalid external journal hash")
-    return value
-
-
-def _plan(value: Any) -> dict:
-    if (
-        not isinstance(value, dict)
-        or set(value)
-        != (
-            _PLAN_KEYS | {"operation", "source_operation_id", "source_receipt_sha256"}
-            if value.get("schema_version") == "quick_scan_external_plan/1.2.0"
-            else _PLAN_KEYS
-        )
-        or value["schema_version"]
-        not in {
-            "quick_scan_external_plan/1.0.0",
-            "quick_scan_external_plan/1.1.0",
-            "quick_scan_external_plan/1.2.0",
-        }
-    ):
-        raise ValueError("invalid frozen external plan")
-    result: dict = strict_search_json(_canonical(value))
-    if re.fullmatch(r"ENT_[A-Za-z0-9_-]+", _text(result["entity_id"], 160)) is None:
-        raise ValueError("invalid external plan entity")
-    _hash(result["identity_snapshot_sha256"])
-    _hash(result["question_manifest_sha256"])
-    _text(result["query_id"], 160)
-    _text(result["query"], 2000)
-    cutoff = result["information_as_of"]
-    if (
-        not isinstance(cutoff, str)
-        or len(cutoff) != 10
-        or date.fromisoformat(cutoff).isoformat() != cutoff
-    ):
-        raise ValueError("invalid external plan cutoff")
-    if (
-        not isinstance(result["locale"], str)
-        or re.fullmatch(r"[a-z]{2}-[A-Z]{2}", result["locale"]) is None
-    ):
-        raise ValueError("invalid external plan locale")
-    for name, maximum in (
-        ("ttl_seconds", 86400 * 30),
-        ("top_k", 10),
-        ("company_limit", 30000),
-        ("snippet_limit", 500),
-    ):
-        if type(result[name]) is not int or not 1 <= result[name] <= maximum:
-            raise ValueError("invalid external plan limit")
-    questions = result["question_ids"]
-    if (
-        not isinstance(questions, list)
-        or not 1 <= len(questions) <= 200
-        or len(questions) != len(set(_text(q, 160) for q in questions))
-    ):
-        raise ValueError("invalid external plan questions")
-    bindings = result["entity_domain_bindings"]
-    if result["schema_version"] == "quick_scan_external_plan/1.2.0":
-        if result["operation"] == "fetch":
-            from src.providers.external_search_parsers import validate_fetch_url
-
-            validate_fetch_url(result["query"])
-            _hash(result["source_receipt_sha256"])
-            if (
-                not isinstance(result["source_operation_id"], str)
-                or re.fullmatch(r"SEARCH_[a-f0-9]{64}", result["source_operation_id"]) is None
-                or result["top_k"] != 1
-            ):
-                raise ValueError("invalid fetch parent binding")
-        elif (
-            result["operation"] != "search"
-            or result["source_operation_id"] is not None
-            or result["source_receipt_sha256"] is not None
-        ):
-            raise ValueError("invalid search operation")
-    if result["schema_version"] in {
-        "quick_scan_external_plan/1.1.0",
-        "quick_scan_external_plan/1.2.0",
-    }:
-        # Runtime import preserves standalone store/migration processes.
-        from src.config.quick_scan_search_policy import (
-            validate_external_domain_bindings,
-        )
-
-        validate_external_domain_bindings(bindings, result["identity_snapshot_sha256"])
-        return result
-    if not isinstance(bindings, list) or not 1 <= len(bindings) <= 20:
-        raise ValueError("explicit identity-domain binding required")
-    hosts = set()
-    for binding in bindings:
-        if not isinstance(binding, dict) or set(binding) != {
-            "host",
-            "source_ref",
-            "identity_snapshot_sha256",
-        }:
-            raise ValueError("invalid identity-domain binding")
-        host = _text(binding["host"], 253)
-        if (
-            re.fullmatch(
-                r"[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?)+", host
-            )
-            is None
-            or host in hosts
-        ):
-            raise ValueError("invalid or duplicate identity-domain host")
-        hosts.add(host)
-        _text(binding["source_ref"], 300)
-        if binding["identity_snapshot_sha256"] != result["identity_snapshot_sha256"]:
-            raise ValueError("identity-domain snapshot mismatch")
-    return result
-
-
-def _receipt(value: Any, context: dict, budget_attempt_id: str) -> dict:
-    if not isinstance(value, dict) or not set(value) <= _RECEIPT_KEYS:
-        raise ValueError("invalid external receipt fields")
-    result: dict = strict_search_json(_canonical(value))
-    route = context["route"]
-    if (
-        result.get("origin") != "external"
-        or result.get("adapter_version") != route["adapter_version"]
-        or result.get("route_id") != route["route_id"]
-        or result.get("route_kind") != route["provider"]
-        or result.get("attempt_id") != budget_attempt_id
-        or type(result.get("http_request_count")) is not int
-        or result["http_request_count"] != 1
-    ):
-        raise ValueError("external receipt transport binding mismatch")
-    status = result.get("http_status_code")
-    outcome = result.get("outcome")
-    if outcome not in {"response_available", "confirmed_failure", "unknown"}:
-        raise ValueError("invalid external receipt outcome")
-    if status is not None and (type(status) is not int or not 100 <= status <= 599):
-        raise ValueError("invalid external receipt HTTP status")
-    if outcome == "response_available" and (status is None or not 200 <= status < 300):
-        raise ValueError("external success requires a 2xx response")
-    if outcome == "confirmed_failure" and status not in (
-        {400, 401, 402, 403, 404, 408, 413, 429, 500, 504}
-        if route["provider"].startswith("deepseek_")
-        else {401, 403, 404, 429}
-    ):
-        raise ValueError("external failure is not a confirmed rejection")
-    if result.get("request_id") is not None:
-        _text(result["request_id"], 300)
-    if result.get("provider_request_id") is not None:
-        _text(result["provider_request_id"], 300)
-    if "retry_after_seconds" in result and (
-        type(result["retry_after_seconds"]) is not int
-        or not 0 < result["retry_after_seconds"] <= 100 * 365 * 86400
-    ):
-        raise ValueError("invalid observed external retry-after")
-    if "usage_status" in result or "usage" in result:
-        state = result.get("usage_status")
-        if route["provider"] != "tavily" or state not in {
-            "missing",
-            "invalid",
-            "reported",
-            "exceeds_verified_bound",
-        }:
-            raise ValueError("invalid external usage status")
-        usage = result.get("usage")
-        if state in {"reported", "exceeds_verified_bound"}:
-            if (
-                not isinstance(usage, dict)
-                or set(usage) != {"schema", "unit", "count"}
-                or usage["schema"] != "stockqa.external_search_usage/1.0.0"
-                or usage["unit"] != "credits"
-                or type(usage["count"]) is not int
-                or not 0 <= usage["count"] <= 9_223_372_036_854_775_807
-            ):
-                raise ValueError("invalid external observed usage")
-        elif "usage" in result:
-            raise ValueError("unavailable usage cannot carry observed units")
-    if result.get("response_body_sha256") is not None:
-        _hash(result["response_body_sha256"])
-    if outcome == "response_available":
-        _hash(result.get("response_body_sha256"))
-        if result.get("parse_status") not in {"ok", "empty", "parse_failure", "business_error"}:
-            raise ValueError("invalid external parse status")
-        entries = result.get("entries")
-        if not isinstance(entries, list) or len(entries) > context["plan"]["top_k"]:
-            raise ValueError("invalid external result entry bound")
-        if type(result.get("provider_result_count")) is not int or result[
-            "provider_result_count"
-        ] < len(entries):
-            raise ValueError("invalid provider result count")
-        for entry in entries:
-            if not isinstance(entry, dict) or not set(entry) <= _ENTRY_KEYS:
-                raise ValueError("invalid short external entry fields")
-            url = urlsplit(_text(entry.get("url"), 2048))
-            if url.scheme != "https" or not url.hostname or url.username or url.password:
-                raise ValueError("unsafe external result URL")
-            if "snippet_kind" in entry and entry["snippet_kind"] not in {
-                "provider_summary",
-                "search_snippet",
-                "fetched_excerpt",
-            }:
-                raise ValueError("invalid snippet provenance")
-            if "content_sha256" in entry:
-                _hash(entry["content_sha256"])
-            for name in ("title", "snippet", "publisher"):
-                text = entry.get(name)
-                if text is not None and (not isinstance(text, str) or len(text) > 500):
-                    raise ValueError("external result exceeds short-data bound")
-            for name, maximum in (("query", 2000), ("published_at", 100)):
-                if entry.get(name) is not None:
-                    _text(entry[name], maximum)
-    elif "entries" in result:
-        raise ValueError("failed external transport cannot carry evidence entries")
-    for name in ("provider_error_code", "failure_type"):
-        if result.get(name) is not None:
-            _text(result[name], 160)
-    if len(_canonical(result).encode("utf-8")) > 60000:
-        raise ValueError("external result journal exceeds short-data cap")
-    return result
-
-
 def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     context = strict_search_json(row["context_json"])
-    if _canonical(context) != row["context_json"] or _digest(context) != row["context_sha256"]:
+    if (
+        canonical_external_json(context) != row["context_json"]
+        or digest_external_json(context) != row["context_sha256"]
+    ):
         raise ValueError("external operation context hash mismatch")
-    _plan(context["plan"])
+    validate_external_plan(context["plan"])
     if "research_task" in context:
         from src.utils.quick_scan_external_continuation import validate_context
 
@@ -526,12 +198,14 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     route = context["route"]
     if route["endpoint"] != ENDPOINTS.get(route["provider"]):
         raise ValueError("external operation endpoint mismatch")
-    _hash(context["search_policy_sha256"])
-    if row["cache_key"] != _cache_key(context) or row["corpus_key"] != _corpus_key(context):
+    validate_sha256(context["search_policy_sha256"])
+    if row["cache_key"] != external_operation_cache_key(context) or row[
+        "corpus_key"
+    ] != _corpus_key(context):
         raise ValueError("external operation cache binding mismatch")
-    if row["operation_id"] != "SEARCH_" + _digest(context) or row[
+    if row["operation_id"] != "SEARCH_" + digest_external_json(context) or row[
         "budget_attempt_id"
-    ] != "DISPATCH_" + _digest({"external_operation": row["operation_id"]}):
+    ] != "DISPATCH_" + digest_external_json({"external_operation": row["operation_id"]}):
         raise ValueError("external operation identity mismatch")
     work = connection.execute(
         "SELECT * FROM work_item WHERE work_item_id=?", (row["work_item_id"],)
@@ -544,7 +218,7 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         work is None
         or budget is None
         or context["work_item_id"] != row["work_item_id"]
-        or context["work_fingerprint"] != {name: work[name] for name in _WORK_KEYS}
+        or context["work_fingerprint"] != {name: work[name] for name in WORK_FINGERPRINT_KEYS}
         or budget["work_attempt_id"] is not None
         or budget["model_requested"] != MODEL_BUDGET_LABEL
         or budget["policy_id"] != context["budget"]["policy_id"]
@@ -567,23 +241,23 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         "SELECT * FROM quick_scan_external_dispatch WHERE operation_id=?", (row["operation_id"],)
     ).fetchone()
     if raw is not None:
-        receipt = _receipt(
+        receipt = validate_external_receipt(
             strict_search_json(raw["receipt_json"]), context, row["budget_attempt_id"]
         )
         if (
-            _canonical(receipt) != raw["receipt_json"]
-            or _digest(receipt) != raw["receipt_sha256"]
+            canonical_external_json(receipt) != raw["receipt_json"]
+            or digest_external_json(receipt) != raw["receipt_sha256"]
             or dispatch is None
             or budget["status"] == "in_flight"
         ):
             raise ValueError("external result durable binding mismatch")
         charge = strict_search_json(raw["charge_json"])
-        if _canonical(charge) != raw["charge_json"] or set(charge) != {
+        if canonical_external_json(charge) != raw["charge_json"] or set(charge) != {
             "actual_cost_micros",
             "cost_source_ref",
         }:
             raise ValueError("external result charge binding mismatch")
-        _hash(raw["input_receipt_sha256"])
+        validate_sha256(raw["input_receipt_sha256"])
         if (
             charge["actual_cost_micros"] is not None
             and budget["status"] == "settled"
@@ -593,7 +267,7 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
             )
         ):
             raise ValueError("external result charge ledger mismatch")
-        retained = sum(len(_canonical(entry)) for entry in receipt.get("entries", []))
+        retained = sum(len(canonical_external_json(entry)) for entry in receipt.get("entries", []))
         if retained != raw["retained_entry_chars"] or retained > context["plan"]["company_limit"]:
             raise ValueError("external result retained data bound mismatch")
         result = {
@@ -631,22 +305,7 @@ def validate_tables(connection: SQLiteReadConnection) -> None:
             raise ValueError("company retained evidence cap exceeded")
 
 
-def _reusable(record: dict, now: float) -> None:
-    if not accounted(record) or record["result"] is None:
-        raise BudgetAdmissionError.for_rule("external_search_unresolved")
-    result = record["result"]
-    receipt = result["receipt"]
-    if receipt.get("usage_status") == "exceeds_verified_bound":
-        raise BudgetAdmissionError.for_rule("external_pricing_bound_exceeded")
-    if receipt["outcome"] != "response_available":
-        raise BudgetAdmissionError.for_rule("external_search_failed")
-    if receipt["parse_status"] != "ok" or not receipt["entries"]:
-        raise BudgetAdmissionError.for_rule("external_evidence_insufficient")
-    if now >= result["recorded_at"] + record["plan"]["ttl_seconds"]:
-        raise BudgetAdmissionError.for_rule("external_search_stale_generation_required")
-
-
-def _request_context(
+def build_external_request_context(
     store: "QuickScanWorkStore",
     connection: "sqlite3.Connection",
     work_item_id: str,
@@ -662,41 +321,20 @@ def _request_context(
     endpoint: str,
     independent_task: dict | None = None,
 ) -> dict:
-    frozen = _plan(plan)
-    operation = frozen.get("operation", "search")
-    if operation not in {"search", "fetch"} or (
-        (operation == "fetch") != (provider == "deepseek_fetch")
-    ):
-        raise ValueError("external operation does not match route kind")
-    _hash(search_policy_sha256)
-    if endpoint != ENDPOINTS.get(provider):
-        raise ValueError("external endpoint protocol mismatch")
-    route = {
-        "route_id": _text(route_id, 200),
-        "provider": provider,
-        "quota_group": _text(quota_group, 200),
-        "adapter_version": _text(adapter_version, 160),
-        "endpoint": endpoint,
-    }
-    item = store.item_in_transaction(connection, work_item_id)
-    store.assert_lease(item, lease, store.now())
-    if (
-        frozen["entity_id"] != item["entity_id"]
-        or frozen["identity_snapshot_sha256"] != item["identity_snapshot_sha256"]
-        or item["question_id"] not in frozen["question_ids"]
-    ):
-        raise ValueError("external plan work binding mismatch")
-    context: dict[str, Any] = {
-        "work_item_id": work_item_id,
-        "work_fingerprint": {name: item[name] for name in _WORK_KEYS},
-        "plan": frozen,
-        "route": route,
-        "search_policy_sha256": search_policy_sha256,
-        "budget": {
-            name: normalized[name]
-            for name in ("policy_id", "policy_version", "policy_snapshot_sha256")
-        },
-    }
+    context = read_external_request_context(
+        connection,
+        work_item_id,
+        lease,
+        normalized=normalized,
+        plan=plan,
+        route_id=route_id,
+        provider=provider,
+        quota_group=quota_group,
+        adapter_version=adapter_version,
+        search_policy_sha256=search_policy_sha256,
+        endpoint=endpoint,
+        now=store.now,
+    )
     if independent_task is not None:
         from src.utils.quick_scan_external_continuation import validate_context
 
@@ -705,7 +343,7 @@ def _request_context(
             connection,
             context,
             context["research_task"],
-            existing_operation_id="SEARCH_" + _digest(context),
+            existing_operation_id="SEARCH_" + digest_external_json(context),
         )
     return context
 
@@ -719,12 +357,12 @@ def validate_fetch_parent(store: "QuickScanWorkStore", record: dict) -> dict:
     ):
         raise ValueError("fetch_operation_required")
     parent = store.get_external_search(plan["source_operation_id"])
-    _reusable(parent, store.now())
+    assert_external_operation_reusable(parent, store.now())
     result = parent["result"]
     if (
         parent["context"]["route"]["provider"] == "deepseek_fetch"
         or result["receipt_sha256"] != plan["source_receipt_sha256"]
-        or _identity_basis(parent["context"]) != _identity_basis(record["context"])
+        or external_identity_basis(parent["context"]) != external_identity_basis(record["context"])
         or parent["context"]["work_fingerprint"]["generation"]
         != record["context"]["work_fingerprint"]["generation"]
         or any(
@@ -744,21 +382,7 @@ def validate_fetch_parent(store: "QuickScanWorkStore", record: dict) -> dict:
     return cast(dict, entries[0])
 
 
-def _resumable_unsent(record: dict, work_item_id: str, lease: "Lease") -> bool:
-    # A dispatch row is written before HTTP. Its absence proves this intent
-    # never entered the adapter's transport. Reuse only its original live
-    # owner; an expired/fenced lease cannot acquire another owner's permit.
-    return (
-        record["budget"]["status"] == "in_flight"
-        and record["dispatch"] is None
-        and record["result"] is None
-        and record["work_item_id"] == work_item_id
-        and record["lease_token"] == lease.lease_token
-        and record["lease_epoch"] == lease.lease_epoch
-    )
-
-
-def _assert_no_unknown_scope(connection: "sqlite3.Connection", context: dict) -> None:
+def _assert_no_unknown_scope(connection: SQLiteReadConnection, context: dict) -> None:
     item = context["work_fingerprint"]
     for row in connection.execute(
         "SELECT o.* FROM quick_scan_external_operation o JOIN work_item w USING(work_item_id) WHERE w.entity_id=? AND w.scope=? AND w.scope_id=?",
@@ -769,7 +393,7 @@ def _assert_no_unknown_scope(connection: "sqlite3.Connection", context: dict) ->
             "SELECT terminal_outcome FROM quick_scan_budget_terminal WHERE budget_attempt_id=?",
             (old["budget_attempt_id"],),
         ).fetchone()
-        if not accounted(old) or (
+        if not external_usage_accounted(old) or (
             old.get("quota_accounting") is None and (terminal is None or terminal[0] == "unknown")
         ):
             from src.utils.quick_scan_external_continuation import may_exclude
@@ -804,11 +428,12 @@ def lookup(
     """
     normalized = budget_policy_projection(policy)
     with closing(store.connect()) as connection:
-        context = _request_context(
+        context = build_external_request_context(
             store, connection, work_item_id, lease, normalized=normalized, **request
         )
         previous = connection.execute(
-            "SELECT * FROM quick_scan_external_operation WHERE cache_key=?", (_cache_key(context),)
+            "SELECT * FROM quick_scan_external_operation WHERE cache_key=?",
+            (external_operation_cache_key(context),),
         ).fetchone()
         if previous is not None:
             return read_record(connection, previous)
@@ -835,7 +460,7 @@ def begin(
     normalized = store.configure_quick_scan_budget(policy)
     now = store.now()
     with store.transaction() as connection:
-        context = _request_context(
+        context = build_external_request_context(
             store,
             connection,
             work_item_id,
@@ -850,23 +475,23 @@ def begin(
             endpoint=endpoint,
             independent_task=independent_task,
         )
-        operation_id = "SEARCH_" + _digest(context)
-        cache_key, corpus_key = _cache_key(context), _corpus_key(context)
+        operation_id = "SEARCH_" + digest_external_json(context)
+        cache_key, corpus_key = external_operation_cache_key(context), _corpus_key(context)
         previous = connection.execute(
             "SELECT * FROM quick_scan_external_operation WHERE cache_key=?", (cache_key,)
         ).fetchone()
         if previous is not None:
             record = read_record(connection, previous)
-            if _resumable_unsent(record, work_item_id, lease):
+            if can_resume_unsent_external_operation(record, work_item_id, lease):
                 return {**record, "send_required": True, "resumed_unsent_intent": True}
-            _reusable(record, now)
+            assert_external_operation_reusable(record, now)
             return {**record, "send_required": False}
         _assert_no_unknown_scope(connection, context)
         if provider == "zai_mcp_streamable":
             from src.utils.quick_scan_mcp_journal import read_mcp_search_binding
 
             read_mcp_search_binding(connection, cache_key, now=now)
-        budget_attempt_id = "DISPATCH_" + _digest({"external_operation": operation_id})
+        budget_attempt_id = "DISPATCH_" + digest_external_json({"external_operation": operation_id})
         budget.reserve_in_transaction(
             connection,
             normalized_policy=normalized,
@@ -891,8 +516,8 @@ def begin(
                 budget_attempt_id,
                 lease.lease_epoch,
                 lease.lease_token,
-                _canonical(context),
-                _digest(context),
+                canonical_external_json(context),
+                digest_external_json(context),
                 now,
             ),
         )
@@ -974,8 +599,8 @@ def record_result(
         if row is None:
             raise KeyError("unknown external operation")
         record = read_record(connection, row)
-        safe = _receipt(receipt, record["context"], row["budget_attempt_id"])
-        input_sha256 = _digest(safe)
+        safe = validate_external_receipt(receipt, record["context"], row["budget_attempt_id"])
+        input_sha256 = digest_external_json(safe)
         if record["result"] is not None:
             if (
                 record["result"]["input_receipt_sha256"] != input_sha256
@@ -994,7 +619,7 @@ def record_result(
             remaining = record["plan"]["company_limit"] - previously_retained
             entries = []
             for entry in safe["entries"]:
-                size = len(_canonical(entry))
+                size = len(canonical_external_json(entry))
                 if retained + size > remaining:
                     truncated = True
                     break
@@ -1023,10 +648,10 @@ def record_result(
             "INSERT INTO quick_scan_external_result (operation_id,receipt_json,receipt_sha256,input_receipt_sha256,charge_json,retained_entry_chars,entries_retention_truncated,recorded_at,late) VALUES (?,?,?,?,?,?,?,?,?)",
             (
                 operation_id,
-                _canonical(safe),
-                _digest(safe),
+                canonical_external_json(safe),
+                digest_external_json(safe),
                 input_sha256,
-                _canonical(charge),
+                canonical_external_json(charge),
                 retained,
                 int(truncated),
                 now,
@@ -1037,7 +662,7 @@ def record_result(
             connection,
             row["budget_attempt_id"],
             receipt=safe,
-            receipt_sha256=_digest(safe),
+            receipt_sha256=digest_external_json(safe),
             now=now,
             category="search_tool",
         )
@@ -1078,9 +703,9 @@ def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     if (
         not isinstance(meta, dict)
         or set(meta) != keys
-        or _canonical(meta) != row["metadata_json"]
-        or _digest(meta) != row["metadata_sha256"]
-        or row["use_id"] != "EXTUSE_" + _digest(meta)
+        or canonical_external_json(meta) != row["metadata_json"]
+        or digest_external_json(meta) != row["metadata_sha256"]
+        or row["use_id"] != "EXTUSE_" + digest_external_json(meta)
         or schema
         not in {
             "stockqa.external_context_use_intent/1.0.0",
@@ -1099,7 +724,7 @@ def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         "question_manifest_sha256",
         "search_policy_sha256",
     ):
-        _hash(meta[key])
+        validate_sha256(meta[key])
     attempt = connection.execute(
         "SELECT * FROM attempt WHERE attempt_id=?", (row["attempt_id"],)
     ).fetchone()
@@ -1151,7 +776,7 @@ def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         result = record["result"]
         if (
             result is None
-            or not accounted(record)
+            or not external_usage_accounted(record)
             or result["receipt"]["outcome"] != "response_available"
             or record["context"]["search_policy_sha256"] != meta["search_policy_sha256"]
             or record["plan"]["question_manifest_sha256"] != meta["question_manifest_sha256"]
@@ -1229,7 +854,7 @@ def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
                 proof.update(
                     schema="stockqa.external_context_use/1.1.0", source_urls=meta["source_urls"]
                 )
-            proof["proof_sha256"] = _digest(proof)
+            proof["proof_sha256"] = digest_external_json(proof)
     return {"intent": meta, "use_id": row["use_id"], "proof": proof}
 
 
@@ -1246,8 +871,6 @@ def record_use(
     prompt_sha256: str,
     prompt_text_sha256: str,
 ) -> dict:
-    from src.utils.quick_scan_external_context import build_external_question_context
-
     context = build_external_question_context(
         store,
         work_item_id,
@@ -1269,15 +892,15 @@ def record_use(
         "search_policy_sha256": policy.policy_sha256,
         "context_sha256": context_sha256,
         "answer_search_mode": context["answer_search_mode"],
-        "prompt_sha256": _hash(prompt_sha256),
-        "prompt_text_sha256": _hash(prompt_text_sha256),
+        "prompt_sha256": validate_sha256(prompt_sha256),
+        "prompt_text_sha256": validate_sha256(prompt_text_sha256),
         "retrievals": context["retrievals"],
         "lease_epoch": lease.lease_epoch,
         "lease_token": lease.lease_token,
         "created_at": store.now(),
     }
     meta["source_urls"] = canonical_source_urls([source["url"] for source in context["sources"]])
-    if len(_canonical(meta)) > 30000:
+    if len(canonical_external_json(meta)) > 30000:
         raise ValueError("external context use metadata exceeds cap")
     with store.transaction() as connection:
         store.assert_lease(store.item_in_transaction(connection, work_item_id), lease, store.now())
@@ -1296,9 +919,9 @@ def record_use(
             (
                 attempt_id,
                 work_item_id,
-                "EXTUSE_" + _digest(meta),
-                _canonical(meta),
-                _digest(meta),
+                "EXTUSE_" + digest_external_json(meta),
+                canonical_external_json(meta),
+                digest_external_json(meta),
                 meta["created_at"],
             ),
         )
@@ -1349,15 +972,4 @@ MODULE_API_EXPORTS = frozenset(
         "validate_tables",
     ]
 )
-WORK_FINGERPRINT_KEYS = _WORK_KEYS
 assert_scope_resolved = _assert_no_unknown_scope
-external_operation_cache_key = _cache_key
-canonical_external_json = _canonical
-digest_external_json = _digest
-validate_sha256 = _hash
-external_identity_basis = _identity_basis
-validate_external_plan = _plan
-validate_external_receipt = _receipt
-build_external_request_context = _request_context
-can_resume_unsent_external_operation = _resumable_unsent
-assert_external_operation_reusable = _reusable

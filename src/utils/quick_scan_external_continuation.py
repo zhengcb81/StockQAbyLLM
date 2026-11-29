@@ -13,10 +13,12 @@ import re
 import unicodedata
 from contextlib import closing
 
+from src.interfaces.json_fields import canonical_external_json, digest_external_json
 from src.interfaces.quick_scan_work_values import (
     Lease,
     budget_policy_projection,
 )
+from src.storage.external_request_repo import build_external_request_context
 from src.storage.uncertain_budget_repo import (
     normalize_independent_task,
     register_task,
@@ -36,15 +38,11 @@ DDL_V22_ADDITIONS = (
 
 
 def _sha(value):
-    from src.utils.quick_scan_external_journal import digest_external_json
-
     return digest_external_json(value)
 
 
 def _canonical(value):
-    from src.utils.quick_scan_external_journal import canonical_external_json as encode
-
-    return encode(value)
+    return canonical_external_json(value)
 
 
 def _task(value):
@@ -135,8 +133,6 @@ def _sealed_source_ids(connection, policy_id, source_task):
 
 
 def register(store, *, policy, independent_task, registration):
-    from src.utils.quick_scan_external_journal import build_external_request_context
-
     task = _task(independent_task)
     if not isinstance(registration, dict) or set(registration) != {
         "schema",
@@ -237,11 +233,11 @@ def register(store, *, policy, independent_task, registration):
                 raise ValueError("planned slot fields invalid")
             item = store.item_in_transaction(connection, slot["work_item_id"])
             context = build_external_request_context(
-                store,
                 connection,
                 slot["work_item_id"],
                 Lease(item["lease_token"], item["lease_epoch"]),
                 normalized=normalized,
+                now=store.now,
                 **slot["request"],
             )
             key = slot_key(context)

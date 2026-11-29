@@ -9,15 +9,20 @@ from __future__ import annotations
 
 import json
 
+from src.config.quick_scan_prepaid_values import SEARCH_MICROS as SEARCH_MICROS
+from src.config.quick_scan_prepaid_values import UNIT as UNIT
+from src.config.quick_scan_prepaid_values import validate_config as validate_config
+from src.core.quick_scan_external_match import external_usage_accounted as accounted
+from src.interfaces.json_fields import (
+    canonical_external_json,
+    digest_external_json,
+    strict_search_json,
+)
 from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError,
     BudgetPolicyConflict,
-    validate_safe_identifier,
-    validate_transport_text,
 )
 
-UNIT = "glm_coding_plan_credits"
-SEARCH_MICROS = 1_200_000
 DDL_V21_ADDITIONS: tuple[str, ...] = (
     """CREATE TABLE quick_scan_quota_account (
       account_group TEXT PRIMARY KEY, config_json TEXT NOT NULL, credential_env TEXT NOT NULL UNIQUE,
@@ -77,38 +82,6 @@ DDL_V21_ADDITIONS += (
           WHERE o.budget_attempt_id=b.budget_attempt_id AND r.receipt_sha256=NEW.receipt_sha256
           AND json_extract(r.receipt_json,'$.parse_status') IN ('ok','empty'))))); END""",
 )
-
-
-def validate_config(config):
-    if not isinstance(config, dict) or set(config) != {
-        "schema",
-        "enabled",
-        "unit",
-        "account_group",
-        "max_quota_micros",
-        "search_quota_micros",
-        "source_ref",
-        "entitlement_ref",
-        "control_accounting",
-        "unknown_usage_action",
-    }:
-        raise ValueError("invalid prepaid quota config fields")
-    if (
-        config["schema"] != "stockqa.prepaid_search_quota/1.0.0"
-        or config["enabled"] is not True
-        or config["unit"] != UNIT
-        or type(config["max_quota_micros"]) is not int
-        or not SEARCH_MICROS <= config["max_quota_micros"] <= 9_000_000_000_000
-        or type(config["search_quota_micros"]) is not int
-        or config["search_quota_micros"] != SEARCH_MICROS
-        or config["control_accounting"] != "protocol_category_no_tool_invocation"
-        or config["unknown_usage_action"] != "retain_reservation_and_pause"
-    ):
-        raise ValueError("invalid prepaid quota semantics")
-    validate_safe_identifier(config["account_group"], "account_group")
-    for key in ("source_ref", "entitlement_ref"):
-        validate_transport_text(config[key], key, maximum=300)
-    return json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
 def configure(store, budget_policy, search_policy):
@@ -296,12 +269,6 @@ def projection(connection, budget_id):
 
 def _validate_proof(connection, budget_id, proof):
     """Check original route/work/context/receipt, including after database reopen."""
-    from src.utils.quick_scan_external_journal import (
-        canonical_external_json,
-        digest_external_json,
-        strict_search_json,
-    )
-
     control = proof["category"] == "protocol_control"
     if control:
         raw = connection.execute(
@@ -360,7 +327,3 @@ def validate_tables(connection):
     for row in connection.execute("SELECT budget_attempt_id FROM quick_scan_quota_proof"):
         if projection(connection, row[0]) is None:
             raise ValueError("quota proof budget state mismatch")
-
-
-def accounted(record):
-    return record["budget"]["status"] == "settled" or record.get("quota_accounting") is not None

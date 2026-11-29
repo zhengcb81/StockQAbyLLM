@@ -11,7 +11,8 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from src.utils.quick_scan_external_journal import _digest
+from src.interfaces.json_fields import digest_external_json as _digest
+from src.storage.work_item_repo import read_work_item
 from src.utils.quick_scan_work_store import SCHEMA_VERSION, Lease, QuickScanWorkStore
 from tests.c06_legacy_fixture import remove_c06_additions
 
@@ -170,13 +171,15 @@ def seal(store, policy, projection, operation):
 
 def registration(store, policy, source, slots):
     from src.utils.quick_scan_external_continuation import slot_key
-    from src.utils.quick_scan_external_journal import _request_context
+    from src.utils.quick_scan_external_journal import (
+        build_external_request_context as _request_context,
+    )
 
     normalized = store.configure_quick_scan_budget(policy)
     allowed = []
-    with store._transaction() as connection:
+    with store.transaction() as connection:
         for slot in slots[17:]:
-            row = store._item(connection, slot["work_item_id"])
+            row = read_work_item(connection, slot["work_item_id"])
             ctx = _request_context(
                 store,
                 connection,
@@ -378,7 +381,9 @@ class ContinuationTests(unittest.TestCase):
 
     def test_policy_hash_and_other_metadata_relabelling_cannot_replay_settled_or_unknown(self):
         from src.utils.quick_scan_external_continuation import slot_key
-        from src.utils.quick_scan_external_journal import _request_context
+        from src.utils.quick_scan_external_journal import (
+            build_external_request_context as _request_context,
+        )
 
         source = seal(self.store, self.policy, self.projection, self.ops[-1])
         for old_index in (0, 16):
@@ -422,8 +427,8 @@ class ContinuationTests(unittest.TestCase):
                     reg["planned_slots"].append(added)
                     # The independent probe previously obtained a spurious 20th key here.
                     normalized = self.store.configure_quick_scan_budget(self.policy)
-                    with self.store._transaction() as connection:
-                        item = self.store._item(connection, added["work_item_id"])
+                    with self.store.transaction() as connection:
+                        item = read_work_item(connection, added["work_item_id"])
                         context = _request_context(
                             self.store,
                             connection,

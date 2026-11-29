@@ -120,3 +120,9 @@ Three old rollback fixtures previously changed mutable descriptors or patched a 
 ## Source matching and journal dependency direction
 
 The cold external journal obtained the real attempt decoder through a compatibility alias on the upper WorkStore class. Several native journals also loaded the entire application facade solely for a canonical value, error or policy projection. Real readers now call the actual attempt owner and import the original shared types directly. The same source-matching implementation is used during acquisition and verified cold replay, so host/path/as-of attribution remains unchanged.
+
+## Cold reconstruction and paid wire dependency direction
+
+The original context reconstructor accepted a concrete write facade even though its real operations only read work, a saved operation and the current clock. That concrete check rejected a genuine snapshot. The three-operation read contract now reconstructs the same original evidence and checks its frozen source and lease through the responsible SQLite owner. Its tests cover stale generation and both cold and warm entry points.
+
+The native receipt decoder, strict JSON semantics, prepaid config values and lease-bound request-value construction now have one home each. MCP stage commands still run the same original guards inside their transaction through their invoking work owner. Compiled production imports retain one 22-member cycle. Offloading this part has exposed the next dependency at the known-outcome and owner-refresh journals.

@@ -584,7 +584,7 @@ def test_mcp_discovery_accepts_real_zai_query_only_schema_without_invented_count
     )
     result = _mcp_transport(args, session, monkeypatch, response).fetch_mcp_control(handle)
     assert result["control"]["tool_name"] == "web_search_prime"
-    from src.utils.quick_scan_external_journal import _digest
+    from src.interfaces.json_fields import digest_external_json as _digest
 
     assert result["control"]["input_schema_sha256"] == _digest(schema)
     assert result["receipt"]["entries"] == [] and result["receipt"]["http_request_count"] == 1
@@ -922,7 +922,8 @@ def test_mcp_final_search_cannot_be_admitted_without_three_actual_controls(tmp_p
 def test_mcp_final_search_binding_cannot_be_rehashed_to_foreign_control_history(
     tmp_path, monkeypatch
 ):
-    from src.utils.quick_scan_external_journal import _canonical, _digest
+    from src.interfaces.json_fields import canonical_external_json as _canonical
+    from src.interfaces.json_fields import digest_external_json as _digest
     from tests.unit.test_quick_scan_external_context import _retrieve
 
     args, _, session, _ = _mcp_fixture(tmp_path, monkeypatch)

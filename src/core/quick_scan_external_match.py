@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import ipaddress
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
+
+from src.interfaces.quick_scan_work_values import BudgetAdmissionError
+
+MODEL_BUDGET_LABEL = "external_retrieval_v1"  # Internal budget label, never an answer model.
 
 
 def _publication_date(value: Any) -> str | None:
@@ -75,3 +80,88 @@ def bind_external_candidate(
     ):
         return None
     return dict(entry, entity_id=plan["entity_id"], published_at=published), binding
+
+
+def external_identity_basis(context: dict) -> dict:
+    # A query can serve several questions. The manifest binds all question
+    # definitions; an individual question id/fingerprint is not a cache key.
+    return {
+        key: value
+        for key, value in context["work_fingerprint"].items()
+        if key not in {"question_id", "question_fingerprint", "routing_fingerprint", "generation"}
+    }
+
+
+def external_usage_accounted(record: dict) -> bool:
+    return record["budget"]["status"] == "settled" or record.get("quota_accounting") is not None
+
+
+def assert_external_operation_reusable(record: dict, now: float) -> None:
+    if not external_usage_accounted(record) or record["result"] is None:
+        raise BudgetAdmissionError.for_rule("external_search_unresolved")
+    result = record["result"]
+    receipt = result["receipt"]
+    if receipt.get("usage_status") == "exceeds_verified_bound":
+        raise BudgetAdmissionError.for_rule("external_pricing_bound_exceeded")
+    if receipt["outcome"] != "response_available":
+        raise BudgetAdmissionError.for_rule("external_search_failed")
+    if receipt["parse_status"] != "ok" or not receipt["entries"]:
+        raise BudgetAdmissionError.for_rule("external_evidence_insufficient")
+    if now >= result["recorded_at"] + record["plan"]["ttl_seconds"]:
+        raise BudgetAdmissionError.for_rule("external_search_stale_generation_required")
+
+
+def validate_fetch_url(url: Any, *, allow_document_links: bool = False) -> str:
+    """Only exact public HTTPS page URLs, never local/binary/document targets."""
+    if (
+        not isinstance(url, str)
+        or not 1 <= len(url) <= 2000
+        or any(ord(c) < 33 or c == "\\" for c in url)
+    ):
+        raise ValueError("unsafe_fetch_url")
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+        if (
+            parts.scheme != "https"
+            or not host
+            or parts.username is not None
+            or parts.password is not None
+            or parts.port not in {None, 443}
+            or parts.fragment
+            or "%" in parts.netloc
+            or "." not in host
+            or host.endswith(".")
+            or host.endswith((".local", ".localhost", ".internal"))
+        ):
+            raise ValueError("unsafe_fetch_url")
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None:  # refuse all IP literals, including public ones
+            raise ValueError("unsafe_fetch_url")
+        path = unquote(parts.path).lower()
+        if not allow_document_links and any(
+            ext in unquote(url).lower()
+            for ext in (
+                ".pdf",
+                ".doc",
+                ".xls",
+                ".ppt",
+                ".zip",
+                ".exe",
+                ".png",
+                ".jpg",
+                ".jpeg",
+                ".gif",
+                ".mp4",
+                ".bin",
+            )
+        ):
+            raise ValueError("fetch_document_or_binary_forbidden")
+        if any(part in {".", ".."} for part in path.split("/")):
+            raise ValueError("unsafe_fetch_url")
+    except (ValueError, UnicodeError) as source_error:
+        raise ValueError("unsafe_fetch_url") from source_error
+    return url
