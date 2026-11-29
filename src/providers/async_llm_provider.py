@@ -14,6 +14,7 @@ import httpx
 
 from src.config.settings import DISPLAY_TITLE_TRUNCATE
 from src.core.models import Question, SearchResult
+from src.utils.async_entrypoint import run_owned_async
 from src.utils.logger import (
     execution_scope,
     get_logger,
@@ -81,13 +82,10 @@ class AsyncLLMProvider(BaseLLMProvider):
 
     def search(self, query: str) -> List[SearchResult]:
         """同步搜索方法（兼容接口）。"""
-        try:
-            loop = asyncio.get_event_loop()
-        except RuntimeError:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-
-        return loop.run_until_complete(self.search_async(query))
+        return run_owned_async(
+            lambda: self.search_async(query),
+            active_loop_message="Use search_async() inside a running event loop",
+        )
 
     async def search_async(self, query: str) -> List[SearchResult]:
         """异步搜索方法。"""
@@ -104,12 +102,10 @@ class AsyncLLMProvider(BaseLLMProvider):
 
     def search_question(self, question: Question) -> List[SearchResult]:
         """Synchronous compatibility wrapper for identified questions."""
-        try:
-            loop = asyncio.get_event_loop()
-        except RuntimeError:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-        return loop.run_until_complete(self.search_question_async(question))
+        return run_owned_async(
+            lambda: self.search_question_async(question),
+            active_loop_message="Use search_question_async() inside a running event loop",
+        )
 
     async def _search_async(
         self, query: str, question_id: Optional[str], *, response_kind: str = "score"
@@ -488,7 +484,7 @@ class AsyncLLMProvider(BaseLLMProvider):
                         self.max_retries,
                         type(e).__name__,
                     )
-                    raise Exception(
+                    raise RuntimeError(
                         f"异步 API请求失败，已重试 {self.max_retries} 次（{type(e).__name__}）"
                     ) from e
 
@@ -519,7 +515,7 @@ class AsyncLLMProvider(BaseLLMProvider):
                     )
                     return ParsedLLMAnswer(None, f"处理失败（{type(e).__name__}）", "error"), {}
 
-        raise Exception("异步 API调用失败：未知错误")
+        raise RuntimeError("异步 API调用失败：未知错误")
 
     async def batch_search_async(self, queries: List[str]) -> List[List[SearchResult]]:
         """批量异步搜索。"""

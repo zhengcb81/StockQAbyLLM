@@ -365,3 +365,68 @@ def test_async_repair_persistence_error_propagates_without_retry_or_success(tmp_
     assert session.post.await_count == 2
     assert len(set(written)) == 2
     assert len(store.list_attempts(work_id)) == 2
+
+
+def test_sync_provider_owns_closes_loop_and_preserves_callers_loop(monkeypatch):
+    import asyncio
+
+    from src.core.models import Question
+    from src.providers.async_llm_provider import AsyncLLMProvider
+
+    provider = object.__new__(AsyncLLMProvider)
+    observed = []
+    cancelled = []
+
+    async def search(_):
+        loop = asyncio.get_running_loop()
+        observed.append(loop)
+
+        async def child():
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.append(loop)
+
+        asyncio.create_task(child())
+        await asyncio.sleep(0)
+        return []
+
+    monkeypatch.setattr(provider, "search_async", search)
+    monkeypatch.setattr(provider, "search_question_async", search)
+    ambient = asyncio.new_event_loop()
+    prior_policy = asyncio.get_event_loop_policy()
+    policy = asyncio.DefaultEventLoopPolicy()
+    try:
+        asyncio.set_event_loop_policy(policy)
+        policy.set_event_loop(ambient)
+        assert provider.search("Question") == []
+        assert provider.search_question(Question(text="Question")) == []
+        assert policy.get_event_loop() is ambient
+        assert all(loop is not ambient and loop.is_closed() for loop in observed)
+        assert len(observed) == 2 and observed[0] is not observed[1]
+        assert cancelled == observed
+    finally:
+        asyncio.set_event_loop_policy(prior_policy)
+        ambient.close()
+
+
+def test_sync_provider_does_not_construct_a_request_inside_active_loop(monkeypatch):
+    import asyncio
+
+    from src.providers.async_llm_provider import AsyncLLMProvider
+
+    provider = object.__new__(AsyncLLMProvider)
+    constructed = []
+
+    def make_request(query):
+        constructed.append(query)
+        return object()
+
+    monkeypatch.setattr(provider, "search_async", make_request)
+
+    async def call_from_own_loop():
+        with pytest.raises(RuntimeError):
+            provider.search("Question")
+
+    asyncio.run(call_from_own_loop())
+    assert constructed == []

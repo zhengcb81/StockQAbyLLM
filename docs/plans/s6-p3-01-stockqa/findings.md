@@ -71,3 +71,8 @@
 
 - Core results and runner scope reports used direct overwrites. A disk or process failure could leave a partial report in the published path. Settings and feedback owned duplicate atomic algorithms.
 - The shared storage primitive writes a sibling temporary file, syncs it, and replaces the result path after the full content is durable. An unsuccessful flush preserves prior bytes and removes its own temporary file. Existing per-file publication paths, serialization formats and platform line rules stay authoritative.
+
+## One owned async bridge
+
+- Two provider entrypoints previously depended on ambient loop lookup and optional installation, while the batch entry matched an interpreter exception string. They now share one explicit sync-to-async boundary with deterministic ownership and cleanup. Active-loop requests fail before constructing a coroutine.
+- Original retry failures keep their source errors and use the runtime exception family. Awaitable provider and batch paths keep their ordinary behavior.

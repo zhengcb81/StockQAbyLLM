@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Generic, List, Optional, TypeVar
 
+from src.utils.async_entrypoint import run_owned_async
 from src.utils.logger import get_logger, log_caught_failure
 
 logger = get_logger(__name__)
@@ -234,23 +235,13 @@ class AsyncStrategy(BatchStrategy[T, R]):
             RuntimeError: 如果在已有事件循环中调用，抛出此异常，
                          提示使用 run_async() 方法
         """
-        import asyncio
-
-        # 检查是否在事件循环中
-        try:
-            loop = asyncio.get_running_loop()
-            # 如果已经在事件循环中，抛出明确错误而非静默失败
-            raise RuntimeError(
+        return run_owned_async(
+            lambda: self._process_async(items, processor, on_progress),
+            active_loop_message=(
                 "AsyncStrategy.process() cannot be called from within an async context. "
                 "Use run_async() method instead: await strategy.run_async(items, processor)"
-            )
-        except RuntimeError as e:
-            # 检查是否是"没有运行的事件循环"错误（这是预期情况）
-            if "no running event loop" in str(e):
-                # 没有运行的事件循环，创建新的
-                return asyncio.run(self._process_async(items, processor, on_progress))
-            # 其他RuntimeError（我们自己抛出的），重新抛出
-            raise
+            ),
+        )
 
     def run_async(
         self,

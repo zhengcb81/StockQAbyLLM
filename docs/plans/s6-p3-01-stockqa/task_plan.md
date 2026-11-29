@@ -79,3 +79,7 @@ The standalone static scanner now measures a 13-method largest individual port. 
 ## Durable report publication checkpoint
 
 The engine, run and scope reports, configured LLM policy and native feedback records share the same atomic file primitive. Each output keeps its established JSON structure and newline rule. Continue resolving the remaining async runtime ownership, oversized coordinators and cross-layer journals before the exact full release proof.
+
+## Synchronous async-runner checkpoint
+
+The async provider's two sync endpoints and the async batch strategy use the same owned runtime bridge. Active async callers use the existing awaitable interfaces. Continue extracting the single-company preflight, provider alignment and result publication from its long coordinator while keeping the native acceptance paths.

@@ -83,3 +83,9 @@
 - Prior candidate b40e4176730e3f36cd8e1779357f8d3385a8d7e3 passed all original applicable hooks and contains the original paid recovery proof.
 - C:/Temp/s6a/qa31-proof/native-atomic-output-red.xml demonstrated that the main result writer published and reported success without passing a required file flush. Existing reports now remain byte-identical after a failed sync and no sibling temporary file remains.
 - A broad combined diagnostics and smoke invocation reached its native timeout and generated no final pass receipt. The focused group in C:/Temp/s6a/qa31-proof/native-atomic-output-final.xml completed 163 passes across real published report and settings paths, existing feedback and cold diagnostics, original frozen-context integration and unchanged source checks.
+
+## Owned async runtime
+
+- Prior candidate 06efa0bf71551eb872ae98a2035cf0431296bf5b passed all original applicable hooks and holds the atomic publication receipts.
+- C:/Temp/s6a/qa31-proof/native-provider-loop-red.xml reproduces both sync entry failures. StockQA borrowed a caller-provided event loop and created a new request before declining a nested active-loop invocation. The new bridge owns and closes a per-call loop, cancels its leftover child tasks, and preserves the caller's ambient runtime.
+- C:/Temp/s6a/qa31-proof/native-provider-loop-green.xml records 67 passed on Windows across ordinary provider/async batch behavior, original typed fault reporting, native runtime cases, and the original architecture checks. No provider work or external acquisition occurred.
