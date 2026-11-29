@@ -1318,3 +1318,108 @@ def test_received_recovery_deduplicates_safe_same_content_copies_but_rejects_bod
         assert immutable(store) == before
     else:
         assert len(result["recovered_work_item_ids"]) == 3
+
+
+@pytest.mark.parametrize("action", ["resolve", "retry"])
+def test_owner_decision_asks_authority_without_holding_the_original_write_lock(tmp_path, action):
+    import subprocess
+    import sys
+
+    from src.utils.quick_scan_known_outcome_journal import OwnerWorkDecisionAuthority
+
+    store, clock, members, pack, receipt, _, _ = fixture(tmp_path)
+    clock[0] += 121
+    before = immutable(store)
+    monetary = store.get_quick_scan_budget_status("pack-policy")
+    assert monetary["requests"] == 1 and monetary["spent_micros"] == 20_000
+
+    class ReadOwner(OwnerWorkDecisionAuthority):
+        def authorize(self, request):
+            child = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    "-c",
+                    "import sqlite3,sys; "
+                    "db=sqlite3.connect(sys.argv[1],timeout=0,isolation_level=None); "
+                    "db.execute('BEGIN IMMEDIATE'); db.execute('ROLLBACK')",
+                    str(store.path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=20,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            assert child.returncode == 0, child.stderr
+            return authority().authorize(request)
+
+    if action == "resolve":
+        result = resolve(store, members, pack, receipt, owner_authority=ReadOwner())
+        assert result["request"]["kind"] == "known_response_resolution"
+    else:
+        settled = resolve(store, members, pack, receipt)
+        result = store.record_owner_retry_decision(
+            members[0]["work_item_id"],
+            purpose="retry_unusable_answer",
+            retry_after_seconds=60,
+            owner_authority=ReadOwner(),
+            idempotency_key="retry-after-check",
+        )
+        assert result["request"]["source_resolution_id"] == settled["decision_id"]
+    assert immutable(store) == before
+    assert store.get_quick_scan_budget_status("pack-policy") == monetary
+
+
+@pytest.mark.parametrize("change", [False, True], ids=["exact-replay", "different-request"])
+def test_owner_decision_revalidates_competing_native_commit(tmp_path, change):
+    from src.utils.quick_scan_known_outcome_journal import OwnerWorkDecisionAuthority
+
+    store, clock, members, pack, receipt, _, _ = fixture(tmp_path)
+    clock[0] += 121
+    settled = resolve(store, members, pack, receipt)
+    work_item = members[0]["work_item_id"]
+    before = immutable(store)
+    monetary = store.get_quick_scan_budget_status("pack-policy")
+    concurrent = QuickScanWorkStore.for_existing_ledger(store.path, clock=lambda: clock[0])
+
+    class CommitDuringAuthorization(OwnerWorkDecisionAuthority):
+        original = None
+
+        def authorize(self, request):
+            self.original = concurrent.record_owner_retry_decision(
+                work_item,
+                purpose="retry_unusable_answer",
+                retry_after_seconds=90 if change else 60,
+                owner_authority=authority(),
+                idempotency_key="race",
+            )
+            return authority().authorize(request)
+
+    current = CommitDuringAuthorization()
+
+    def invoke():
+        return store.record_owner_retry_decision(
+            work_item,
+            purpose="retry_unusable_answer",
+            retry_after_seconds=60,
+            owner_authority=current,
+            idempotency_key="race",
+        )
+
+    if change:
+        with pytest.raises(WorkConflictError, match="owner_work_idempotency_conflict"):
+            invoke()
+    else:
+        assert invoke() == current.original
+    assert current.original["request"]["source_resolution_id"] == settled["decision_id"]
+    assert store.get_owner_retry_decision(work_item) == current.original
+    with closing(sqlite3.connect(store.path)) as current_ledger:
+        assert (
+            current_ledger.execute(
+                "SELECT COUNT(*) FROM quick_scan_owner_work_decision WHERE idempotency_key='race'"
+            ).fetchone()[0]
+            == 1
+        )
+    assert immutable(store) == before
+    assert store.get_quick_scan_budget_status("pack-policy") == monetary

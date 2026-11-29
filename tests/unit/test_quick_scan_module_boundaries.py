@@ -23,7 +23,6 @@ SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
 STORE_SQL_ADAPTERS = {
     "utils/quick_scan_external_continuation.py",
     "utils/quick_scan_external_journal.py",
-    "utils/quick_scan_known_outcome_journal.py",
     "utils/quick_scan_mcp_journal.py",
     "utils/quick_scan_owner_research.py",
     "utils/quick_scan_prepaid_quota.py",

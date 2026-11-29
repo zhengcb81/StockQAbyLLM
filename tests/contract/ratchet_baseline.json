@@ -2082,7 +2082,7 @@
       "signal": "deferred-import:src.utils.quick_scan_external_journal"
     },
     {
-      "count": 7,
+      "count": 4,
       "path": "src/utils/quick_scan_work_store.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_known_outcome_journal"
@@ -2274,7 +2274,7 @@
       "signal": "sqlite-connection-outside-owner"
     },
     {
-      "count": 5,
+      "count": 2,
       "path": "src/utils/quick_scan_known_outcome_journal.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
@@ -2744,6 +2744,7 @@
     "src/services/__init__.py",
     "src/services/answer_generator.py",
     "src/services/search_service.py",
+    "src/storage/native_work_decision_repo.py",
     "src/storage/owner_decision_history_repo.py",
     "src/storage/owner_exposure_repo.py",
     "src/storage/owner_physical_response_repo.py",

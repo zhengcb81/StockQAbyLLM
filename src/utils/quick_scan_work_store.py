@@ -17,6 +17,7 @@ import threading
 import time
 import uuid
 from contextlib import closing, contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Sequence, cast
 
@@ -28,6 +29,7 @@ from src.interfaces.model_resolution import (
     model_resolution_sha256,
     normalize_model_resolution,
 )
+from src.interfaces.owner_work_decision_authority import authorize_owner_work_decision
 from src.interfaces.quick_scan_work_values import ENTITY_ID as _ENTITY_ID
 from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError as BudgetAdmissionError,
@@ -92,6 +94,7 @@ from src.storage.delivery_outbox_repo import (
     read_delivery_row,
 )
 from src.storage.delivery_preparation_repo import DeliveryPreparationRepository
+from src.storage.native_work_decision_repo import NativeWorkDecisionRepository
 from src.storage.research_delivery_authority import require_checkpoint_publisher
 from src.storage.research_intent_repo import (
     ResearchIntentLink,
@@ -169,6 +172,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             self._connect,
             self._now,
             ReservationChecks(read_reservation_binding, reserve_projection, risk_hold_total),
+        )
+        self.__owner_decisions = NativeWorkDecisionRepository(
+            self.path, self._transaction, self._now
         )
         self.__delivery_preparation = DeliveryPreparationRepository(self._transaction, self._now)
         self.__delivery = DeliveryDispatchRepository(
@@ -2384,22 +2390,16 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         diagnostic: Optional[dict] = None,
     ) -> dict:
         """Close one unusable known answer after settlement and original lease expiry."""
-        from src.utils.quick_scan_known_outcome_journal import resolve
-
-        return cast(
-            dict,
-            resolve(
-                self,
-                work_item_id,
-                attempt_id=attempt_id,
-                expected_lease=expected_lease,
-                receipt_sha256=receipt_sha256,
-                request_payload_sha256=request_payload_sha256,
-                reason=reason,
-                owner_authority=owner_authority,
-                idempotency_key=idempotency_key,
-                diagnostic=diagnostic,
-            ),
+        return self.__owner_decisions.resolve(
+            work_item_id,
+            attempt_id=attempt_id,
+            expected_lease=expected_lease,
+            receipt_sha256=receipt_sha256,
+            request_payload_sha256=request_payload_sha256,
+            reason=reason,
+            authorize=partial(authorize_owner_work_decision, owner_authority),
+            idempotency_key=idempotency_key,
+            diagnostic=diagnostic,
         )
 
     def record_owner_retry_decision(
@@ -2413,25 +2413,17 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         comparison_controls: Optional[dict] = None,
     ) -> dict:
         """Persist owner intent; original refresh admission must create any new generation."""
-        from src.utils.quick_scan_known_outcome_journal import retry
-
-        return cast(
-            dict,
-            retry(
-                self,
-                work_item_id,
-                purpose=purpose,
-                retry_after_seconds=retry_after_seconds,
-                owner_authority=owner_authority,
-                idempotency_key=idempotency_key,
-                comparison_controls=comparison_controls,
-            ),
+        return self.__owner_decisions.retry(
+            work_item_id,
+            purpose=purpose,
+            retry_after_seconds=retry_after_seconds,
+            authorize=partial(authorize_owner_work_decision, owner_authority),
+            idempotency_key=idempotency_key,
+            comparison_controls=comparison_controls,
         )
 
     def get_owner_retry_decision(self, work_item_id: str) -> Optional[dict]:
-        from src.utils.quick_scan_known_outcome_journal import get
-
-        return cast(Optional[dict], get(self, work_item_id))
+        return self.__owner_decisions.get(work_item_id)
 
     @classmethod
     def for_existing_ledger(

@@ -232,3 +232,10 @@ The direct read dependency on the write-facade module remains open. Move the dur
 - [x] Reproduce the missing owner query using IQS-style operation IDs and the real StockQA local execution ledger. Route the query through the installed execution inspection command and a single native read-only snapshot.
 - [x] At the public boundary preserve each first-seen ID and its presence in the original owner ledger. Keep an unavailable ledger diagnosable through machine output and F4. Reuse the existing SQLite engine and original receipt lifecycle.
 - [ ] ROOT reviews and integrates this public operation with IQS. The new StockQA endpoint is scoped to actual external operation IDs. The distinct external context-use IDs and full original-execution inspection follow their existing owner contracts.
+
+## Native owner decision write transaction
+
+- [x] Reproduce a blocked native lock from an independent SQLite process during both original resolution and retry authorization.
+- [x] Collect the original request in a read-only snapshot. Close that snapshot before the configured owner callback. Use a fresh writer transaction to rederive the exact request and preserve original lease, decision, budget, event and accounting semantics. A matching competing write is reused. A competing payload for the same idempotency key remains a conflict.
+- [x] Declare decision write SQL in the actual storage owner. Preserve the existing public WorkStore and compatibility exports.
+- [ ] ROOT independently reviews this exact candidate and matches hosted validation. The latest source comparison reduces raw connection exceptions to 13, AT-07 findings to 196 and deferred imports to 305. Other open M10 items remain in the measured table above.

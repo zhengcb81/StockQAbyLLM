@@ -231,3 +231,9 @@ The original cold CLI failed immediately on importing a subject writer. The same
 The IQS preflight had to know the private search operation table, and an absent ID could mask a missing or unreadable native store. The original checked scope is operation presence. StockQA now returns both the found value and an explicit store-error outcome through its public command. It reports no search content and the caller needs no private SQLite knowledge.
 
 Execute stockqa-execution-inspect with an explicit --ledger path and --request JSON file. The request has protocol stockqa.external_search_receipt_lookup_request/1.0.0 and an operation_ids array. A successful stockqa.external_search_receipt_lookup/1.0.0 payload contains status ok, ordered receipts with operation_id and found, and counters API_requests and database_writes at zero. Missing or unreadable ledger produces exit 2 and error_code external_search_receipt_lookup_unavailable with originating F4 evidence. A genuine missing ID returns found false. Malformed lookup fields use external_search_receipt_lookup_invalid.
+
+## Original owner confirmation ran under the SQLite write lock
+
+The prior resolution and retry paths opened the native write transaction before calling the configured owner. The callback can run another process or read the original deployment. Two independent SQLite lock probes reproduced the resulting exclusion on both actions.
+
+The decision repository now separates the original read snapshot, owner confirmation and the atomic write. It rederives the original request after taking the write lock. The decision row, logical resolution and event commit together. The storage layer uses the native checkpoint reader on that same transaction and the versioned application facade retains its API.

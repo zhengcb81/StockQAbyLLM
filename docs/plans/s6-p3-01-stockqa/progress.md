@@ -283,3 +283,9 @@ The wider mixed module suite reached the private launcher's ceiling and was excl
 - Base 46b62643ff7c70ee4e0a6ae1cfca3f8740937869, C:/Temp/s6a/qab15. The same public CLI formerly rejected the request even with a known operation. See C:/Temp/s6a/qab15-proof/red.xml.
 - Cold public tests run with provider, network and logical writer disabled. The lookup preserves first occurrence order, separates missing operations from absent or corrupt ledgers, and the latter emit F4 records that the public reconciliation command can cold-read. Correct and failed lookups leave the original test source bytes and paid state unchanged.
 - The same independent IQS B15 fixture has schema v27, original operation and nonexistent ID, and read-only unchanged database hash and totals of 2 original counted requests, 13,000 actual micros and 0 reserved. See iqs-native-positive-negative.json. Cross-owner wiring and release stay with ROOT and IQS.
+
+## Decision write ownership and original confirmation replay
+
+- Base a4c3d561421c30da23d8404af265c2030ddb788f in C:/Temp/s6a/qajw. red.xml contains two real SQLite lock failures while invoking the original owner callback. The same tests now permit the independent process to take and release the lock.
+- owner-green.xml also covers an exactly matching competing decision reused once and a conflicting payload rejected on its stored idempotency key. Existing current-owner expiry/revocation behavior remains covered. The original physical pack receipt and once-counted 20,000 micros remain unchanged.
+- decision-owner-delta.json shows SCC unchanged at zero, three deferred imports and three non-owner SQL findings removed, and one obsolete store adapter exception removed. The native B15 held-ledger test in C:/Temp/s6a/qab15-proof/native-lock-f4-receipt.json independently verifies typed SQLite lock failure and cold feedback readback on the older fixture.
