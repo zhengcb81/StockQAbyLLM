@@ -22,6 +22,7 @@ from src.interfaces.quick_scan_work_values import (
     LeaseFencedError,
     WorkConflictError,
 )
+from src.interfaces.research_intent_codec import binding_from_row
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import read_final_checkpoint_response, response_record
 from src.storage.checkpoint_repo import read_compact_checkpoint
@@ -150,9 +151,6 @@ def _single_physical(con: SQLiteReadConnection, item, attempt):
     )
     from .quick_scan_question_pack_journal import (
         api_question_pack_journal_fingerprint as _fingerprint,
-    )
-    from .quick_scan_research_intent import (
-        api_research_intent_binding_from_row as binding_from_row,
     )
     from .quick_scan_subject_journal import (
         bound_context,

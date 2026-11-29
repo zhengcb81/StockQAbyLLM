@@ -15,6 +15,7 @@ from src.utils.quick_scan_observation_context import (
     frozen_question_contract,
 )
 from src.utils.quick_scan_result_outbox import canonical_sha256
+from src.utils.quick_scan_subject_journal import receipt_record
 
 #: The exact field set of the historical COMPACT v1 observation. A package
 #: whose observation carries anything else claims to be a complete C06
@@ -31,6 +32,14 @@ _COMPACT_OBSERVATION_FIELDS = frozenset(
         "execution",
     }
 )
+
+
+def read_subject_dispatch_receipt(connection: SQLiteReadConnection, attempt_id: str) -> dict | None:
+    row = connection.execute(
+        "SELECT * FROM quick_scan_subject_send_receipt WHERE attempt_id=?",
+        (attempt_id,),
+    ).fetchone()
+    return None if row is None else receipt_record(connection, row)
 
 
 def read_observation_context(connection: SQLiteReadConnection, work_item_id: str) -> dict | None:

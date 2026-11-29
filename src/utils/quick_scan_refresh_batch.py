@@ -9,25 +9,9 @@ No lease, HTTP attempt, budget reservation or schema migration happens here.
 
 import copy
 
+from src.interfaces.refresh_admission_values import SPEC_FIELDS as SPEC_FIELDS
 from src.storage.work_schema_base import SCHEMA_VERSION
 from src.utils.quick_scan_result_outbox import canonical_bytes
-
-SPEC_FIELDS = {
-    "entity_id",
-    "question_id",
-    "generation",
-    "scope",
-    "scope_id",
-    "identity_revision",
-    "source_binding_version",
-    "identity_state",
-    "source_binding_ref",
-    "source_binding_refs",
-    "identity_snapshot_sha256",
-    "question_fingerprint",
-    "routing_fingerprint",
-    "owner_refresh_binding",
-}
 
 
 def _validated_specs(specifications):

@@ -8,6 +8,7 @@ import copy
 import math
 import re
 
+from src.interfaces.refresh_admission_values import SPEC_FIELDS
 from src.storage.work_schema_control import DDL_V16_ADDITIONS as DDL_V16_ADDITIONS
 
 from .quick_scan_result_outbox import (
@@ -172,7 +173,6 @@ def read_record(connection, confirmation_id):
     from .quick_scan_owner_refresh_journal import (
         api_owner_refresh_journal_read as read_binding,
     )
-    from .quick_scan_refresh_batch import SPEC_FIELDS
 
     expected = []
     seen = set()

@@ -180,3 +180,10 @@ The C06 execution reader recovered an original sealed observation through one SQ
 The native observation repository now selects the original frozen context, standard answer, run references and actual send attempt on the caller's owned snapshot. The write-side prepare and supersede paths invoke the same validator under their existing transaction. Legacy compact scores and complete, including vendor-bound, observations retain their original comparisons and errors. Timestamp formatting and run-label validation use one independent value contract shared with sealing.
 
 The complete read inspector still inherits the older query facade and runs the same deep ledger audit. Removing that remaining dependency requires separating historical journal audits from the mutation-capable WorkStore module.
+
+
+## Deep C06 inspection retained an application writer import
+
+The frozen SQLite receipt was readable in a detached process until the loader refused WorkStore. The C06 command built its view through the refresh inspector, and the shared query class pulled in the writing facade. The application also validated archived research checkpoints by entering its own view merely to read original visible output and observation context.
+
+The C06 entry now opens the storage owner's existing native read snapshot directly. Deep record checks and physical version checks retain their existing order. The original published research checkpoint reads the archive and bound context on the supplied transaction. The former research-intent module supplied its codec from a file that also authorized writing. The persisted refresh admission journal imported a batch executor for a field set. Both shared values now live outside the workflow. This removed real back edges and kept native checks from moving into a larger cycle.

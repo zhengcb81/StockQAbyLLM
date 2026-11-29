@@ -287,6 +287,24 @@ for name in blocked:
             raise
     else:
         raise AssertionError("the isolation control did not block " + name)
+
+if "src.utils.quick_scan_work_store" in blocked:
+    import sqlite3
+    from src.storage import sqlite_engine
+
+    connect = sqlite3.connect
+
+    def detached_read_connect(database, *args, **kwargs):
+        if database != ":memory:" and (not kwargs.get("uri") or not database.endswith("?mode=ro")):
+            raise AssertionError("cold inspection used a writable database connection")
+        return connect(database, *args, **kwargs)
+
+    def forbidden_writer(*args, **kwargs):
+        raise AssertionError("cold inspection constructed a writer")
+
+    sqlite3.connect = detached_read_connect
+    sqlite_engine.WriteSQLiteEngine = forbidden_writer
+
 runpy.run_module("src.utils.quick_scan_execution_inspect_cli", run_name="__main__", alter_sys=True)
 """
         invocation = ["-c", block_runtime]
@@ -311,8 +329,17 @@ runpy.run_module("src.utils.quick_scan_execution_inspect_cli", run_name="__main_
 
 @pytest.mark.parametrize(
     "blocked_imports",
-    [(), ("src.providers",), ("src.providers", "src.utils.quick_scan_delivery_seal")],
-    ids=["baseline", "provider", "delivery-writer"],
+    [
+        (),
+        ("src.providers",),
+        ("src.providers", "src.utils.quick_scan_delivery_seal"),
+        (
+            "src.providers",
+            "src.utils.quick_scan_delivery_seal",
+            "src.utils.quick_scan_work_store",
+        ),
+    ],
+    ids=["baseline", "provider", "delivery-writer", "workstore"],
 )
 def test_actual_os_cli_reopens_original_ledger_and_never_opens_model_config(
     tmp_path, blocked_imports

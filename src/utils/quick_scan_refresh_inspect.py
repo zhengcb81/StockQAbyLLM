@@ -17,16 +17,16 @@ from typing import Callable, Iterator
 from src.interfaces.execution_evidence import ExecutionEvidenceSnapshot
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.c06_observation_repo import assert_complete_observation_binding
-from src.storage.execution_evidence_repo import SQLiteExecutionEvidenceSnapshot
+from src.storage.execution_evidence_repo import execution_snapshot
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine
-from src.storage.work_schema_program import verify_work_ledger_layout
+from src.storage.work_schema_base import (
+    READ_ONLY_SCHEMA_VERSIONS as READ_ONLY_SCHEMA_VERSIONS,
+)
+from src.storage.work_schema_base import SCHEMA_VERSION as SCHEMA_VERSION
+from src.storage.work_schema_program import validate_read_only_layout
 from src.utils.quick_scan_refresh_admission_journal import read_record
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_store import (
-    READ_ONLY_SCHEMA_VERSIONS as READ_ONLY_SCHEMA_VERSIONS,
-)
-from src.utils.quick_scan_work_store import (
-    SCHEMA_VERSION,
     WorkLedgerReadQueries,
     budget_policy_projection,
     validate_safe_identifier,
@@ -81,17 +81,10 @@ class ReadOnlyWorkView(WorkLedgerReadQueries):
     """Compose the owner queries with SQLite's native read-only connection."""
 
     def __init__(self, path, *, clock: Callable[[], float] = time.time):
-        self.__engine = ReadOnlySQLiteEngine(path, self.__validate_snapshot)
+        self.__engine = ReadOnlySQLiteEngine(path, validate_read_only_layout)
         self.path = self.__engine.path
         self._clock = clock
         super().__init__(self.__engine.connect, self.__engine.connect_snapshot)
-
-    @staticmethod
-    def __validate_snapshot(connection: SQLiteReadConnection) -> None:
-        version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version not in READ_ONLY_SCHEMA_VERSIONS:
-            raise ValueError("refresh_executor_schema_unavailable")
-        verify_work_ledger_layout(connection, schema_version=version)
 
     def connect(self):
         return self.__engine.connect()
@@ -109,11 +102,8 @@ class ReadOnlyWorkView(WorkLedgerReadQueries):
     @contextmanager
     def snapshot(self) -> Iterator[ExecutionEvidenceSnapshot]:
         """Read exported execution evidence without passing a connection to the caller."""
-        with self.__engine.snapshot() as connection:
-            if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-                raise ValueError("execution_inspection_schema_unavailable")
-            self.validate_schema(connection, schema_version=SCHEMA_VERSION)
-            yield SQLiteExecutionEvidenceSnapshot(self, connection)
+        with execution_snapshot(self.__engine) as evidence:
+            yield evidence
 
     @classmethod
     def from_transaction(cls, path, connection):

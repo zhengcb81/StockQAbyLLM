@@ -228,10 +228,16 @@
   },
   "findings": [
     {
-      "count": 1,
-      "path": "src/utils/quick_scan_delivery_seal.py",
       "rule": "AT-01",
-      "signal": "import-cycle:src.utils.quick_scan_delivery_seal,src.utils.quick_scan_known_outcome_journal,src.utils.quick_scan_owner_budget_continuation,src.utils.quick_scan_owner_budget_continuation_v15,src.utils.quick_scan_owner_budget_permissions,src.utils.quick_scan_owner_refresh,src.utils.quick_scan_owner_refresh_journal,src.utils.quick_scan_provided_context,src.utils.quick_scan_question_pack_journal,src.utils.quick_scan_refresh_admission_journal,src.utils.quick_scan_refresh_batch,src.utils.quick_scan_refresh_consent,src.utils.quick_scan_refresh_inspect,src.utils.quick_scan_research_intent,src.utils.quick_scan_research_session,src.utils.quick_scan_saved_research_publication,src.utils.quick_scan_subject_journal,src.utils.quick_scan_work_control,src.utils.quick_scan_work_decision_inspect,src.utils.quick_scan_work_store,src.utils.quick_scan_work_transport"
+      "path": "src/utils/quick_scan_delivery_seal.py",
+      "signal": "import-cycle:src.utils.quick_scan_delivery_seal,src.utils.quick_scan_owner_budget_continuation,src.utils.quick_scan_owner_budget_continuation_v15,src.utils.quick_scan_owner_budget_permissions,src.utils.quick_scan_owner_refresh,src.utils.quick_scan_refresh_consent,src.utils.quick_scan_refresh_inspect,src.utils.quick_scan_research_intent,src.utils.quick_scan_research_session,src.utils.quick_scan_saved_research_publication,src.utils.quick_scan_work_decision_inspect,src.utils.quick_scan_work_store,src.utils.quick_scan_work_transport",
+      "count": 1
+    },
+    {
+      "rule": "AT-01",
+      "path": "src/utils/quick_scan_known_outcome_journal.py",
+      "signal": "import-cycle:src.utils.quick_scan_known_outcome_journal,src.utils.quick_scan_owner_refresh_journal,src.utils.quick_scan_provided_context,src.utils.quick_scan_question_pack_journal,src.utils.quick_scan_subject_journal,src.utils.quick_scan_work_control",
+      "count": 1
     },
     {
       "count": 1,

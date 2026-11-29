@@ -219,6 +219,12 @@ def read_delivery_record(
     return result
 
 
+def read_result_delivery(connection: SQLiteReadConnection, work_item_id: str) -> dict | None:
+    validate_safe_identifier(work_item_id, "work_item_id")
+    row = read_delivery_row(connection, work_item_id)
+    return None if row is None else read_delivery_record(row, connection=connection)
+
+
 def read_delivery_row(connection: SQLiteReadConnection, work_item_id: str) -> Optional[sqlite3.Row]:
     row: Optional[sqlite3.Row] = connection.execute(
         "SELECT * FROM quick_scan_result_delivery WHERE work_item_id=?",

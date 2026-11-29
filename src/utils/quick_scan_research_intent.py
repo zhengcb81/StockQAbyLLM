@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import contextvars
 import functools
-import hashlib
-import json
 import re
 from contextlib import contextmanager
 
+from src.interfaces.research_intent_codec import binding_from_row as binding_from_row
+from src.interfaces.research_intent_codec import encode_intent as _encode
+from src.interfaces.research_intent_codec import hash_intent as _hash
 from src.storage.research_intent_repo import (
     RESEARCH_INTENT_SCHEMA as DDL_RESEARCH_INTENT,
 )
@@ -23,16 +24,6 @@ from src.storage.research_intent_repo import (
 _INTENT: contextvars.ContextVar[tuple | None] = contextvars.ContextVar(
     "original_owner_research_intent", default=None
 )
-
-
-def _encode(value):
-    return json.dumps(
-        value, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False
-    )
-
-
-def _hash(value):
-    return hashlib.sha256(_encode(value).encode("utf8")).hexdigest()
 
 
 _ENDPOINT_PROFILE_PREFIX = "stockqa.endpoint-profile/1.0.0:"
@@ -106,25 +97,6 @@ def bind_intent(
         yield
     finally:
         _INTENT.reset(token)
-
-
-def binding_from_row(row) -> dict:
-    """Validate/decode an already loaded immutable row, without additional I/O."""
-    members = json.loads(row["work_item_ids_json"])
-    binding = {
-        key: row[key]
-        for key in ("task_sha256", "intent_sha256", "native_attempt_id", "request_payload_sha256")
-    }
-    binding["work_item_ids"] = members
-    provided_raw = row["provided_context_json"] if "provided_context_json" in row.keys() else None
-    if provided_raw is not None:
-        provided = json.loads(provided_raw)
-        if _encode(provided) != provided_raw:
-            raise ValueError("native_research_provided_context_corrupt")
-        binding["provided_context_sha256"] = _hash(provided)
-    if _encode(members) != row["work_item_ids_json"] or _hash(binding) != row["binding_sha256"]:
-        raise ValueError("native_research_intent_binding_corrupt")
-    return binding
 
 
 def get_intent_response(store, task_sha256, intent_sha256):

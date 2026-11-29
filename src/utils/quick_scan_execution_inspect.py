@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 from src.interfaces.execution_evidence import ExecutionEvidenceSource
 from src.interfaces.quick_scan_work_values import WorkConflictError
-from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
+from src.storage.execution_evidence_repo import SQLiteExecutionEvidenceSource
 from src.utils.quick_scan_result_outbox import canonical_bytes, canonical_sha256
 
 
@@ -52,7 +52,7 @@ def validate_request(request):
 
 def inspect_executions(path, request):
     request = validate_request(request)
-    return _inspect_execution_evidence(ReadOnlyWorkView(path), request)
+    return _inspect_execution_evidence(SQLiteExecutionEvidenceSource(path), request)
 
 
 def inspect_execution_evidence(source: ExecutionEvidenceSource, request: dict) -> dict:

@@ -7,6 +7,9 @@ import hashlib
 import json
 from datetime import date
 
+from src.interfaces.research_intent_codec import encode_intent as _encode
+from src.interfaces.research_intent_codec import hash_intent as _hash
+
 
 def canonical(value):
     return json.dumps(
@@ -192,9 +195,6 @@ def assert_sent_context(context, prompt):
 
 def read_sources(connection, *, work_item_id, attempt_id, receipt):
     """Rebuild only from the original immutable join anchored in its receipt."""
-    from .quick_scan_research_intent import api_research_intent_encode as _encode
-    from .quick_scan_research_intent import api_research_intent_hash as _hash
-
     anchor = receipt.get("research_intent_binding_sha256")
     if anchor is None:
         return []

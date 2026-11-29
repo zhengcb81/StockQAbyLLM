@@ -18,6 +18,7 @@ from src.storage.work_schema_base import (
     DDL_V6_ADDITIONS,
     DDL_V7_ADDITIONS,
     DDL_V8_ADDITIONS,
+    READ_ONLY_SCHEMA_VERSIONS,
     SCHEMA_VERSION,
 )
 from src.storage.work_schema_control import DDL_V14_ADDITIONS as DDL_V14_ADDITIONS
@@ -158,6 +159,14 @@ WORK_SCHEMA_PLAN = WorkSchemaPlan(
 
 
 _WORK_SCHEMA_LAYOUT = WorkSchemaLayout(WORK_SCHEMA_PLAN)
+
+
+def validate_read_only_layout(connection: SQLiteReadConnection) -> None:
+    """Verify a supported existing ledger without migrating or initializing it."""
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if version not in READ_ONLY_SCHEMA_VERSIONS:
+        raise ValueError("refresh_executor_schema_unavailable")
+    verify_work_ledger_layout(connection, schema_version=version)
 
 
 def verify_work_ledger_layout(connection: SQLiteReadConnection, *, schema_version: int) -> None:

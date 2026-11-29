@@ -165,3 +165,11 @@ The direct read dependency on the write-facade module remains open. Move the dur
 - [x] Pass exact Windows and existing source checks in the isolated worktree.
 - [ ] Obtain independent ROOT review and native CI on this candidate.
 - [ ] Extract the remaining deep audit and query-base dependency before claiming the whole inspector can run with the WorkStore module blocked.
+
+
+## Native C06 cold read without WorkStore
+
+- [x] Add an isolated process regression for the existing C06 command and original SQLite receipt. Block WorkStore, provider and delivery-writer imports, reject any writer construction, and permit only read-only opens of the original database.
+- [x] Move deep ledger audit, checkpoint reads and archived research checkpoint proof to storage. The read side uses the existing evidence protocol and the writer uses the same check order and physical schema.
+- [x] Separate the persisted research-intent codec from the write binding and the refresh admission value contract from the writing batch. Use fresh native cold read and original regression tests to check the common root.
+- [ ] ROOT independent review and matching Windows/Linux hosted CI. General refresh and work-decision inspectors still use the legacy query facade. Two old dependency components and the remaining M10 installation and source-size work stay open.
