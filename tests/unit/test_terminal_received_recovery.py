@@ -8,6 +8,7 @@ import copy
 
 import pytest
 
+from src.storage.work_item_repo import append_work_event, read_work_item
 from src.utils.quick_scan_work_decision_inspect import derive_work_decision
 from src.utils.quick_scan_work_store import Lease
 from tests.unit.test_quick_scan_known_outcome import (
@@ -132,7 +133,7 @@ def test_other_failed_event_is_not_deterministic_received_member_failure(tmp_pat
     # Explicit synthetic bad-history fixture: later failed event is unrelated.
     # No production event/row is touched; original events are not overwritten.
     with store._transaction() as con:
-        store._event(
+        append_work_event(
             con,
             wid,
             "unrelated_failure",
@@ -474,7 +475,7 @@ def test_captured_leased_paid_pack_recovers_original_final_json_after_expiry(
 
             with store._transaction() as con:
                 for extra_member in extra_pack["members"]:
-                    item = store._item(con, extra_member["work_item_id"])
+                    item = read_work_item(con, extra_member["work_item_id"])
                     attempt = con.execute(
                         "SELECT * FROM attempt WHERE attempt_id=?", (extra_member["attempt_id"],)
                     ).fetchone()

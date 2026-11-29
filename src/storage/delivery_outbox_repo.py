@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import sqlite3
+from dataclasses import dataclass
 from typing import Callable, ContextManager, Optional
 
 from src.interfaces.quick_scan_work_values import (
@@ -256,6 +257,65 @@ def read_delivery_events(connection: SQLiteReadConnection, work_item_id: str) ->
             (work_item_id,),
         )
     ]
+
+
+@dataclass(frozen=True)
+class DeliveryBlockProof:
+    outbox_sha256: str
+    outbox_events_sha256: str
+
+
+def read_delivery_block_proof(
+    connection: SQLiteReadConnection,
+    work_item_id: str,
+    block_code: str,
+    *,
+    historical: DeliveryBlockProof | None = None,
+) -> DeliveryBlockProof | None:
+    """Check current admission or replay a previously verified immutable prefix."""
+    delivery = read_delivery_row(connection, work_item_id)
+    if delivery is None:
+        return None
+    events = read_delivery_events(connection, work_item_id)
+    if historical is None:
+        if (
+            delivery["state"] != "blocked"
+            or delivery["block_code"] != block_code
+            or not events
+            or any(event["event_type"] != "blocked" for event in events)
+        ):
+            return None
+        return DeliveryBlockProof(canonical_sha256(dict(delivery)), canonical_sha256(events))
+
+    # The original blocked row had only its IDs, block code and times. Its
+    # package/ACK columns were NULL by the native SQLite CHECK constraint.
+    # Later diagnostic, preparation and ACK events are real but do not change
+    # the exact prefix a prior decision committed. Match the original hashes,
+    # so neither a time approximation nor today's state stands in for proof.
+    original = dict.fromkeys(delivery.keys())
+    original.update(
+        delivery_id=delivery["delivery_id"],
+        work_item_id=delivery["work_item_id"],
+        state="blocked",
+        block_code=block_code,
+        created_at=delivery["created_at"],
+    )
+    prefix = hashlib.sha256(b"[")
+    for index, event in enumerate(events):
+        if event["event_type"] != "blocked":
+            break
+        if index:
+            prefix.update(b",")
+        prefix.update(canonical_bytes(event))
+        if event["reason_code"] != block_code:
+            continue
+        original["updated_at"] = event["occurred_at"]
+        if canonical_sha256(original) == historical.outbox_sha256:
+            candidate = prefix.copy()
+            candidate.update(b"]")
+            if candidate.hexdigest() == historical.outbox_events_sha256:
+                return historical
+    return None
 
 
 class DeliveryDispatchRepository:

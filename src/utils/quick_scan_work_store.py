@@ -26,7 +26,6 @@ from src.core.models import (
     REUSABLE_ANSWER_STATUSES,
 )
 from src.interfaces.model_resolution import (
-    model_resolution_allowed,
     model_resolution_sha256,
     normalize_model_resolution,
 )
@@ -72,6 +71,8 @@ from src.interfaces.sqlite_reader import CloseableSQLiteReader, SQLiteReadConnec
 from src.storage.attempt_repo import (
     freeze_resolution,
     persist_response,
+    read_attempt_response,
+    read_final_checkpoint_response,
     resolution_record,
     response_record,
 )
@@ -81,6 +82,10 @@ from src.storage.budget_journal import (
     record_outcome,
 )
 from src.storage.budget_ledger_repo import BudgetLedgerRepository
+from src.storage.checkpoint_repo import (
+    read_external_checkpoint_projection,
+    read_native_checkpoint,
+)
 from src.storage.delivery_outbox_repo import (
     DeliveryDispatchRepository,
     append_delivery_event,
@@ -349,7 +354,7 @@ class WorkLedgerReadQueries:
     def __init__(self, open_query_connection: Callable[[], CloseableSQLiteReader]) -> None:
         self.__open_query_connection = open_query_connection
         self.__research_intent_queries = ResearchIntentQueries(open_query_connection)
-        self.__archive = WorkArchiveQueries(open_query_connection, self._checkpoint_record)
+        self.__archive = WorkArchiveQueries(open_query_connection, self.checkpoint_record)
 
     def get_standard_answer(self, work_item_id: str) -> Optional[dict]:
         return self.__archive.get_standard_answer(work_item_id)
@@ -541,7 +546,7 @@ class WorkLedgerReadQueries:
                 "FROM answer_checkpoint c JOIN work_item w ON w.work_item_id=c.work_item_id "
                 "JOIN attempt a ON a.attempt_id=c.attempt_id"
             ):
-                cls._checkpoint_record(connection, row, validate_status=True)
+                cls.checkpoint_record(connection, row, validate_status=True)
 
     @classmethod
     def _validate_v6_side_tables(cls, connection: SQLiteReadConnection) -> None:
@@ -617,45 +622,9 @@ class WorkLedgerReadQueries:
         if canonical != encoded or hashlib.sha256(encoded.encode("utf-8")).hexdigest() != expected:
             raise ValueError(f"stored {label} hash mismatch")
 
-    @classmethod
-    def _response_for_checkpoint(
-        cls, connection: SQLiteReadConnection, attempt: sqlite3.Row, receipt_sha256: str
-    ) -> dict:
-
-        final_attempt = connection.execute(
-            "SELECT attempt_id FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
-            (attempt["work_item_id"],),
-        ).fetchone()
-        if final_attempt is None or final_attempt["attempt_id"] != attempt["attempt_id"]:
-            raise WorkConflictError("checkpoint requires the final attempt")
-        row = connection.execute(
-            "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
-            (attempt["attempt_id"],),
-        ).fetchone()
-        if row is None:
-            raise WorkConflictError("checkpoint requires the durable response")
-        response = cls._response_record(connection, row)
-        if response["receipt_sha256"] != receipt_sha256 or not model_resolution_allowed(
-            response["provider"],
-            response["protocol"],
-            attempt["model_requested"],
-            response["model_resolved"],
-            response["model_resolution"],
-        ):
-            raise WorkConflictError("checkpoint durable response model binding mismatch")
-        return response
-
     def get_attempt_response(self, attempt_id: str) -> Optional[dict]:
         with closing(self.__open_query_connection()) as connection:
-            return self._attempt_response(connection, attempt_id)
-
-    @classmethod
-    def _attempt_response(cls, connection: SQLiteReadConnection, attempt_id: str) -> dict | None:
-        row = connection.execute(
-            "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
-            (attempt_id,),
-        ).fetchone()
-        return None if row is None else cls._response_record(connection, row)
+            return read_attempt_response(connection, attempt_id)
 
     def read_external_checkpoint_search(
         self, attempt_id: str, original_receipt: dict, proof: dict
@@ -664,12 +633,12 @@ class WorkLedgerReadQueries:
         with closing(self.__open_query_connection()) as connection:
             if not connection.in_transaction:
                 connection.execute("BEGIN")
-            original = self._attempt_response(connection, attempt_id)
+            original = read_attempt_response(connection, attempt_id)
             if original is None or original["receipt"] != original_receipt:
                 raise WorkConflictError(
                     "external projection differs from the actual final response"
                 )
-            return self._external_checkpoint_projection(
+            return read_external_checkpoint_projection(
                 connection, attempt_id, proof, original_receipt=original["receipt"]
             )
 
@@ -765,266 +734,21 @@ class WorkLedgerReadQueries:
             return result
 
     @staticmethod
-    def _external_checkpoint_projection(
-        connection: SQLiteReadConnection,
-        attempt_id: str,
-        supplied: Optional[dict],
-        *,
-        original_receipt: dict | None = None,
-    ) -> Optional[dict]:
-        """Read owner proof, never accept a caller's self-signed replacement."""
-        from src.utils.quick_scan_external_journal import read_use
-
-        row = None
-        if connection.execute("PRAGMA user_version").fetchone()[0] >= 10:
-            row = connection.execute(
-                "SELECT * FROM quick_scan_external_use_intent WHERE attempt_id=?",
-                (attempt_id,),
-            ).fetchone()
-        if row is None:
-            if supplied is not None:
-                raise WorkConflictError("external proof has no actual context-use intent")
-            return None
-        use = read_use(connection, row)
-        proof = use["proof"]
-        if (
-            proof is None
-            or proof.get("schema") != "stockqa.external_context_use/1.1.0"
-            or supplied != proof
-        ):
-            raise WorkConflictError("checkpoint requires the actual external context-use proof")
-        if original_receipt is None:
-            original = WorkLedgerReadQueries._attempt_response(connection, attempt_id)
-            if original is None:
-                raise WorkConflictError("external proof has no durable response")
-            original_receipt = original["receipt"]
-        urls = _canonical_source_urls(
-            list(original_receipt.get("source_urls") or []) + proof["source_urls"]
-        )
-        return {
-            "proof": proof,
-            "source_urls": urls,
-            "search_receipt_id": proof["use_id"],
-        }
-
-    @staticmethod
-    def _checkpoint_record(
-        connection: SQLiteReadConnection,
-        row: sqlite3.Row,
-        *,
-        validate_status: bool = True,
+    def checkpoint_record(
+        connection: SQLiteReadConnection, row: sqlite3.Row, *, validate_status: bool = True
     ) -> dict:
-        try:
-            payload = json.loads(row["payload_json"])
-        except (TypeError, json.JSONDecodeError) as source_error:
-            raise ValueError("answer checkpoint payload is invalid") from source_error
-        expected_hash = hashlib.sha256(
-            json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode(
-                "utf-8"
-            )
-        ).hexdigest()
-        if expected_hash != row["payload_sha256"]:
-            raise ValueError("answer checkpoint hash mismatch")
-        if row["checkpoint_schema_version"] == 3:
-            from typing import Any, cast
-
-            from .quick_scan_saved_research_publication import validate_checkpoint
-
-            return cast(
-                "dict[Any, Any]",
-                validate_checkpoint(connection, row, payload, validate_status=validate_status),
-            )
-        if (
-            not isinstance(payload, dict)
-            or payload.get("checkpoint_schema") != "quick-scan-answer"
-            or type(payload.get("checkpoint_schema_version")) is not int
-            or payload.get("checkpoint_schema_version") not in {1, 2}
-            or row["checkpoint_schema_version"] != payload.get("checkpoint_schema_version")
-            or payload.get("checkpointed_at") != row["checkpointed_at"]
-            or payload.get("attempt_id") != row["attempt_id"]
-            or payload.get("work_item_id") != row["work_item_id"]
-        ):
-            raise ValueError("answer checkpoint binding mismatch")
-        item = connection.execute(
-            "SELECT * FROM work_item WHERE work_item_id=?", (row["work_item_id"],)
-        ).fetchone()
-        attempt = connection.execute(
-            "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=?",
-            (row["attempt_id"], row["work_item_id"]),
-        ).fetchone()
-        if item is None or attempt is None:
-            raise ValueError("answer checkpoint references missing work")
-        expected_work = {
-            key: item[key]
-            for key in (
-                "entity_id",
-                "question_id",
-                "generation",
-                "scope",
-                "scope_id",
-                "identity_revision",
-                "source_binding_version",
-                "identity_state",
-                "source_binding_ref",
-                "source_binding_refs_json",
-                "identity_snapshot_sha256",
-                "question_fingerprint",
-                "routing_fingerprint",
-            )
-        }
-        if payload.get("work") != expected_work or item["identity_state"] != "verified":
-            raise ValueError("answer checkpoint identity/question binding mismatch")
-        answer = payload.get("answer")
-        answer_status = answer.get("status") if isinstance(answer, dict) else None
-        if (
-            not isinstance(answer, dict)
-            or set(answer) != {"entity_id", "question_id", "status", "score", "description"}
-            or answer.get("entity_id") != item["entity_id"]
-            or answer.get("question_id") != item["question_id"]
-            or not isinstance(answer.get("description"), str)
-            or not answer["description"].strip()
-            or len(answer["description"]) > QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS
-            or not isinstance(answer_status, str)
-            or answer_status not in REUSABLE_ANSWER_STATUSES
-            or (
-                answer_status == "scored"
-                and (type(answer.get("score")) is not int or not 1 <= answer["score"] <= 10)
-            )
-            or (answer_status != "scored" and answer.get("score") is not None)
-        ):
-            raise ValueError("answer checkpoint answer contract mismatch")
-        provenance = payload.get("provenance")
-        actual_provider = (
-            provenance.get("actual_provider") if isinstance(provenance, dict) else None
-        )
-        if (
-            not isinstance(provenance, dict)
-            or provenance.get("route_id") != attempt["route_id"]
-            or provenance.get("route_provider") != attempt["provider"]
-            or provenance.get("model_requested") != attempt["model_requested"]
-            or provenance.get("work_prompt_sha256") != attempt["prompt_sha256"]
-            or provenance.get("receipt_sha256") != attempt["receipt_sha256"]
-            or provenance.get("attempt_lease_epoch") != attempt["lease_epoch"]
-            or not isinstance(actual_provider, str)
-            or (
-                actual_provider not in {"openai", "minimax", "mimo"}
-                and not (
-                    actual_provider == "deepseek" and payload["checkpoint_schema_version"] == 2
-                )
-            )
-            or provenance.get("search_status") != "executed"
-            or provenance.get("response_status") != "completed"
-            or provenance.get("http_status_code") != attempt["http_status_code"]
-            or attempt["phase"] != "response_available"
-            or attempt["http_status_code"] is None
-            or not 200 <= attempt["http_status_code"] < 300
-        ):
-            raise ValueError("answer checkpoint attempt binding mismatch")
-        if provenance.get("model_resolution_binding") == "durable-response-v1":
-            response = WorkLedgerReadQueries._response_for_checkpoint(
-                connection, attempt, provenance["receipt_sha256"]
-            )
-            original = response["receipt"]
-            expected = {
-                "actual_provider": original.get("provider"),
-                "actual_model": original.get("actual_model"),
-                "request_id": original.get("request_id"),
-                "response_id": original.get("response_id"),
-                "provider_attempt_id": original.get("attempt_id"),
-                "provider_prompt_sha256": original.get("prompt_sha256"),
-                "search_receipt_id": original.get("search_receipt_id"),
-                "search_status": original.get("search_status"),
-                "response_status": original.get("response_status"),
-                "http_status_code": original.get("http_status_code"),
-                "source_urls": original.get("source_urls"),
-                "response_completed_at": original.get("completed_at"),
-            }
-            if payload["checkpoint_schema_version"] == 2:
-                projection = WorkLedgerReadQueries._external_checkpoint_projection(
-                    connection,
-                    attempt["attempt_id"],
-                    provenance.get("external_context_use"),
-                )
-                if (
-                    projection is None
-                    or provenance.get("search_binding") != "external-context-use-v1_1"
-                ):
-                    raise ValueError("external checkpoint has no actual owner proof")
-                expected.update(
-                    search_status="executed",
-                    search_receipt_id=projection["search_receipt_id"],
-                    source_urls=projection["source_urls"],
-                    native_search_status=original.get("search_status"),
-                    native_search_receipt_id=original.get("search_receipt_id"),
-                    native_source_urls=original.get("source_urls"),
-                )
-            else:
-                WorkLedgerReadQueries._external_checkpoint_projection(
-                    connection, attempt["attempt_id"], None
-                )
-            if (
-                provenance.get("actual_model") != response["model_resolved"]
-                or provenance.get("response_sha256") != response["response_sha256"]
-                or provenance.get("response_id") != response["response_id"]
-                or provenance.get("provider_attempt_id") != response["provider_attempt_id"]
-                or any(provenance.get(key) != value for key, value in expected.items())
-            ):
-                raise ValueError("answer checkpoint durable response binding mismatch")
-        else:
-            frozen = None
-            if connection.execute("PRAGMA user_version").fetchone()[0] >= 8:
-                frozen = connection.execute(
-                    "SELECT 1 FROM quick_scan_attempt_resolution WHERE attempt_id=?",
-                    (attempt["attempt_id"],),
-                ).fetchone()
-            if (
-                payload["checkpoint_schema_version"] != 1
-                or frozen is not None
-                or provenance.get("model_resolution_binding") is not None
-                or provenance.get("actual_model") != attempt["model_requested"]
-            ):
-                raise ValueError("historical checkpoint exact model binding mismatch")
         from .quick_scan_provided_context import (
             api_provided_context_read_sources as read_sources,
         )
+        from .quick_scan_saved_research_publication import validate_checkpoint
 
-        provided = (
-            read_sources(
-                connection,
-                work_item_id=row["work_item_id"],
-                attempt_id=row["attempt_id"],
-                receipt=response["receipt"],
-            )
-            if provenance.get("model_resolution_binding") == "durable-response-v1"
-            else []
+        return read_native_checkpoint(
+            connection,
+            row,
+            read_provided_sources=read_sources,
+            validate_research=validate_checkpoint,
+            validate_status=validate_status,
         )
-        if provenance.get("provided_context_sources", []) != provided:
-            raise ValueError(
-                "checkpoint provided-context summary differs from original sent context"
-            )
-        try:
-            _sha256(provenance.get("receipt_sha256"), "checkpoint receipt hash")
-            _sha256(provenance.get("provider_prompt_sha256"), "provider prompt hash")
-            _safe_text(
-                provenance.get("provider_attempt_id"),
-                "provider attempt id",
-                maximum=300,
-            )
-            _timestamp(provenance.get("response_completed_at"), "response completion timestamp")
-            _canonical_source_urls(provenance.get("source_urls"))
-        except ValueError as error:
-            raise ValueError("answer checkpoint provenance is invalid") from error
-        if validate_status and item["status"] not in {"result_ready", "delivered"}:
-            raise ValueError("answer checkpoint work status mismatch")
-        return {
-            "checkpoint_id": row["checkpoint_id"],
-            "work_item_id": row["work_item_id"],
-            "attempt_id": row["attempt_id"],
-            "checkpoint_schema_version": row["checkpoint_schema_version"],
-            "payload_sha256": row["payload_sha256"],
-            "checkpointed_at": row["checkpointed_at"],
-            "payload": payload,
-        }
 
     def get_answer_checkpoint(
         self, work_item_id: str, *, allow_research: bool = False, for_recovery: bool = False
@@ -1048,7 +772,7 @@ class WorkLedgerReadQueries:
             if row["checkpoint_schema_version"] == 3 and not allow_research:
                 raise WorkConflictError("research_only_checkpoint_does_not_satisfy_verified_search")
             try:
-                return self._checkpoint_record(connection, row)
+                return self.checkpoint_record(connection, row)
             except (ValueError, KeyError, sqlite3.Error) as error:
                 if not for_recovery:
                     raise
@@ -1190,7 +914,7 @@ class WorkLedgerReadQueries:
             ).fetchone()
             if actual_attempt is None:
                 raise WorkConflictError("complete vendor observation has no actual attempt")
-            response = self._response_for_checkpoint(
+            response = read_final_checkpoint_response(
                 connection,
                 actual_attempt,
                 checkpoint["payload"]["provenance"]["receipt_sha256"],
@@ -1310,8 +1034,7 @@ class WorkLedgerReadQueries:
     validate_schema = _validate_schema
     item_in_transaction = staticmethod(read_work_item)
     response_record = _response_record
-    response_for_checkpoint = _response_for_checkpoint
-    checkpoint_record = _checkpoint_record
+    response_for_checkpoint = staticmethod(read_final_checkpoint_response)
 
 
 class QuickScanWorkStore(WorkLedgerReadQueries):
@@ -1367,7 +1090,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         from .quick_scan_provided_context import api_provided_context_read_sources
 
         with closing(self._connect()) as connection:
-            original = self._attempt_response(connection, attempt_id)
+            original = read_attempt_response(connection, attempt_id)
             if original is None or original["receipt"] != original_receipt:
                 raise WorkConflictError("provided_context_original_receipt_mismatch")
             return cast(
@@ -2335,7 +2058,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 or attempt["lease_token"] != lease.lease_token
             ):
                 raise WorkConflictError("received_without_answer_final_attempt_mismatch")
-            response = self._response_for_checkpoint(connection, attempt, attempt["receipt_sha256"])
+            response = read_final_checkpoint_response(
+                connection, attempt, attempt["receipt_sha256"]
+            )
             if (
                 response["receipt"].get("http_status_code") != attempt["http_status_code"]
                 or attempt["http_status_code"] is None
@@ -2740,7 +2465,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         if not receipt:
             raise ValueError("execution receipt is empty")
         with closing(self._connect()) as connection:
-            external_projection = self._external_checkpoint_projection(
+            external_projection = read_external_checkpoint_projection(
                 connection, attempt_id, external_context_use
             )
         if external_projection is None and receipt.get("search_status") != "executed":
@@ -2819,7 +2544,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             now = self._now()
             item = read_work_item(connection, work_item_id)
             if (
-                self._external_checkpoint_projection(connection, attempt_id, external_context_use)
+                read_external_checkpoint_projection(connection, attempt_id, external_context_use)
                 != external_projection
             ):
                 raise WorkConflictError("external proof changed before checkpoint transaction")
@@ -2841,7 +2566,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 "SELECT * FROM answer_checkpoint WHERE work_item_id=?", (work_item_id,)
             ).fetchone()
             if existing is not None:
-                saved = self._checkpoint_record(connection, existing)
+                saved = self.checkpoint_record(connection, existing)
                 saved_provenance = saved["payload"]["provenance"]
                 if (
                     saved["attempt_id"] == attempt_id
@@ -2853,9 +2578,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             recovered_received = owner_port is not None
             if owner_port is not None:
                 from .quick_scan_known_outcome_journal import (
-                    api_known_outcome_journal_physical as _physical,
-                )
-                from .quick_scan_known_outcome_journal import (
+                    derive_original_physical_receipt,
                     terminal_received_failure,
                 )
 
@@ -2888,7 +2611,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     ),
                 ).fetchone():
                     raise WorkConflictError("received_checkpoint_later_generation_exists")
-                physical = _physical(self, connection, item, attempt_for_recovery)
+                physical = derive_original_physical_receipt(connection, item, attempt_for_recovery)
                 if (
                     physical["receipt_sha256"] != receipt_sha256
                     or physical["response_status"] != "completed"
@@ -2917,7 +2640,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 or attempt["request_id"] != request_id
             ):
                 raise WorkConflictError("execution receipt does not match successful attempt")
-            response = self._response_for_checkpoint(connection, attempt, receipt_sha256)
+            response = read_final_checkpoint_response(connection, attempt, receipt_sha256)
             if response["receipt"] != receipt or response["model_resolved"] != actual_model:
                 raise WorkConflictError("checkpoint receipt differs from durable response")
             work = {
@@ -3034,7 +2757,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 "JOIN attempt a ON a.attempt_id=c.attempt_id WHERE c.work_item_id=?",
                 (work_item_id,),
             ).fetchone()
-            return self._checkpoint_record(connection, row)
+            return self.checkpoint_record(connection, row)
 
     @staticmethod
     def _store_side_tables(
@@ -3202,7 +2925,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ).fetchone()
             if row is None:
                 raise WorkConflictError("standard inputs require an existing answer checkpoint")
-            checkpoint = self._checkpoint_record(connection, row, validate_status=True)
+            checkpoint = self.checkpoint_record(connection, row, validate_status=True)
             payload = checkpoint["payload"]
             side_tables = self._prepare_standard_inputs(
                 question_id=item["question_id"],
@@ -3501,7 +3224,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ).fetchone()
             if checkpoint_row is None:
                 raise WorkConflictError("result-ready work has no answer checkpoint")
-            checkpoint = self._checkpoint_record(connection, checkpoint_row, validate_status=True)
+            checkpoint = self.checkpoint_record(connection, checkpoint_row, validate_status=True)
             if checkpoint["checkpoint_schema_version"] == 3:
                 from .quick_scan_saved_research_publication import require_publisher
 
@@ -3673,7 +3396,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ).fetchone()
             if checkpoint_row is None:
                 raise WorkConflictError("result-ready work has no answer checkpoint")
-            checkpoint = self._checkpoint_record(connection, checkpoint_row, validate_status=True)
+            checkpoint = self.checkpoint_record(connection, checkpoint_row, validate_status=True)
             # _checkpoint_record has just revalidated these sources against the
             # original sent intent/receipt in this same transaction. Do not let
             # the pure package validator trust an arbitrary checkpoint summary.
@@ -4272,7 +3995,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     or attempt["receipt_sha256"] != pack["receipt_sha256"]
                 ):
                     raise WorkConflictError("question_pack_terminal_work_changed")
-                original = self.response_for_checkpoint(connection, attempt, pack["receipt_sha256"])
+                original = read_final_checkpoint_response(
+                    connection, attempt, pack["receipt_sha256"]
+                )
                 if (
                     original["receipt_sha256"] != pack["receipt_sha256"]
                     or original["receipt"].get("http_status_code") != receipt["http_status_code"]
@@ -4350,7 +4075,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         """
         from contextlib import closing
 
-        from src.utils.quick_scan_known_outcome_journal import derive_physical_receipt
+        from src.utils.quick_scan_known_outcome_journal import (
+            derive_original_physical_receipt,
+        )
         from src.utils.quick_scan_owner_refresh_journal import (
             api_owner_refresh_journal_read as read_owner_binding,
         )
@@ -4412,7 +4139,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ).fetchone()
             if attempt is None or attempt["phase"] != "response_available":
                 raise WorkConflictError("question_skip_terminal_known_response_required")
-            physical = derive_physical_receipt(self, connection, item, attempt)
+            physical = derive_original_physical_receipt(connection, item, attempt)
             if physical.get("pack_id") is None or physical["subject_binding"] != subject_binding:
                 raise WorkConflictError("question_skip_terminal_original_pack_required")
             pack = read_question_pack(connection, physical["pack_id"])
@@ -4485,7 +4212,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         """Validate a lease for an existing ledger journal operation."""
         assert_work_lease(row, lease, now)
 
-    external_checkpoint_projection = WorkLedgerReadQueries._external_checkpoint_projection
+    external_checkpoint_projection = staticmethod(read_external_checkpoint_projection)
     store_side_tables = _store_side_tables
     record_frozen_run_refs = _record_frozen_run_refs
     prepare_standard_inputs = _prepare_standard_inputs

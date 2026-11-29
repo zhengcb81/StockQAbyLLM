@@ -10,6 +10,7 @@ from contextlib import closing
 
 import pytest
 
+from src.storage import work_item_repo
 from src.utils import quick_scan_refresh_admission_journal as journal
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_store import QuickScanWorkStore, WorkConflictError
@@ -198,14 +199,14 @@ def test_last_member_failure_rolls_back_all_claims_and_run_refs(tmp_path, monkey
     prepared = prepare(tmp_path, 3)
     store = prepared[0]
     before = rows(store)
-    original = store._event
+    original = work_item_repo.append_work_event
 
     def fail_last(db, work_id, kind, *args, **kwargs):
         if kind == "claimed" and work_id == prepared[-1][-1]["work_item_id"]:
             raise RuntimeError("injected transaction failure")
         return original(db, work_id, kind, *args, **kwargs)
 
-    monkeypatch.setattr(store, "_event", fail_last)
+    monkeypatch.setattr(work_item_repo, "append_work_event", fail_last)
     with pytest.raises(RuntimeError, match="injected"):
         invoke(prepared)
     assert rows(store) == before

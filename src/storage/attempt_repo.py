@@ -6,6 +6,7 @@ import sqlite3
 from typing import Optional
 
 from src.interfaces.model_resolution import (
+    model_resolution_allowed,
     model_resolution_sha256,
     normalize_model_resolution,
 )
@@ -213,3 +214,39 @@ def response_record(connection: SQLiteReadConnection, row: sqlite3.Row) -> dict:
                 raise ValueError("durable native event binding mismatch")
             result["native_search_events"] = json.loads(canonical)
     return result
+
+
+def read_final_checkpoint_response(
+    connection: SQLiteReadConnection, attempt: sqlite3.Row, receipt_sha256: str
+) -> dict:
+
+    final_attempt = connection.execute(
+        "SELECT attempt_id FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
+        (attempt["work_item_id"],),
+    ).fetchone()
+    if final_attempt is None or final_attempt["attempt_id"] != attempt["attempt_id"]:
+        raise WorkConflictError("checkpoint requires the final attempt")
+    row = connection.execute(
+        "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
+        (attempt["attempt_id"],),
+    ).fetchone()
+    if row is None:
+        raise WorkConflictError("checkpoint requires the durable response")
+    response = response_record(connection, row)
+    if response["receipt_sha256"] != receipt_sha256 or not model_resolution_allowed(
+        response["provider"],
+        response["protocol"],
+        attempt["model_requested"],
+        response["model_resolved"],
+        response["model_resolution"],
+    ):
+        raise WorkConflictError("checkpoint durable response model binding mismatch")
+    return response
+
+
+def read_attempt_response(connection: SQLiteReadConnection, attempt_id: str) -> dict | None:
+    row = connection.execute(
+        "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
+        (attempt_id,),
+    ).fetchone()
+    return None if row is None else response_record(connection, row)

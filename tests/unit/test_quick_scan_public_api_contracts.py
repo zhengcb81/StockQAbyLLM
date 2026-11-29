@@ -119,7 +119,7 @@ PUBLIC_API_CONTRACTS = {
         },
     ),
     "src.utils.quick_scan_known_outcome_journal": (
-        "stockqa.known-outcome-journal-module/1.2.0",
+        "stockqa.known-outcome-journal-module/1.3.0",
         {
             "DDL_V19_ADDITIONS",
             "OwnerWorkDecisionAuthority",
@@ -127,11 +127,14 @@ PUBLIC_API_CONTRACTS = {
             "api_known_outcome_journal_authorize",
             "api_known_outcome_journal_physical",
             "api_known_outcome_journal_read",
+            "derive_original_physical_receipt",
             "derive_physical_receipt",
             "existing_owner_resolution",
             "get",
             "physical_attempt_projection",
             "projection",
+            "read_native_owner_work_decision",
+            "read_owner_retry_projection",
             "read_owner_work_decision",
             "resolution_request",
             "resolve",

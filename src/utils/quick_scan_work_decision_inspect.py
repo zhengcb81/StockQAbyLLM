@@ -97,9 +97,11 @@ def _inspect(path, value, *, policy, clock, derive, comparison_target=None):
             ).fetchone()
             if attempt is None:
                 raise ValueError("owner_work_attempt_missing")
-            from .quick_scan_known_outcome_journal import physical_attempt_projection
+            from .quick_scan_known_outcome_journal import (
+                derive_original_physical_receipt,
+            )
 
-            original = physical_attempt_projection(view, con, item, attempt)
+            original = derive_original_physical_receipt(con, item, attempt)
             request, item = resolution_request(
                 view,
                 con,

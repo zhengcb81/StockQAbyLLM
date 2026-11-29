@@ -20,6 +20,7 @@ from stockwiki.quick_scan_work_decision_owner import (
     WorkDecisionPreviewStore,
 )
 
+from src.storage.work_item_repo import read_work_item
 from src.utils import quick_scan_subject_journal as subject
 from src.utils.quick_scan_subject_owner import register
 from src.utils.quick_scan_work_decision_inspect import derive_work_decision
@@ -80,7 +81,7 @@ def resolved_public_fixture(
     )
     member = pack["members"][0]
     with store._transaction() as con:
-        original = store._item(con, item["work_item_id"])
+        original = read_work_item(con, item["work_item_id"])
         attempt = con.execute(
             "SELECT * FROM attempt WHERE attempt_id=?", (member["attempt_id"],)
         ).fetchone()

@@ -16,13 +16,14 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Callable, NoReturn
 
+from src.storage.attempt_repo import read_final_checkpoint_response
 from src.utils.quick_scan_component_api import supports_public_api_operations
 
 from .quick_scan_known_outcome_journal import (
     api_known_outcome_journal_authorize as _authorize,
 )
 from .quick_scan_known_outcome_journal import (
-    api_known_outcome_journal_physical as _physical,
+    derive_original_physical_receipt,
 )
 from .quick_scan_owner_budget_continuation_v15 import (
     api_owner_budget_continuation_v15_read_view as _read_view,
@@ -149,7 +150,7 @@ def _derive(store, connection, bundle, sdk_id, key):
         if not attempts:
             _reject("original_attempt_required")
         attempt = attempts[0]
-        physical = _physical(view, connection, item, attempt)
+        physical = derive_original_physical_receipt(connection, item, attempt)
         if physical["execution_attempt_id"] != sdk_id:
             _reject("foreign_native_attempt")
         context = view.get_observation_context(item["work_item_id"])
@@ -333,7 +334,7 @@ def publish_saved_research(
                     _reject("immutable_publication_conflict")
                 saved.append(wid)
                 continue
-            response = store.response_for_checkpoint(
+            response = read_final_checkpoint_response(
                 con, m["attempt"], m["physical"]["receipt_sha256"]
             )
             payload = dict(
@@ -437,8 +438,6 @@ def publish_saved_research(
 
 def validate_checkpoint(connection, row, payload, *, validate_status=True):
     """A new explicit checkpoint variant; old versions keep old validators."""
-    from .quick_scan_work_store import QuickScanWorkStore
-
     if (
         payload.get("checkpoint_schema") != "quick-scan-answer"
         or payload.get("checkpoint_schema_version") != 3
@@ -485,7 +484,7 @@ def validate_checkpoint(connection, row, payload, *, validate_status=True):
     ):
         _reject("checkpoint_original_member_invalid")
     view = _read_view(connection, PathForRead(connection))
-    if _physical(view, connection, item, attempt) != member["physical"]:
+    if derive_original_physical_receipt(connection, item, attempt) != member["physical"]:
         _reject("checkpoint_native_proof_changed")
     native = view.get_research_visible_output(request["publication"]["native_sdk_id"])
     if (
@@ -546,7 +545,7 @@ def validate_checkpoint(connection, row, payload, *, validate_status=True):
         _reject("checkpoint_body_context_changed")
     if context["context_sha256"] != member["context_sha256"] or payload.get("answer") != expected:
         _reject("checkpoint_body_context_changed")
-    response = QuickScanWorkStore.response_for_checkpoint(
+    response = read_final_checkpoint_response(
         connection, attempt, member["physical"]["receipt_sha256"]
     )
     original = response["receipt"]

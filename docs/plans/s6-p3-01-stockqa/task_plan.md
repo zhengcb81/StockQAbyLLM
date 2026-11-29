@@ -129,3 +129,9 @@ Keep journal semantics on their native attempt repository and the shared value c
 Reconstruct saved external evidence through its three read operations and validate the original lease in the storage owner. The paid route retains the existing span, case and money rules and supplies its own command callbacks. Keep receipt fields and validation together in the wire contract.
 
 Continue with the original known-result and owner-refresh journal cycle. Separate the durable read algorithms from the application store and preserve their old shared transaction. The remaining application SCC, direct SQL exceptions, complete deployment matrix and signed exit remain open.
+
+## Verify the original decision in one native read
+
+The read side validates the original decision record, its actual paid final attempt, bound source context and any compact checkpoint in the same SQLite snapshot. The separately versioned research checkpoint keeps its original publication verifier. Preserve recent and legacy records, publication and retry semantics.
+
+Next, build the real read-only inspector from a standalone native schema verifier and narrower budget, archive and checkpoint roles. Keep schema migration inputs and live write policy independent. The existing 22-member dependency cycle and direct SQL exceptions still precede final installed and independent M10 acceptance.

@@ -126,3 +126,17 @@ The cold external journal obtained the real attempt decoder through a compatibil
 The original context reconstructor accepted a concrete write facade even though its real operations only read work, a saved operation and the current clock. That concrete check rejected a genuine snapshot. The three-operation read contract now reconstructs the same original evidence and checks its frozen source and lease through the responsible SQLite owner. Its tests cover stale generation and both cold and warm entry points.
 
 The native receipt decoder, strict JSON semantics, prepaid config values and lease-bound request-value construction now have one home each. MCP stage commands still run the same original guards inside their transaction through their invoking work owner. Compiled production imports retain one 22-member cycle. Offloading this part has exposed the next dependency at the known-outcome and owner-refresh journals.
+
+## Original decision and checkpoint queries
+
+The native decision replay and successor guard had to call the application WorkStore as a class to reach static storage helpers. The application is no longer part of that native verification. Final-attempt lookup, model binding and paid response bytes now run in the attempt repository. The checkpoint repository has a common native payload/hash reader and distinct calls for compact proofs and versioned publication validation.
+
+Version-three research publication requires a full standard-answer artifact. The original compact unusable-checkpoint recovery is the path where that artifact is absent. Reading only eligible compact checkpoints there avoids importing the publication and approval service. A native owner decision read still validates its recorded canonical hashes, original scope and stored physical proof.
+
+Some tests injected faults into old application methods that production no longer called. Their existing missing-event and wrong-generation scenarios now exercise the actual event append and verify the resulting SQLite records. Native three-owner tests remain separate from the existing focused ACK boundary doubles.
+
+### Why an original decision became unreadable
+
+The latest retry row is a prospective policy view. An existing successor's evidence is its own immutable registered decision ID and original native payload. The write and read paths now follow the latter, regardless of later valid decisions against the old work.
+
+A decision created when a source had no standard answer must be reproduced against what was recorded then. Actual old outbox rows need no format change. Historical verification checks the original blocked row and exact digest of the original append-only events. Later diagnostics, standard-input completion and delivery continue through the original public owners. Retrying an exact decision reuses the verified frozen request while still consulting current owner permission. Strictly later generations can proceed once the verified successor has its exact bound consumer ACK.

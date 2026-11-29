@@ -15,14 +15,25 @@ from abc import ABC, abstractmethod
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from typing import NoReturn
+from typing import NoReturn, cast
 
 from src.interfaces.quick_scan_work_values import (
     Lease,
     LeaseFencedError,
     WorkConflictError,
 )
+from src.interfaces.sqlite_reader import SQLiteReadConnection
+from src.storage.attempt_repo import read_final_checkpoint_response, response_record
+from src.storage.checkpoint_repo import read_compact_checkpoint
+from src.storage.delivery_outbox_repo import (
+    DeliveryBlockProof,
+    read_delivery_block_proof,
+)
+from src.storage.work_item_repo import read_work_item
 
+from .quick_scan_provided_context import (
+    api_provided_context_read_sources as read_sources,
+)
 from .quick_scan_result_outbox import (
     canonical_bytes,
     canonical_sha256,
@@ -142,7 +153,7 @@ def _authorize(authority, request, now):
     return result
 
 
-def _single_physical(store, con, item, attempt):
+def _single_physical(con: SQLiteReadConnection, item, attempt):
     """Known singleton proof from its original pre-send intent, never a fake pack.
 
     Legacy singles without the immutable research-intent/receipt association
@@ -172,7 +183,7 @@ def _single_physical(store, con, item, attempt):
     if intent is None:
         raise WorkConflictError("owner_work_frozen_native_singleton_intent_required")
     # Revalidate the original join in THIS transaction, including table checks
-    # during reopen (where store can be the original class, not an instance).
+    # during reopen on a native read snapshot.
     try:
         original = binding_from_row(intent)
     except ValueError as error:
@@ -202,7 +213,7 @@ def _single_physical(store, con, item, attempt):
     ):
         raise WorkConflictError("owner_work_physical_not_settled")
     receipt_sha = attempt["receipt_sha256"] or attempt["late_receipt_sha256"]
-    response = store.response_for_checkpoint(con, attempt, receipt_sha)
+    response = read_final_checkpoint_response(con, attempt, receipt_sha)
     receipt = response["receipt"]
     if (
         receipt.get("request_payload_sha256") != original["request_payload_sha256"]
@@ -275,7 +286,7 @@ def _single_physical(store, con, item, attempt):
     )
 
 
-def _physical(store, con, item, attempt):
+def derive_original_physical_receipt(con: SQLiteReadConnection, item, attempt):
     """Re-derive settled physical evidence, not a caller receipt or status flag."""
     from .quick_scan_question_pack_journal import (
         api_question_pack_journal_fingerprint as _fingerprint,
@@ -305,7 +316,7 @@ def _physical(store, con, item, attempt):
     # Original research SDK singles carry a separately anchored pre-send intent.
     # Never invent pack membership to resolve their known unusable responses.
     if member is None:
-        return _single_physical(store, con, item, attempt)
+        return _single_physical(con, item, attempt)
     pack = _read(con, member["pack_id"])
     if pack is None or pack["physical_outcome"] != "response_available":
         raise WorkConflictError("owner_work_known_response_required")
@@ -351,7 +362,7 @@ def _physical(store, con, item, attempt):
         or terminal["settled_at"] != budget["reconciled_at"]
     ):
         raise WorkConflictError("owner_work_physical_not_settled")
-    response = store.response_for_checkpoint(con, attempt, pack["receipt_sha256"])
+    response = read_final_checkpoint_response(con, attempt, pack["receipt_sha256"])
     receipt = response["receipt"]
     if (
         response["receipt_sha256"]
@@ -370,7 +381,7 @@ def _physical(store, con, item, attempt):
     ).fetchone()
     if physical_row is None:
         raise WorkConflictError("owner_work_physical_response_missing")
-    physical = store.response_record(con, physical_row)
+    physical = response_record(con, physical_row)
     if (
         physical["receipt_sha256"] != response["receipt_sha256"]
         or physical["receipt"] != receipt
@@ -439,7 +450,9 @@ def _physical(store, con, item, attempt):
     )
 
 
-def unusable_checkpoint_proof(store, con, item, attempt):
+def _unusable_checkpoint_proof(
+    con: SQLiteReadConnection, item, attempt, *, historical: dict | None = None
+):
     """Pure exact proof of a paid checkpoint that never formed a deliverable.
 
     Only metadata/hashes enter authority. No old artifact is modified or promoted.
@@ -448,47 +461,39 @@ def unusable_checkpoint_proof(store, con, item, attempt):
     def reject() -> NoReturn:
         raise WorkConflictError("owner_work_unusable_checkpoint_required")
 
-    if item["status"] != "result_ready" or attempt["phase"] != "response_available":
+    statuses = {"result_ready"} if historical is None else {"result_ready", "delivered"}
+    if item["status"] not in statuses or attempt["phase"] != "response_available":
         reject()
     row = con.execute(
         "SELECT * FROM answer_checkpoint WHERE work_item_id=?", (item["work_item_id"],)
     ).fetchone()
-    delivery = con.execute(
-        "SELECT * FROM quick_scan_result_delivery WHERE work_item_id=?", (item["work_item_id"],)
-    ).fetchone()
+    if row is None or row["attempt_id"] != attempt["attempt_id"]:
+        reject()
     if (
-        row is None
-        or row["attempt_id"] != attempt["attempt_id"]
-        or con.execute(
+        historical is None
+        and con.execute(
             "SELECT 1 FROM quick_scan_standard_answer WHERE work_item_id=?", (item["work_item_id"],)
         ).fetchone()
         is not None
-        or delivery is None
-        or delivery["state"] != "blocked"
-        or delivery["block_code"] != "c06_standard_answer_unavailable"
-        or any(
-            delivery[key] is not None
-            for key in (
-                "package_json",
-                "package_sha256",
-                "package_bytes_sha256",
-                "package_id",
-                "item_id",
-                "observation_id",
-                "payload_sha256",
-                "delivery_key",
-                "ack_json",
-                "ack_sha256",
-                "consumer_store_id",
-            )
-        )
     ):
+        reject()
+    previous = (
+        None
+        if historical is None
+        else DeliveryBlockProof(historical["outbox_sha256"], historical["outbox_events_sha256"])
+    )
+    block_code = "c06_standard_answer_unavailable"
+    outbox = read_delivery_block_proof(con, item["work_item_id"], block_code, historical=previous)
+    if outbox is None:
         reject()
     record = con.execute(
         "SELECT c.*,w.*,a.attempt_id AS bound_attempt_id FROM answer_checkpoint c JOIN work_item w USING(work_item_id) JOIN attempt a ON a.attempt_id=c.attempt_id WHERE c.work_item_id=?",
         (item["work_item_id"],),
     ).fetchone()
-    checkpoint = store.checkpoint_record(con, record)
+    # A published v3 research checkpoint requires a durable standard answer.
+    # This recovery proof is for the opposite case: a native compact answer
+    # that reached its original blocked outbox without a standard body.
+    checkpoint = read_compact_checkpoint(con, record, read_provided_sources=read_sources)
     context_row = con.execute(
         "SELECT c.context_json,c.context_sha256 FROM quick_scan_work_context w JOIN quick_scan_observation_context c USING(context_sha256) WHERE w.work_item_id=?",
         (item["work_item_id"],),
@@ -501,35 +506,27 @@ def unusable_checkpoint_proof(store, con, item, attempt):
             "context_sha256": context_row["context_sha256"],
         }
     )
-    events = [
-        dict(r)
-        for r in con.execute(
-            "SELECT * FROM quick_scan_result_delivery_event WHERE delivery_id=? ORDER BY event_id",
-            (delivery["delivery_id"],),
-        )
-    ]
     if (
         checkpoint is None
         or checkpoint["attempt_id"] != attempt["attempt_id"]
         or checkpoint["payload_sha256"] != row["payload_sha256"]
         or context is None
         or canonical_sha256(context["context"]) != context["context_sha256"]
-        or not events
-        or any(e["event_type"] != "blocked" for e in events)
     ):
         reject()
     return dict(
         protocol="stockqa.unusable_checkpoint_proof/1.0.0",
         checkpoint_sha256=row["payload_sha256"],
         context_sha256=context["context_sha256"],
-        outbox_sha256=canonical_sha256(dict(delivery)),
-        outbox_events_sha256=canonical_sha256(events),
-        block_code="c06_standard_answer_unavailable",
+        outbox_sha256=outbox.outbox_sha256,
+        outbox_events_sha256=outbox.outbox_events_sha256,
+        block_code=block_code,
         standard_answer_absent=True,
     )
 
 
-def _read(store, con, row):
+def read_native_owner_work_decision(con: SQLiteReadConnection, row: sqlite3.Row) -> dict:
+    """Verify the original recorded decision and its native evidence in one snapshot."""
     document = strict_json_loads(row["document_json"])
     protocol = document.get("protocol")
     target = document.get("grant", {}).get("comparison_target")
@@ -560,19 +557,20 @@ def _read(store, con, row):
         != "owd1_" + canonical_sha256({k: v for k, v in document.items() if k != "decision_id"})
     ):
         raise WorkConflictError("owner_work_durable_decision_mismatch")
-    item = store.item_in_transaction(con, row["work_item_id"])
+    item = read_work_item(con, row["work_item_id"])
     attempt = con.execute(
         "SELECT * FROM attempt WHERE attempt_id=?", (row["attempt_id"],)
     ).fetchone()
-    if attempt is None or _physical(store, con, item, attempt) != document["request"]["physical"]:
+    if (
+        attempt is None
+        or derive_original_physical_receipt(con, item, attempt) != document["request"]["physical"]
+    ):
         raise WorkConflictError("owner_work_original_proof_changed")
     if document["request"].get("purpose") == "retry_unusable_checkpoint":
-        if (
-            unusable_checkpoint_proof(store, con, item, attempt)
-            != document["request"]["unusable_checkpoint"]
-        ):
+        original = document["request"]["unusable_checkpoint"]
+        if _unusable_checkpoint_proof(con, item, attempt, historical=original) != original:
             raise WorkConflictError("owner_work_original_checkpoint_changed")
-    return document
+    return cast(dict, document)
 
 
 def _existing(store, con, work_id, key, request):
@@ -582,7 +580,7 @@ def _existing(store, con, work_id, key, request):
     ).fetchone()
     if row is None:
         return None
-    old = _read(store, con, row)
+    old = read_native_owner_work_decision(con, row)
     if old["request"] != request:
         raise WorkConflictError("owner_work_idempotency_conflict")
     return old
@@ -703,7 +701,7 @@ def resolution_request(
         "known_response_no_accepted_answer",
     }:
         raise ValueError("owner_work_resolution_reason_invalid")
-    item = store.item_in_transaction(con, work_item_id)
+    item = read_work_item(con, work_item_id)
     attempt = con.execute(
         "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=?",
         (attempt_id, work_item_id),
@@ -726,7 +724,7 @@ def resolution_request(
         "SELECT 1 FROM answer_checkpoint WHERE work_item_id=?", (work_item_id,)
     ).fetchone():
         raise WorkConflictError("owner_work_existing_checkpoint_preserved")
-    physical = _physical(store, con, item, attempt)
+    physical = derive_original_physical_receipt(con, item, attempt)
     if (
         physical["receipt_sha256"] != receipt_sha256
         or physical["request_payload_sha256"] != request_payload_sha256
@@ -841,7 +839,7 @@ def resolve(
         return saved
 
 
-def retry_request(
+def _derive_retry_request(
     store,
     con,
     work_item_id,
@@ -880,7 +878,22 @@ def retry_request(
             raise ValueError("owner_work_comparison_controls_invalid")
     elif comparison_controls is not None:
         raise ValueError("owner_work_unexpected_comparison_controls")
-    item = store.item_in_transaction(con, work_item_id)
+    item = read_work_item(con, work_item_id)
+    previous = con.execute(
+        "SELECT * FROM quick_scan_owner_work_decision WHERE work_item_id=? AND idempotency_key=?",
+        (work_item_id, idempotency_key),
+    ).fetchone()
+    if previous is not None:
+        original = read_native_owner_work_decision(con, previous)
+        request = original["request"]
+        if (
+            request["kind"] != "retry_decision"
+            or request["purpose"] != purpose
+            or request["retry_after_seconds"] != retry_after_seconds
+            or request["comparison_controls"] != comparison_controls
+        ):
+            raise WorkConflictError("owner_work_idempotency_conflict")
+        return request, item, original
     attempt = con.execute(
         "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
         (work_item_id,),
@@ -894,19 +907,12 @@ def retry_request(
     checkpoint_sha = None
     unusable = None
     if purpose == "retry_unusable_checkpoint":
-        unusable = unusable_checkpoint_proof(store, con, item, attempt)
+        unusable = _unusable_checkpoint_proof(con, item, attempt)
         latest_generation = con.execute(
             "SELECT MAX(generation) FROM work_item WHERE entity_id=? AND question_id=? AND scope=? AND scope_id=?",
             (item["entity_id"], item["question_id"], item["scope"], item["scope_id"]),
         ).fetchone()[0]
-        if (
-            latest_generation != item["generation"]
-            and con.execute(
-                "SELECT 1 FROM quick_scan_owner_work_decision WHERE work_item_id=? AND idempotency_key=? AND kind='retry_decision'",
-                (work_item_id, idempotency_key),
-            ).fetchone()
-            is None
-        ):
+        if latest_generation != item["generation"]:
             raise WorkConflictError("owner_work_latest_generation_required")
         checkpoint_sha = checkpoint["payload_sha256"]
     elif purpose == "retry_unusable_answer" or (
@@ -918,7 +924,7 @@ def retry_request(
         ).fetchone()
         if item["status"] != "failed" or row is None or checkpoint is not None:
             raise WorkConflictError("owner_work_known_resolution_required")
-        resolution = _read(store, con, row)["decision_id"]
+        resolution = read_native_owner_work_decision(con, row)["decision_id"]
     else:
         if checkpoint is None or item["status"] not in {"result_ready", "delivered"}:
             raise WorkConflictError("owner_work_lawful_checkpoint_required")
@@ -940,7 +946,7 @@ def retry_request(
         ):
             raise WorkConflictError("owner_work_standard_checkpoint_required")
         checkpoint_sha = checkpoint["payload_sha256"]
-    physical = _physical(store, con, item, attempt)
+    physical = derive_original_physical_receipt(con, item, attempt)
     request = dict(
         kind="retry_decision",
         work_item_id=work_item_id,
@@ -960,6 +966,30 @@ def retry_request(
         if physical["response_status"] != "completed":
             raise WorkConflictError("owner_work_completed_response_required")
         request["unusable_checkpoint"] = unusable
+    return request, item, None
+
+
+def retry_request(
+    store,
+    con,
+    work_item_id,
+    *,
+    purpose,
+    retry_after_seconds,
+    idempotency_key,
+    comparison_controls=None,
+    now,
+):
+    request, item, _ = _derive_retry_request(
+        store,
+        con,
+        work_item_id,
+        purpose=purpose,
+        retry_after_seconds=retry_after_seconds,
+        idempotency_key=idempotency_key,
+        comparison_controls=comparison_controls,
+        now=now,
+    )
     return request, item
 
 
@@ -975,7 +1005,7 @@ def retry(
 ):
     with store.transaction() as con:
         now = store.now()
-        request, item = retry_request(
+        request, _, old = _derive_retry_request(
             store,
             con,
             work_item_id,
@@ -985,7 +1015,6 @@ def retry(
             comparison_controls=comparison_controls,
             now=now,
         )
-        old = _existing(store, con, work_item_id, idempotency_key, request)
         grant = _authorize(owner_authority, request, now)
         commit_now = store.now()
         if not math.isfinite(commit_now) or commit_now < now:
@@ -1004,27 +1033,41 @@ def retry(
 def get(store, work_item_id):
     _safe(work_item_id, "work_id")
     with closing(store.connect()) as con:
-        return projection(store, con, work_item_id)
+        return read_owner_retry_projection(con, work_item_id)
 
 
-def projection(store, con, work_item_id):
+def read_owner_retry_projection(con: SQLiteReadConnection, work_item_id: str) -> dict | None:
     row = con.execute(
         "SELECT * FROM quick_scan_owner_work_decision WHERE work_item_id=? AND kind='retry_decision' ORDER BY decided_at DESC,rowid DESC LIMIT 1",
         (work_item_id,),
     ).fetchone()
-    return None if row is None else _read(store, con, row)
+    return None if row is None else read_native_owner_work_decision(con, row)
 
 
-def validate_tables(connection):
-    # Use the existing pure store validator without opening/initializing a DB.
-    from .quick_scan_work_store import QuickScanWorkStore
-
+def validate_tables(connection: SQLiteReadConnection) -> None:
     for row in connection.execute("SELECT * FROM quick_scan_owner_work_decision"):
-        _read(QuickScanWorkStore, connection, row)
+        read_native_owner_work_decision(connection, row)
+
+
+# These published v1 call shapes remain usable by existing installed peers.
+def _physical(_store, con, item, attempt):
+    return derive_original_physical_receipt(con, item, attempt)
+
+
+def _read(_store, con, row):
+    return read_native_owner_work_decision(con, row)
+
+
+def projection(_store, con, work_item_id):
+    return read_owner_retry_projection(con, work_item_id)
+
+
+def unusable_checkpoint_proof(_store, con, item, attempt):
+    return _unusable_checkpoint_proof(con, item, attempt)
 
 
 # Versioned cross-module contract. Consumers use only names listed here.
-MODULE_API_PROTOCOL = "stockqa.known-outcome-journal-module/1.2.0"
+MODULE_API_PROTOCOL = "stockqa.known-outcome-journal-module/1.3.0"
 derive_physical_receipt = _physical
 read_owner_work_decision = _read
 existing_owner_resolution = _existing
@@ -1040,11 +1083,14 @@ MODULE_API_EXPORTS = frozenset(
         "api_known_outcome_journal_authorize",
         "api_known_outcome_journal_physical",
         "api_known_outcome_journal_read",
+        "derive_original_physical_receipt",
         "derive_physical_receipt",
         "existing_owner_resolution",
         "get",
         "physical_attempt_projection",
         "projection",
+        "read_native_owner_work_decision",
+        "read_owner_retry_projection",
         "read_owner_work_decision",
         "resolution_request",
         "resolve",

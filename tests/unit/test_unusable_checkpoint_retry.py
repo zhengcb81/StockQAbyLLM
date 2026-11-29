@@ -5,6 +5,7 @@ from contextlib import closing
 
 import pytest
 
+from src.storage.work_item_repo import read_work_item
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_decision_inspect import (
     derive_work_decision,
@@ -185,6 +186,131 @@ def test_new_decision_reopens_through_original_store_validator(tmp_path):
     reopened = QuickScanWorkStore(store.path, clock=lambda: clock[0])
     assert reopened.get_owner_retry_decision(wid) == result
     assert reopened.get_item(wid)["status"] == "result_ready"
+
+
+def test_original_decision_survives_an_outbox_diagnostic_update_and_reopen(tmp_path):
+    from src.utils.quick_scan_delivery_seal import seal_result_delivery
+    from src.utils.quick_scan_work_store import QuickScanWorkStore
+
+    store, clock, wid, _, policy = source(tmp_path)
+    decision = store.record_owner_retry_decision(
+        wid,
+        purpose=PURPOSE,
+        retry_after_seconds=0,
+        owner_authority=authority(),
+        idempotency_key="frozen-before-later-diagnostics",
+    )
+    original_budget = store.get_quick_scan_budget_status(policy["policy_id"])
+    prior_events = store.list_result_delivery_events(wid)
+    clock[0] += 1
+    seal_result_delivery(store, wid, authority=None)
+    updated = store.list_result_delivery_events(wid)
+    assert updated[: len(prior_events)] == prior_events
+    assert len(updated) == len(prior_events) + 1
+    assert updated[-1]["reason_code"] != prior_events[-1]["reason_code"]
+    before_read = store.path.read_bytes()
+
+    reopened = QuickScanWorkStore(store.path, clock=lambda: clock[0])
+    assert reopened.get_owner_retry_decision(wid) == decision
+    assert (
+        reopened.record_owner_retry_decision(
+            wid,
+            purpose=PURPOSE,
+            retry_after_seconds=0,
+            owner_authority=authority(),
+            idempotency_key="frozen-before-later-diagnostics",
+        )
+        == decision
+    )
+    with pytest.raises(PermissionError, match="revoked"):
+        reopened.record_owner_retry_decision(
+            wid,
+            purpose=PURPOSE,
+            retry_after_seconds=0,
+            owner_authority=authority(revoke=True),
+            idempotency_key="frozen-before-later-diagnostics",
+        )
+    assert reopened.get_quick_scan_budget_status(policy["policy_id"]) == original_budget
+    assert store.path.read_bytes() == before_read
+    # A valid later event does not replace corrupted original proof bytes.
+    with reopened.transaction() as connection:
+        trigger = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE name='quick_scan_delivery_event_no_update'"
+        ).fetchone()["sql"]
+        connection.execute("DROP TRIGGER quick_scan_delivery_event_no_update")
+        connection.execute(
+            "UPDATE quick_scan_result_delivery_event SET reason_code=? WHERE event_id=?",
+            ("damaged_legacy_event", prior_events[0]["event_id"]),
+        )
+        connection.execute(trigger)
+    tampered = reopened.path.read_bytes()
+    with pytest.raises(WorkConflictError, match="unusable_checkpoint_required"):
+        reopened.get_owner_retry_decision(wid)
+    assert reopened.path.read_bytes() == tampered
+
+
+def test_original_decision_survives_later_verified_standard_delivery(tmp_path):
+    from src.utils.quick_scan_delivery_seal import seal_result_delivery
+    from src.utils.quick_scan_work_store import QuickScanWorkStore
+    from tests.unit.test_quick_scan_c06_complete_seal import (
+        CONSUMER,
+        CONSUMER_SOURCE,
+        _ack,
+        _standard_body,
+        _v2_authority,
+    )
+
+    store, clock, source_work, decision, binding, spec, policy = controlled_successor_fixture(
+        tmp_path
+    )
+    wid = source_work["work_item_id"]
+    replacement = store.create_or_attach(
+        **spec, owner_refresh_binding=binding, run_id="LATER_DELIVERY", scan_id="LATER_DELIVERY"
+    )
+    registered = store.get_owner_refresh_binding(replacement["work_item_id"])
+    funds = store.get_quick_scan_budget_status(policy["policy_id"])
+    observation = store.get_observation_context(wid)
+    one = store.get_answer_checkpoint(wid)["payload"]["answer"]
+    body = dict(
+        _standard_body(),
+        question_id=one["question_id"],
+        status=one["status"],
+        score=one["score"],
+        summary=one["description"],
+    )
+    clock[0] += 1
+    store.attach_standard_inputs(
+        wid, observation_context=observation["context"], standard_answer=body
+    )
+    output = seal_result_delivery(
+        store,
+        wid,
+        authority=dict(
+            _v2_authority(tmp_path),
+            schema_version="3.0.0",
+            observation_context=observation["context"],
+            observation_context_sha256=observation["context_sha256"],
+        ),
+    )
+    assert output["action"] == "sealed", output
+    store.bind_result_delivery_consumer(wid, CONSUMER, source_ref=CONSUMER_SOURCE)
+    store.begin_result_delivery(wid)
+    ack = _ack(store.get_result_delivery(wid), ack_id="ack_later_native_delivery_01")
+    assert store.apply_result_delivery_ack(wid, ack)["state"] == "delivered"
+    before_read = store.path.read_bytes()
+
+    reopened = QuickScanWorkStore(store.path, clock=lambda: clock[0])
+    assert reopened.get_owner_retry_decision(wid) == decision
+    assert reopened.get_owner_refresh_binding(replacement["work_item_id"]) == registered
+    from src.utils.quick_scan_owner_refresh_journal import guard_send
+
+    with closing(reopened.connect()) as connection, pytest.raises(
+        WorkConflictError, match="original_source_already_delivered"
+    ):
+        guard_send(connection, replacement, now=clock[0])
+    assert reopened.get_result_delivery(wid)["ack"] == ack
+    assert reopened.get_quick_scan_budget_status(policy["policy_id"]) == funds
+    assert store.path.read_bytes() == before_read
 
 
 def test_original_public_read_cli_derives_exact_new_proof_without_writing(tmp_path):
@@ -639,13 +765,32 @@ def test_registered_successor_inspection_uses_exact_native_control_or_refuses(
     assert store.path.read_bytes() == before
 
 
+def _substitute_delivery_boundary(monkeypatch, target, validated):
+    from src.utils import quick_scan_owner_refresh_journal as journal
+
+    original_row = journal.read_delivery_row
+    original_reader = journal.read_delivery_record
+
+    def read_row(connection, work_item_id):
+        if work_item_id == target:
+            return {"unit_boundary": work_item_id}
+        return original_row(connection, work_item_id)
+
+    def read_delivery(row, **arguments):
+        if "unit_boundary" in row.keys():
+            return copy.deepcopy(validated)
+        return original_reader(row, **arguments)
+
+    monkeypatch.setattr(journal, "read_delivery_row", read_row)
+    monkeypatch.setattr(journal, "read_delivery_record", read_delivery)
+
+
 def _ordinary_successor_case(tmp_path, monkeypatch, *, fault=None):
     """Real ledger/control; validated delivery READER is a unit boundary stub.
 
     The native three-owner integration separately requires real seal/import/ACK.
     No label-only delivered fixture is claimed to prove consumer acceptance.
     """
-    from src.utils.quick_scan_work_store import QuickScanWorkStore
 
     store, clock, old, doc, control_binding, spec, _ = controlled_successor_fixture(tmp_path)
     target = store.create_or_attach(
@@ -669,30 +814,7 @@ def _ordinary_successor_case(tmp_path, monkeypatch, *, fault=None):
     if fault == "unsealed":
         validated["package"] = None
     if fault != "missing_outbox":
-        original_row = QuickScanWorkStore.delivery_row
-        original_reader = QuickScanWorkStore.result_delivery_record.__func__
-        monkeypatch.setattr(
-            QuickScanWorkStore,
-            "delivery_row",
-            staticmethod(
-                lambda con, wid: (
-                    {"unit_boundary": wid}
-                    if wid == target["work_item_id"]
-                    else original_row(con, wid)
-                )
-            ),
-        )
-        monkeypatch.setattr(
-            QuickScanWorkStore,
-            "result_delivery_record",
-            classmethod(
-                lambda cls, row, **kw: (
-                    copy.deepcopy(validated)
-                    if "unit_boundary" in row.keys()
-                    else original_reader(cls, row, **kw)
-                )
-            ),
-        )
+        _substitute_delivery_boundary(monkeypatch, target["work_item_id"], validated)
     ordinary = copy.deepcopy(control_binding)
     ordinary.update(protocol="stockqa.owner_refresh_binding/2.0.0", target_generation=3)
     ordinary.pop("owner_control")
@@ -763,28 +885,20 @@ def test_source_skip_requires_strictly_later_ordinary_generation(tmp_path, monke
     assert store.path.read_bytes() == before
 
 
-def chained_failed_successor_fixture(tmp_path):
-    """Original native controls/receipts/settlement; no fake production recovery."""
+def _commit_native_successor_inputs(store, clock, target, context, policy, execution_id):
     from datetime import datetime, timezone
 
     from src.utils import quick_scan_subject_journal as subject
-    from src.utils.quick_scan_work_control import project_owner_control
     from tests.unit.test_c06_subject_send import receipt as subject_receipt
-    from tests.unit.test_quick_scan_known_outcome import arguments
     from tests.unit.test_quick_scan_question_pack_store import _mark, _prepare, _receipt
 
-    store, clock, old, document, binding, spec, policy = controlled_successor_fixture(tmp_path)
-    target = store.create_or_attach(
-        **spec, owner_refresh_binding=binding, run_id="FIRST_RETRY", scan_id="FIRST_RETRY"
-    )
     lease = store.claim(target["work_item_id"], lease_seconds=120)
-    context = store.get_observation_context(old["work_item_id"])["context"]
     store.freeze_observation_context_before_send(target["work_item_id"], lease, context)
     members = [{"work_item_id": target["work_item_id"], "lease": lease}]
-    pack = _prepare(store, members, execution_attempt_id="HTTP_PACK_RETRY_02")
+    pack = _prepare(store, members, execution_attempt_id=execution_id)
     with store._transaction() as con:
         member = pack["members"][0]
-        item = store._item(con, target["work_item_id"])
+        item = read_work_item(con, target["work_item_id"])
         attempt = con.execute(
             "SELECT * FROM attempt WHERE attempt_id=?", (member["attempt_id"],)
         ).fetchone()
@@ -819,6 +933,22 @@ def chained_failed_successor_fixture(tmp_path):
         http_status_code=200,
         actual_cost=0.02,
         cost_source_ref="synthetic-cost",
+    )
+    return members, pack, receipt
+
+
+def chained_failed_successor_fixture(tmp_path):
+    """Original native controls/receipts/settlement; no fake production recovery."""
+    from src.utils.quick_scan_work_control import project_owner_control
+    from tests.unit.test_quick_scan_known_outcome import arguments
+
+    store, clock, old, document, binding, spec, policy = controlled_successor_fixture(tmp_path)
+    target = store.create_or_attach(
+        **spec, owner_refresh_binding=binding, run_id="FIRST_RETRY", scan_id="FIRST_RETRY"
+    )
+    context = store.get_observation_context(old["work_item_id"])["context"]
+    members, pack, receipt = _commit_native_successor_inputs(
+        store, clock, target, context, policy, "HTTP_PACK_RETRY_02"
     )
     clock[0] += 121
     args = arguments(
@@ -857,6 +987,115 @@ def chained_failed_successor_fixture(tmp_path):
     return store, clock, old, failed, next_binding, dict(spec, generation=3)
 
 
+def test_controlled_retry_after_the_original_successor_has_a_real_ack(tmp_path):
+    from src.utils.quick_scan_delivery_seal import seal_result_delivery
+    from src.utils.quick_scan_owner_refresh_journal import guard_send
+    from src.utils.quick_scan_work_control import project_owner_control
+    from tests.unit.test_quick_scan_c06_complete_seal import (
+        CONSUMER,
+        CONSUMER_SOURCE,
+        _ack,
+        _v2_authority,
+    )
+
+    store, clock, old, _, binding, spec, policy = controlled_successor_fixture(tmp_path)
+    old_before = store.get_item(old["work_item_id"])
+    stored = store.get_observation_context(old["work_item_id"])
+    context = stored["context"]
+    q_meta = context["questions"][old["question_id"]]["metadata"]
+    target = store.create_or_attach(
+        **spec, owner_refresh_binding=binding, run_id=q_meta["run_id"], scan_id=q_meta["scan_id"]
+    )
+    members, pack, receipt = _commit_native_successor_inputs(
+        store, clock, target, context, policy, "HTTP_PACK_RETRY_REAL_ACK"
+    )
+    save_synthetic_standard(store, members, pack, receipt, context)
+    published = seal_result_delivery(
+        store,
+        target["work_item_id"],
+        authority=dict(
+            _v2_authority(tmp_path),
+            schema_version="3.0.0",
+            observation_context=context,
+            observation_context_sha256=stored["context_sha256"],
+        ),
+    )
+    assert published["action"] == "sealed", published
+    wid = target["work_item_id"]
+    store.bind_result_delivery_consumer(wid, CONSUMER, source_ref=CONSUMER_SOURCE)
+    store.begin_result_delivery(wid)
+    record = store.get_result_delivery(wid)
+    ack = _ack(record, ack_id="ack_native_owner_replay_01")
+    assert store.apply_result_delivery_ack(wid, ack)["state"] == "delivered"
+    assert store.get_result_delivery(wid)["ack"] == ack
+
+    document = store.record_owner_retry_decision(
+        wid,
+        purpose="retry_unknown_answer",
+        retry_after_seconds=0,
+        owner_authority=authority(),
+        idempotency_key="after-exact-native-ack",
+    )
+    target = store.get_item(wid)
+    physical = document["request"]["physical"]
+    next_control = project_owner_control(
+        document,
+        source_work=target,
+        subject_ref=physical["subject_binding"]["subject_ref"],
+        provider=physical["provider"],
+        model=physical["model_requested"],
+        now=clock[0],
+        cohort_id="native-exact-ack-retry",
+    )["owner_control"]
+    budget = store.get_quick_scan_budget_status(policy["policy_id"])
+    next_binding = dict(binding, target_generation=3, owner_control=next_control)
+    next_work = store.create_or_attach(
+        **dict(spec, generation=3),
+        owner_refresh_binding=next_binding,
+        run_id=q_meta["run_id"],
+        scan_id=q_meta["scan_id"],
+    )
+    with closing(store.connect()) as connection:
+        guard_send(connection, dict(next_work), now=clock[0])
+    assert next_work["status"] == "pending"
+    assert store.get_item(old["work_item_id"]) == old_before
+    assert store.get_quick_scan_budget_status(policy["policy_id"]) == budget
+
+
+def test_new_decision_cannot_replace_the_original_binding_of_an_existing_successor(tmp_path):
+    from src.storage.sqlite_engine import open_owned_read_connection
+    from src.utils.quick_scan_owner_refresh_journal import checkpoint_successor
+
+    store, clock, old, intermediate, binding, spec = chained_failed_successor_fixture(tmp_path)
+    target = store.create_or_attach(
+        **spec, owner_refresh_binding=binding, run_id="SECOND_RETRY", scan_id="SECOND_RETRY"
+    )
+    bound = store.get_owner_refresh_binding(target["work_item_id"])
+    assert (
+        bound["binding"]["owner_control"]["decision_id"] == binding["owner_control"]["decision_id"]
+    )
+    original_physical = immutable(store)
+    clock[0] += 1
+    later = store.record_owner_retry_decision(
+        intermediate["work_item_id"],
+        purpose="retry_unusable_answer",
+        retry_after_seconds=5,
+        owner_authority=authority(),
+        idempotency_key="a-distinct-later-native-decision",
+    )
+    assert later["decision_id"] != binding["owner_control"]["decision_id"]
+    assert later["request"]["target_generation"] == target["generation"]
+    before_read = store.path.read_bytes()
+
+    with closing(open_owned_read_connection(store.path)) as connection:
+        successor = checkpoint_successor(connection, old)
+
+    assert successor["work_item_id"] == target["work_item_id"]
+    assert store.get_owner_refresh_binding(target["work_item_id"]) == bound
+    assert store.path.read_bytes() == before_read
+    assert immutable(store) == original_physical
+
+
 def test_exact_received_failure_retry_chain_can_admit_and_send_without_rewriting_ancestors(
     tmp_path,
 ):
@@ -889,7 +1128,6 @@ def test_exact_received_failure_retry_chain_ordinary_requires_descendant_exact_d
 ):
     """Only the validated delivery reader is a unit boundary stub, not real ACK evidence."""
     from src.utils.quick_scan_owner_refresh_journal import guard_send
-    from src.utils.quick_scan_work_store import QuickScanWorkStore
 
     store, clock, old, failed, binding, spec = chained_failed_successor_fixture(tmp_path)
     target = store.create_or_attach(
@@ -910,28 +1148,7 @@ def test_exact_received_failure_retry_chain_ordinary_requires_descendant_exact_d
         validated[
             {"no_ack": "ack", "unbound_consumer": "consumer_binding", "unsealed": "package"}[fault]
         ] = None
-    original_row = QuickScanWorkStore.delivery_row
-    original_reader = QuickScanWorkStore.result_delivery_record.__func__
-    monkeypatch.setattr(
-        QuickScanWorkStore,
-        "delivery_row",
-        staticmethod(
-            lambda con, wid: (
-                {"unit_boundary": wid} if wid == target["work_item_id"] else original_row(con, wid)
-            )
-        ),
-    )
-    monkeypatch.setattr(
-        QuickScanWorkStore,
-        "result_delivery_record",
-        classmethod(
-            lambda cls, row, **kw: (
-                copy.deepcopy(validated)
-                if "unit_boundary" in row.keys()
-                else original_reader(cls, row, **kw)
-            )
-        ),
-    )
+    _substitute_delivery_boundary(monkeypatch, target["work_item_id"], validated)
     ordinary = dict(binding, protocol="stockqa.owner_refresh_binding/2.0.0", target_generation=4)
     ordinary.pop("owner_control")
     physical = immutable(store)
@@ -960,11 +1177,11 @@ def test_exact_received_failure_retry_chain_ordinary_requires_descendant_exact_d
     assert immutable(store) == physical
 
 
-@pytest.mark.parametrize("fault", ["foreign_uncertain", "broken_document", "broken_purpose"])
-def test_exact_received_failure_retry_chain_never_skips_foreign_or_broken_work(
-    tmp_path, monkeypatch, fault
-):
-    import src.utils.quick_scan_owner_refresh_journal as journal
+@pytest.mark.parametrize(
+    "fault", ["foreign_uncertain", "broken_document", "broken_purpose", "self_reference"]
+)
+def test_exact_received_failure_retry_chain_never_skips_foreign_or_broken_work(tmp_path, fault):
+    from src.utils.quick_scan_owner_refresh_journal import canonical, sha
 
     store, clock, old, failed, binding, spec = chained_failed_successor_fixture(tmp_path)
     if fault == "foreign_uncertain":
@@ -975,17 +1192,32 @@ def test_exact_received_failure_retry_chain_never_skips_foreign_or_broken_work(
                 (extra["work_item_id"],),
             )
     else:
-        original_read = journal.read
+        record = store.get_owner_refresh_binding(failed["work_item_id"])
+        damaged = copy.deepcopy(record["binding"])
+        if fault == "self_reference":
+            # The valid later decision belongs to the row whose binding is
+            # under verification. A corrupt frozen reference cannot recurse
+            # before the native generation and scope have been established.
+            damaged["owner_control"]["decision_id"] = binding["owner_control"]["decision_id"]
+        else:
+            field = "document_sha256" if fault == "broken_document" else "purpose"
+            damaged["owner_control"][field] = "not-the-original-control"
+        binding_json = canonical(damaged)
+        binding_hash = sha(binding_json)
 
-        def corrupt(con, wid):
-            value = original_read(con, wid)
-            if value and wid == failed["work_item_id"]:
-                value = copy.deepcopy(value)
-                field = "document_sha256" if fault == "broken_document" else "purpose"
-                value["binding"]["owner_control"][field] = "not-the-original-control"
-            return value
-
-        monkeypatch.setattr(journal, "read", corrupt)
+        # Physically simulate an old/corrupt database once under the synthetic
+        # owner fixture. Reinstall the original append-only schema in this tx.
+        with store.transaction() as connection:
+            trigger = connection.execute(
+                "SELECT sql FROM sqlite_master WHERE name='quick_scan_owner_refresh_no_update'"
+            ).fetchone()["sql"]
+            connection.execute("DROP TRIGGER quick_scan_owner_refresh_no_update")
+            connection.execute(
+                "UPDATE quick_scan_owner_refresh_binding "
+                "SET binding_key=?,binding_json=?,binding_sha256=? WHERE work_item_id=?",
+                ("ORF_" + binding_hash, binding_json, binding_hash, failed["work_item_id"]),
+            )
+            connection.execute(trigger)
     before = store.path.read_bytes()
     with pytest.raises((WorkConflictError, ValueError)):
         store.create_or_attach(
@@ -1102,7 +1334,7 @@ def _fail_and_retry(store, clock, old, target, binding):
     pack = _prepare(store, members, execution_attempt_id="HTTP_PACK_RETRY_03")
     with store._transaction() as con:
         member = pack["members"][0]
-        item = store._item(con, target["work_item_id"])
+        item = read_work_item(con, target["work_item_id"])
         attempt = con.execute(
             "SELECT * FROM attempt WHERE attempt_id=?", (member["attempt_id"],)
         ).fetchone()

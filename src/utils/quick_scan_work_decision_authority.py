@@ -212,10 +212,10 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
             if row is None:
                 return False
             from .quick_scan_known_outcome_journal import (
-                api_known_outcome_journal_read as read_known_outcome,
+                read_native_owner_work_decision,
             )
 
-            document = read_known_outcome(view, con, row)
+            document = read_native_owner_work_decision(con, row)
             confirmation = value["confirmation"]
             expected_grant = dict(
                 owner_store_id=confirmation["owner_store_id"],

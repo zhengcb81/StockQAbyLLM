@@ -189,3 +189,29 @@ def test_current_owner_authorizes_one_action_and_exact_replay_keeps_original(
         execute(reopened)
     assert modes == ["current_permissions"]
     assert store.path.read_bytes() == before
+
+
+def test_native_decision_receipt_reads_the_original_without_opening_a_work_store(tmp_path):
+    from contextlib import closing
+
+    from src.storage.sqlite_engine import open_owned_read_connection
+    from src.utils.quick_scan_known_outcome_journal import (
+        read_native_owner_work_decision,
+    )
+
+    store, clock, members, pack, receipt, policy, _ = fixture(tmp_path / "ledger")
+    clock[0] += 121
+    saved = resolve(store, members, pack, receipt)
+    budget_before = store.get_quick_scan_budget_status(policy["policy_id"])
+    db_before = store.path.read_bytes()
+
+    with closing(open_owned_read_connection(store.path)) as connection:
+        row = connection.execute(
+            "SELECT * FROM quick_scan_owner_work_decision WHERE decision_id=?",
+            (saved["decision_id"],),
+        ).fetchone()
+        assert row is not None
+        assert read_native_owner_work_decision(connection, row) == saved
+
+    assert store.path.read_bytes() == db_before
+    assert store.get_quick_scan_budget_status(policy["policy_id"]) == budget_before

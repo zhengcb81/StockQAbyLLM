@@ -36,7 +36,9 @@ def late_pack(tmp_path, monkeypatch, *, unknown=False, event_fault=None):
         lambda: datetime.fromtimestamp(clock[0], timezone.utc).isoformat().replace("+00:00", "Z"),
     )
     if event_fault:
-        original_event = store._event
+        from src.utils import quick_scan_work_store as work_store
+
+        original_event = work_store.append_work_event
 
         def event(con, wid, kind, epoch, now, **kwargs):
             if kind == "late_receipt":
@@ -46,7 +48,7 @@ def late_pack(tmp_path, monkeypatch, *, unknown=False, event_fault=None):
                     epoch += 1
             return original_event(con, wid, kind, epoch, now, **kwargs)
 
-        monkeypatch.setattr(store, "_event", event)
+        monkeypatch.setattr(work_store, "append_work_event", event)
     handles = {}
     before = lifecycle.before_question
 
@@ -78,6 +80,20 @@ def late_pack(tmp_path, monkeypatch, *, unknown=False, event_fault=None):
         ).process_questions(questions[:2], question_pack_size=2)
     assert session.post.call_count == 1
     assert all(store.get_item(h["work_item_id"])["status"] == "uncertain" for h in handles.values())
+    if event_fault:
+        for handle in handles.values():
+            events = [
+                event
+                for event in store.list_events(handle["work_item_id"])
+                if event["event_type"] == "late_receipt"
+            ]
+            if event_fault == "missing_event":
+                assert not events
+            else:
+                attempts = store.list_attempts(handle["work_item_id"])
+                assert events and all(
+                    event["lease_epoch"] > attempts[-1]["lease_epoch"] for event in events
+                )
     return store, clock, handles, questions, session, policy, lifecycle, owner
 
 

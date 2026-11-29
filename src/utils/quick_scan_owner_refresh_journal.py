@@ -18,6 +18,7 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.delivery_outbox_repo import read_delivery_record, read_delivery_row
+from src.storage.work_item_repo import read_work_item
 
 DDL_V14_ADDITIONS = (
     """CREATE TABLE quick_scan_owner_refresh_binding (
@@ -213,11 +214,8 @@ def native_control(connection, item, binding, *, now=None, require_ready=False):
     """
     from datetime import datetime
 
-    from .quick_scan_known_outcome_journal import (
-        api_known_outcome_journal_read as _read,
-    )
+    from .quick_scan_known_outcome_journal import read_native_owner_work_decision
     from .quick_scan_work_control import project_owner_control
-    from .quick_scan_work_store import QuickScanWorkStore
 
     control = binding["owner_control"]
     try:
@@ -227,7 +225,14 @@ def native_control(connection, item, binding, *, now=None, require_ready=False):
         ).fetchone()
         if row is None:
             raise ValueError("native_decision_missing")
-        document = _read(QuickScanWorkStore, connection, row)
+        source = dict(read_work_item(connection, row["work_item_id"]))
+        if source["generation"] + 1 != item["generation"] or any(
+            item[k] != source[k] for k in ("entity_id", "question_id", "scope", "scope_id")
+        ):
+            raise ValueError("native_scope_mismatch")
+        # Only an earlier generation can be a source. Check this before the
+        # source's native evidence can follow any of its own recorded bindings.
+        document = read_native_owner_work_decision(connection, row)
         target_version = binding["protocol"] == "stockqa.owner_refresh_binding/4.0.0"
         checkpoint_recovery = document["request"].get("purpose") == "retry_unusable_checkpoint"
         if (
@@ -238,11 +243,9 @@ def native_control(connection, item, binding, *, now=None, require_ready=False):
             and checkpoint_recovery
         ):
             raise ValueError("native_control_dialect_mismatch")
-        source = dict(QuickScanWorkStore.item_in_transaction(connection, row["work_item_id"]))
         subject = document["request"]["physical"]["subject_binding"]["subject_ref"]
         if (
-            any(item[k] != source[k] for k in ("entity_id", "question_id", "scope", "scope_id"))
-            or binding["subject_key"]
+            binding["subject_key"]
             != subject["analysis_subject_id"] + "@" + str(subject["analysis_subject_revision"])
             or binding["perimeter_sha256"] != subject["perimeter_sha256"]
             or binding["identity_revision"]
@@ -260,6 +263,7 @@ def native_control(connection, item, binding, *, now=None, require_ready=False):
             model=binding["model"],
             now=now if require_ready else read_clock,
             cohort_id=control["cohort_id"],
+            historical_binding=True,
         )
         if (
             canonical(projection["owner_control"]) != canonical(control)
@@ -268,6 +272,8 @@ def native_control(connection, item, binding, *, now=None, require_ready=False):
             raise ValueError("native_projection_mismatch")
     except (ValueError, TypeError, KeyError) as error:
         raise WorkConflictError("owner_refresh_native_control_mismatch") from error
+    if require_ready and projection["decision"] == "historical_source_delivered":
+        raise WorkConflictError("owner_refresh_original_source_already_delivered")
     if require_ready and (
         projection["decision"] != "dispatch_new_generation"
         or projection["generation"] != item["generation"]
@@ -308,18 +314,7 @@ def _native_retry_successor(connection: SQLiteReadConnection, source, purpose: s
     Shared by read projection and write/send guards. This does not claim a
     delivery or grant authority; the caller must separately require exact ACK.
     """
-    from .quick_scan_known_outcome_journal import projection
-    from .quick_scan_result_outbox import canonical_sha256
-    from .quick_scan_work_store import QuickScanWorkStore
-
     if connection.execute("PRAGMA user_version").fetchone()[0] < 19:
-        return None
-    decision = projection(QuickScanWorkStore, connection, source["work_item_id"])
-    if (
-        decision is None
-        or decision["request"].get("purpose") != purpose
-        or decision["request"]["target_generation"] != source["generation"] + 1
-    ):
         return None
     target = connection.execute(
         "SELECT * FROM work_item WHERE entity_id=? AND question_id=? AND scope=? AND scope_id=? AND generation=?",
@@ -328,25 +323,25 @@ def _native_retry_successor(connection: SQLiteReadConnection, source, purpose: s
             source["question_id"],
             source["scope"],
             source["scope_id"],
-            decision["request"]["target_generation"],
+            source["generation"] + 1,
         ),
     ).fetchone()
     if target is None:
         return None
+    # read() authenticates the exact decision id, canonical hash, confirmation
+    # and scope in the target's immutable binding. Later retry decisions for the
+    # same source do not inherit that binding or supersede this historical hop.
     original = read(connection, target["work_item_id"])
     if original is None:
         return None
     control = original["binding"].get("owner_control")
-    expected = {
-        "decision_id": decision["decision_id"],
-        "document_sha256": canonical_sha256(decision),
-        "source_work_item_id": source["work_item_id"],
-        "source_generation": source["generation"],
-        "target_generation": target["generation"],
-        "confirmation_id": decision["grant"]["confirmation_id"],
-        "purpose": purpose,
-    }
-    if not isinstance(control, dict) or any(control.get(k) != v for k, v in expected.items()):
+    if (
+        not isinstance(control, dict)
+        or control["source_work_item_id"] != source["work_item_id"]
+        or control["source_generation"] != source["generation"]
+        or control["target_generation"] != target["generation"]
+        or control["purpose"] != purpose
+    ):
         return None
     return dict(target)
 
@@ -419,11 +414,7 @@ def guard_unresolved(
                 # The current owner's exact retry of this failed descendant
                 # resolves only its own immutable checkpoint ancestor.
                 continue
-        if binding is not None and binding["protocol"] in {
-            "stockqa.owner_refresh_binding/1.0.0",
-            "stockqa.owner_refresh_binding/2.0.0",
-            "stockqa.owner_refresh_binding/5.0.0",
-        }:
+        if binding is not None:
             successor = delivered_checkpoint_successor(connection, row)
             if successor is not None and item["generation"] > successor["generation"]:
                 # Preserve the source forever; its exact, genuinely ACKed native

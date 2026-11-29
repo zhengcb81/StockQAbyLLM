@@ -13,7 +13,18 @@ from datetime import datetime, timezone
 from .quick_scan_result_outbox import canonical_sha256
 
 
-def project_owner_control(document, *, source_work, subject_ref, provider, model, now, cohort_id):
+def project_owner_control(
+    document,
+    *,
+    source_work,
+    subject_ref,
+    provider,
+    model,
+    now,
+    cohort_id,
+    historical_binding=False,
+):
+    """Project current authority or verify a binding after its source finishes."""
     if type(now) not in (int, float) or not math.isfinite(now):
         raise ValueError("work_control_time_invalid")
     if not isinstance(cohort_id, str) or re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", cohort_id) is None:
@@ -46,6 +57,10 @@ def project_owner_control(document, *, source_work, subject_ref, provider, model
             raise ValueError("work_control_target_mismatch")
     elif target is not None:
         raise ValueError("work_control_target_version_mismatch")
+    source_finished = (
+        request.get("purpose") == "retry_unusable_checkpoint"
+        and source_work.get("status") == "delivered"
+    )
     if (
         request["kind"] != "retry_decision"
         or request["purpose"]
@@ -63,7 +78,7 @@ def project_owner_control(document, *, source_work, subject_ref, provider, model
         or target is None
         and (physical["provider"] != provider or physical["model_requested"] != model)
         or request["purpose"] == "retry_unusable_checkpoint"
-        and source_work["status"] != "result_ready"
+        and not (source_work["status"] == "result_ready" or historical_binding and source_finished)
         or source_work["status"] not in {"failed", "result_ready", "delivered"}
     ):
         raise ValueError("work_control_source_mismatch")
@@ -104,7 +119,9 @@ def project_owner_control(document, *, source_work, subject_ref, provider, model
     )
     if target is not None:
         projection["comparison_target"] = copy.deepcopy(target)
-    if now < retry_at.timestamp():
+    if source_finished:
+        decision, generation = "historical_source_delivered", None
+    elif now < retry_at.timestamp():
         decision, generation = "deferred_unknown", None
     elif request["requires_prior_delivery"] and source_work["status"] != "delivered":
         decision, generation = "manual_refresh_required", None
