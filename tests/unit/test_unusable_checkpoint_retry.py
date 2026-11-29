@@ -772,7 +772,7 @@ def test_registered_successor_inspection_uses_exact_native_control_or_refuses(
 
 
 def _substitute_delivery_boundary(monkeypatch, target, validated):
-    from src.utils import quick_scan_owner_refresh_journal as journal
+    from src.storage import owner_decision_history_repo as journal
 
     original_row = journal.read_delivery_row
     original_reader = journal.read_delivery_record
