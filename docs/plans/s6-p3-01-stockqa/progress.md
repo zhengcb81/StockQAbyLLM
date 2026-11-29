@@ -40,3 +40,9 @@
 - Prior candidate 4c866c1a04e8735412385216e17e503e01a2bfed passed applicable original pre-commit hooks. The owner PWF keeps the preceding native dispatch test receipts.
 - C:/Temp/s6a/qa31-proof/intent-read-owner-red.xml exposed a writer-dependent single-work replay. A separate reproduction in intent-pack-read-owner-red.xml exposed a writer-dependent original pack read after the main lookup moved. Both production reads now use the original query capability. Active write-time question-pack reads keep their existing transaction.
 - C:/Temp/s6a/qa31-proof/intent-owner-final.xml records 83 passed on Windows, including exact native receipts, one scripted provider POST per source, frozen pack membership, live WAL and the original versioned schema rule. The app has no raw connection. Its specific raw SQL exemption was removed, reducing the remaining count from 18 to 17. No live provider calls or payments occurred.
+
+## Shared committed archive
+
+- Prior candidate af99c3941a3d5b3f80f7978a159eeaefe32edfd0 passed applicable original hooks and the research-intent receipts remain bound to that candidate.
+- C:/Temp/s6a/qa31-proof/work-archive-owner-red.xml exposed the same writer acquisition needed for actual historical attempts and report replay. Eleven related read operations now use the archive repository and its committed SQLite snapshot.
+- C:/Temp/s6a/qa31-proof/work-archive-owner-green.xml records 238 passes on Windows across the same original attempts, durable delivery, C06 seal, public contracts and live WAL. The native test prohibits opening a writer after committing the fixture and compares the write facade and read view payloads. No provider calls occurred.

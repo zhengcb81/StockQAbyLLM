@@ -36,3 +36,8 @@
 
 - The original intent's immutable lookup and native receipt anchor previously took a writer connection. Replaying a question pack also entered its transaction for committed history. This adds writer contention and denies a reader the original paid context even when its own data is intact.
 - The intent repository owns schema and SQL. A single lookup joins the two possible original physical origins and preserves zero or ambiguous membership refusal. The packed branch reuses the existing verifier in a read transaction. The exact original receipt and membership proof survive reopen, with no second post.
+
+## Committed archive owner
+
+- Historical listing, original transmission time, standard answer and delivery revision reads were still implemented in the large writer class. The archive owns their actual SQL and makes related multi-statement projections in one SQLite read snapshot. The checkpoint reader is an explicit dependency of the archive.
+- Existing write-time operations stay in their native transaction. Ordinary archive projections no longer compete for a write capability or allow one to escape. The read view adds the previously writer-only catalog operations without changing their return values.

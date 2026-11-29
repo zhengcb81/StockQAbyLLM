@@ -617,6 +617,18 @@ def test_delivery_event_cold_read_does_not_open_a_writer(tmp_path, monkeypatch):
     assert finished["state"] == "delivered"
     before = _jr2_snapshot(store)
 
+    reads = {
+        "list_attempts": (work_item_id,),
+        "list_delivery_revisions": (work_item_id,),
+        "list_events": (work_item_id,),
+        "list_run_refs": (work_item_id,),
+        "list_run_items": ("RUN_1", "SCAN_1"),
+        "list_result_deliveries": (),
+        "get_standard_answer": (work_item_id,),
+        "get_attempt_transmission": (store.list_attempts(work_item_id)[0]["attempt_id"],),
+    }
+    expected = {name: getattr(store, name)(*args) for name, args in reads.items()}
+
     def fail_if_opening_a_writer(engine):
         pytest.fail("delivery event replay must not take the writer capability")
 
@@ -624,4 +636,8 @@ def test_delivery_event_cold_read_does_not_open_a_writer(tmp_path, monkeypatch):
     events = store.list_result_delivery_events(work_item_id)
     assert ReadOnlyWorkView(store.path).list_result_delivery_events(work_item_id) == events
     assert [entry["event_type"] for entry in events][-2:] == ["send_intent", "accepted"]
+    cold = ReadOnlyWorkView(store.path)
+    for name, args in reads.items():
+        assert getattr(store, name)(*args) == expected[name], name
+        assert getattr(cold, name)(*args) == expected[name], name
     assert _jr2_snapshot(store) == before

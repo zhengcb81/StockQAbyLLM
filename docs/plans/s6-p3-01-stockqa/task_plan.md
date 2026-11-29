@@ -47,3 +47,7 @@ Use the current S6 scanner as a ratchet during subsequent domain extraction. Shr
 ## Original intent recovery checkpoint
 
 The intent use case consumes the native read and write owner rather than opening a ledger connection. The read port returns validated original single-work or packed response evidence. Table ownership stays with the original ledger. Continue extracting the remaining journal SQL and reduce the large coordinator as planned.
+
+## Committed work archive checkpoint
+
+Read-only run items, delivery catalog, answer and original transmit projections now form a committed archive repository. Compatibility methods use its single real read capability. A separate owner still performs actual writes and migrations. Next extract the ordered migration transaction and compatibility catalog, then continue the remaining paid journals and runner boundaries.
