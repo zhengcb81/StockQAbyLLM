@@ -9,6 +9,14 @@ from src.storage.delivery_outbox_repo import (
     decode_consumer_binding,
     read_delivery_record,
 )
+from src.storage.owner_decision_history_repo import (
+    validate_decision_records as validate_decision_tables,
+)
+from src.storage.owner_decision_history_repo import (
+    validate_refresh_records as validate_refresh_tables,
+)
+from src.storage.question_pack_repo import validate_pack_records as validate_pack_tables
+from src.storage.subject_dispatch_repo import validate_tables as validate_subject_tables
 from src.storage.work_checkpoint_query import read_verified_checkpoint
 from src.storage.work_schema_base import SCHEMA_VERSION
 from src.storage.work_schema_program import verify_work_ledger_layout
@@ -16,17 +24,8 @@ from src.utils import quick_scan_external_journal
 from src.utils.quick_scan_external_continuation import (
     validate_tables as validate_continuation_tables,
 )
-from src.utils.quick_scan_known_outcome_journal import (
-    validate_tables as validate_decision_tables,
-)
 from src.utils.quick_scan_mcp_journal import validate_tables as validate_mcp_tables
-from src.utils.quick_scan_owner_refresh_journal import (
-    api_owner_refresh_journal_validate_tables as validate_refresh_tables,
-)
 from src.utils.quick_scan_prepaid_quota import validate_tables as validate_quota_tables
-from src.utils.quick_scan_question_pack_journal import (
-    api_question_pack_journal_validate_tables as validate_pack_tables,
-)
 from src.utils.quick_scan_refresh_admission_journal import (
     validate_tables as validate_admission_tables,
 )
@@ -35,9 +34,6 @@ from src.utils.quick_scan_result_outbox import (
     canonical_sha256,
     delivery_key,
     validate_exchange_package,
-)
-from src.utils.quick_scan_subject_journal import (
-    validate_tables as validate_subject_tables,
 )
 
 

@@ -7,7 +7,6 @@ External-context-v1 proofs deliberately remain single-question contracts.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import uuid
 from contextlib import contextmanager
@@ -22,46 +21,18 @@ from src.interfaces.quick_scan_work_values import (
     LeaseFencedError,
     WorkConflictError,
 )
-from src.storage.attempt_repo import response_record
+from src.storage.question_pack_repo import COMMON_MEMBER_FIELDS as _COMMON_FIELDS
+from src.storage.question_pack_repo import canonical_pack as _canonical
+from src.storage.question_pack_repo import (
+    pack_member_fingerprint,
+)
+from src.storage.question_pack_repo import pack_sha256 as _sha
+from src.storage.question_pack_repo import read_question_pack as read_question_pack
+from src.storage.question_pack_repo import validate_pack_records as validate_tables
 from src.storage.work_schema_control import DDL_V17_ADDITIONS as DDL_V17_ADDITIONS
 
 # Opaque runtime capability: only this owning journal may mint the token.
 _QUESTION_PACK_OPERATION_CAPABILITY = object()
-
-_FINGERPRINT_FIELDS = (
-    "entity_id",
-    "question_id",
-    "generation",
-    "scope",
-    "scope_id",
-    "identity_revision",
-    "source_binding_version",
-    "identity_state",
-    "source_binding_ref",
-    "source_binding_refs_json",
-    "identity_snapshot_sha256",
-    "question_fingerprint",
-    "routing_fingerprint",
-)
-_COMMON_FIELDS = tuple(
-    k
-    for k in _FINGERPRINT_FIELDS
-    if k not in {"question_id", "question_fingerprint", "routing_fingerprint", "generation"}
-)
-
-
-def _canonical(value):
-    return json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
-
-
-def _sha(value):
-    return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
-
-
-def _fingerprint(item):
-    return {key: item[key] for key in _FINGERPRINT_FIELDS}
 
 
 @contextmanager
@@ -80,157 +51,6 @@ def guard_individual(connection, store, attempt_id):
         raise WorkConflictError("question pack member requires the atomic question pack operation")
 
 
-def _read(connection, pack_id):
-    header = connection.execute(
-        "SELECT * FROM quick_scan_question_pack WHERE pack_id=?", (pack_id,)
-    ).fetchone()
-    if header is None:
-        return None
-    result = dict(header)
-    members = [
-        dict(row)
-        for row in connection.execute(
-            "SELECT * FROM quick_scan_question_pack_member WHERE pack_id=? ORDER BY ordinal",
-            (pack_id,),
-        )
-    ]
-    manifest = json.loads(result.pop("manifest_json"))
-    expected = [
-        {
-            k: row[k]
-            for k in (
-                "ordinal",
-                "work_item_id",
-                "question_id",
-                "attempt_id",
-                "lease_epoch",
-                "lease_token",
-                "fingerprint_json",
-            )
-        }
-        for row in members
-    ]
-    if (
-        manifest != expected
-        or _sha(manifest) != result["manifest_sha256"]
-        or len(members) != result["member_count"]
-        or [row["ordinal"] for row in members] != list(range(len(members)))
-    ):
-        raise WorkConflictError("question pack immutable membership mismatch")
-    result["members"] = members
-    result["model_resolution"] = json.loads(result.pop("model_resolution_json"))
-    _validate_frozen(connection, result)
-    send = connection.execute(
-        "SELECT * FROM quick_scan_question_pack_send WHERE pack_id=?", (pack_id,)
-    ).fetchone()
-    result.update(
-        budget_attempt_id=None,
-        intent_time=None,
-        phase="prepared",
-        physical_outcome=None,
-        members_uncertain=False,
-        execution_receipt=None,
-        receipt_sha256=None,
-    )
-    if send is not None:
-        result.update(
-            budget_attempt_id=send["budget_attempt_id"],
-            intent_time=send["intent_time"],
-            phase="send_intent",
-        )
-    outcome = connection.execute(
-        "SELECT * FROM quick_scan_question_pack_outcome WHERE pack_id=?", (pack_id,)
-    ).fetchone()
-    if outcome is not None:
-        from src.interfaces.quick_scan_work_values import quick_scan_receipt_sha256
-
-        frozen_receipt = json.loads(outcome["receipt_json"])
-        if quick_scan_receipt_sha256(frozen_receipt) != outcome["receipt_sha256"]:
-            raise WorkConflictError("question pack physical receipt hash mismatch")
-        result.update(
-            physical_outcome=outcome["physical_outcome"],
-            members_uncertain=bool(outcome["members_uncertain"]),
-            phase=(
-                "uncertain"
-                if outcome["members_uncertain"] or outcome["physical_outcome"] == "unknown"
-                else outcome["physical_outcome"]
-            ),
-            execution_receipt=json.loads(outcome["receipt_json"]),
-            receipt_sha256=outcome["receipt_sha256"],
-        )
-        physical = connection.execute(
-            "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
-            (result["budget_attempt_id"],),
-        ).fetchone()
-        if physical is not None:
-            physical_record = response_record(connection, physical)
-            if "native_search_events" in physical_record:
-                result["native_search_events"] = physical_record["native_search_events"]
-                result["execution_receipt"]["web_search_calls"] = physical_record[
-                    "native_search_events"
-                ]
-    return result
-
-
-def _validate_frozen(connection, pack):
-    from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
-    from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
-
-    for key in ("pack_id", "execution_attempt_id", "route_id", "provider", "model_requested"):
-        _safe(pack[key], key)
-    for key in (
-        "prompt_sha256",
-        "provider_prompt_sha256",
-        "request_payload_sha256",
-        "manifest_sha256",
-    ):
-        _sha256(pack[key], key)
-    frozen_resolution_sha = model_resolution_sha256(pack["model_resolution"])
-    common = None
-    for member in pack["members"]:
-        item = connection.execute(
-            "SELECT * FROM work_item WHERE work_item_id=?", (member["work_item_id"],)
-        ).fetchone()
-        attempt = connection.execute(
-            "SELECT * FROM attempt WHERE attempt_id=?", (member["attempt_id"],)
-        ).fetchone()
-        resolution = connection.execute(
-            "SELECT policy_sha256 FROM quick_scan_attempt_resolution WHERE attempt_id=?",
-            (member["attempt_id"],),
-        ).fetchone()
-        request_key = "REQ_" + _sha(
-            {
-                "pack_id": pack["pack_id"],
-                "work_item_id": member["work_item_id"],
-                "ordinal": member["ordinal"],
-                "payload_sha256": pack["request_payload_sha256"],
-                "model_resolution": pack["model_resolution"],
-            }
-        )
-        if (
-            item is None
-            or attempt is None
-            or resolution is None
-            or member["question_id"] != item["question_id"]
-            or item["identity_state"] != "verified"
-            or _canonical(_fingerprint(item)) != member["fingerprint_json"]
-            or attempt["work_item_id"] != member["work_item_id"]
-            or attempt["lease_epoch"] != member["lease_epoch"]
-            or attempt["lease_token"] != member["lease_token"]
-            or attempt["request_cache_key"] != request_key
-            or any(
-                attempt[k] != pack[k]
-                for k in ("route_id", "provider", "model_requested", "prompt_sha256")
-            )
-            or resolution["policy_sha256"] != frozen_resolution_sha
-        ):
-            raise WorkConflictError("question pack frozen request/member identity mismatch")
-        actual_common = {k: item[k] for k in _COMMON_FIELDS}
-        if common is not None and common != actual_common:
-            raise WorkConflictError("question pack frozen company/scope mismatch")
-        common = actual_common
-
-
 def _validate_members(store, connection, pack, *, guard_subject, now):
     from .quick_scan_owner_refresh_journal import (
         api_owner_refresh_journal_guard_send as guard_owner_send,
@@ -240,7 +60,7 @@ def _validate_members(store, connection, pack, *, guard_subject, now):
     for member in pack["members"]:
         item = store.item_in_transaction(connection, member["work_item_id"])
         store.assert_lease(item, Lease(member["lease_token"], member["lease_epoch"]), now)
-        if _canonical(_fingerprint(item)) != member["fingerprint_json"]:
+        if _canonical(pack_member_fingerprint(item)) != member["fingerprint_json"]:
             raise WorkConflictError("question pack work fingerprint changed")
         attempt = connection.execute(
             "SELECT * FROM attempt WHERE attempt_id=?", (member["attempt_id"],)
@@ -379,7 +199,7 @@ def prepare(
                     attempt_id=attempt["attempt_id"],
                     lease_epoch=member["lease"].lease_epoch,
                     lease_token=member["lease"].lease_token,
-                    fingerprint_json=_canonical(_fingerprint(item)),
+                    fingerprint_json=_canonical(pack_member_fingerprint(item)),
                 )
             )
         connection.execute(
@@ -414,12 +234,12 @@ def prepare(
                     row["fingerprint_json"],
                 ),
             )
-        return _read(connection, pack_id)
+        return read_question_pack(connection, pack_id)
 
 
 def mark(store, pack_id, *, budget_policy, budget_route, company_request_scope=None):
     with _operation(store, pack_id) as connection:
-        pack = _read(connection, pack_id)
+        pack = read_question_pack(connection, pack_id)
         if pack is None or pack["phase"] != "prepared":
             raise WorkConflictError(
                 "question pack is not prepared; a durable send intent cannot be repeated"
@@ -447,12 +267,12 @@ def mark(store, pack_id, *, budget_policy, budget_route, company_request_scope=N
         connection.execute(
             "INSERT INTO quick_scan_question_pack_send VALUES (?,?,?)", (pack_id, budget_id, now)
         )
-        return _read(connection, pack_id)
+        return read_question_pack(connection, pack_id)
 
 
 def validate_for_post(store, pack_id):
     with store.transaction() as connection:
-        pack = _read(connection, pack_id)
+        pack = read_question_pack(connection, pack_id)
         if pack is None or pack["phase"] != "send_intent":
             raise WorkConflictError("question pack has no unresolved send intent")
         _validate_members(store, connection, pack, guard_subject=True, now=store.now())
@@ -482,7 +302,7 @@ def record(
     from .quick_scan_subject_journal import guard_response
 
     with _operation(store, pack_id) as connection:
-        pack = _read(connection, pack_id)
+        pack = read_question_pack(connection, pack_id)
         if pack is None or pack["phase"] != "send_intent":
             raise WorkConflictError("question pack has no unresolved send intent")
         if not isinstance(execution_receipt, dict):
@@ -582,7 +402,7 @@ def record(
                 now,
             ),
         )
-        return _read(connection, pack_id)
+        return read_question_pack(connection, pack_id)
 
 
 def get(store, pack_id):
@@ -590,30 +410,13 @@ def get(store, pack_id):
 
     _safe(pack_id, "pack_id")
     with store.transaction() as connection:
-        return _read(connection, pack_id)
-
-
-def validate_tables(connection):
-    for row in connection.execute("SELECT pack_id FROM quick_scan_question_pack"):
-        pack = _read(connection, row["pack_id"])
-        for member in pack["members"]:
-            attempt = connection.execute(
-                "SELECT * FROM attempt WHERE attempt_id=?", (member["attempt_id"],)
-            ).fetchone()
-            if attempt is None or attempt["work_item_id"] != member["work_item_id"]:
-                raise ValueError("question pack logical attempt mismatch")
-
-
-# Versioned cross-module contract. Consumers use these exports, never owner internals.
-MODULE_API_PROTOCOL = "stockqa.question-pack-journal-module/1.3.0"
-MODULE_API_EXPORTS = frozenset(["read_question_pack"])
-read_question_pack = _read
+        return read_question_pack(connection, pack_id)
 
 
 # Additive, versioned owner exports for cross-module consumers.
 MODULE_API_PROTOCOL = "stockqa.question-pack-journal-module/1.3.0"
-api_question_pack_journal_fingerprint = _fingerprint
-api_question_pack_journal_read = _read
+api_question_pack_journal_fingerprint = pack_member_fingerprint
+api_question_pack_journal_read = read_question_pack
 api_question_pack_journal_ddl_v17 = DDL_V17_ADDITIONS
 api_question_pack_journal_guard_individual = guard_individual
 api_question_pack_journal_get = get
@@ -631,8 +434,8 @@ def api_question_pack_journal_validates_operation_capability(candidate):
 
 
 MODULE_API_EXPORTS = frozenset(
-    set(globals().get("MODULE_API_EXPORTS", ()))
-    | {
+    {
+        "read_question_pack",
         "api_question_pack_journal_fingerprint",
         "api_question_pack_journal_read",
         "api_question_pack_journal_ddl_v17",

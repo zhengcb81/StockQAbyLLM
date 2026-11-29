@@ -5,8 +5,8 @@ from dataclasses import dataclass
 
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.budget_ledger_repo import read_budget_policy
+from src.storage.owner_decision_history_repo import read_native_owner_work_decision
 from src.storage.work_schema_base import SCHEMA_VERSION
-from src.utils.quick_scan_known_outcome_journal import read_native_owner_work_decision
 
 
 @dataclass(frozen=True)

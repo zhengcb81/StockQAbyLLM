@@ -10,6 +10,8 @@ import math
 import re
 from datetime import datetime, timezone
 
+from src.interfaces.owner_work_decision_values import validate_comparison_target
+
 from .quick_scan_result_outbox import canonical_sha256
 
 
@@ -50,8 +52,6 @@ def project_owner_control(
     ):
         raise ValueError("work_control_document_invalid")
     if document["protocol"] == "stockqa.owner_work_decision/1.1.0":
-        from .quick_scan_known_outcome_journal import validate_comparison_target
-
         validate_comparison_target(target, request)
         if provider != target["provider"] or model != target["model"]:
             raise ValueError("work_control_target_mismatch")

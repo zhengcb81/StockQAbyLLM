@@ -7,17 +7,19 @@ from pathlib import Path
 from src.interfaces.quick_scan_work_values import Lease, budget_policy_projection
 from src.storage.budget_ledger_repo import validate_original_decision_policy
 from src.storage.c06_observation_repo import read_subject_dispatch_receipt
-from src.storage.sqlite_engine import ReadOnlySQLiteEngine
-from src.storage.work_checkpoint_query import read_answer_checkpoint
-from src.storage.work_item_repo import read_work_item
-from src.storage.work_schema_program import validate_read_only_layout
-from src.utils.quick_scan_known_outcome_journal import (
+from src.storage.owner_decision_history_repo import (
     derive_original_physical_receipt,
     read_existing_owner_resolution,
+)
+from src.storage.sqlite_engine import ReadOnlySQLiteEngine
+from src.storage.work_checkpoint_query import read_answer_checkpoint
+from src.storage.work_decision_request_repo import (
     read_resolution_request,
     read_retry_request,
     terminal_received_failure,
 )
+from src.storage.work_item_repo import read_work_item
+from src.storage.work_schema_program import validate_read_only_layout
 
 
 @dataclass(frozen=True)

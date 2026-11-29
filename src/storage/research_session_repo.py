@@ -16,11 +16,11 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.c06_observation_repo import read_observation_context
+from src.storage.owner_decision_history_repo import (
+    read_original_binding as read_owner_binding,
+)
 from src.storage.research_output_repo import read_visible_output
 from src.storage.work_item_repo import assert_work_lease, read_work_item
-from src.utils.quick_scan_owner_refresh_journal import (
-    api_owner_refresh_journal_read as read_owner_binding,
-)
 
 
 def encode_registration(value):

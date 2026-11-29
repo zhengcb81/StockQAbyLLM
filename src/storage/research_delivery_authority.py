@@ -2,11 +2,11 @@
 
 from typing import Callable
 
+from src.interfaces.owner_work_decision_authority import (
+    authorize_owner_work_decision as authorize_saved_work_decision,
+)
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.research_checkpoint_repo import reject_saved_research
-from src.utils.quick_scan_known_outcome_journal import (
-    api_known_outcome_journal_authorize as authorize_saved_work_decision,
-)
 from src.utils.quick_scan_result_outbox import canonical_sha256, strict_json_loads
 
 

@@ -14,11 +14,11 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.research_intent_codec import binding_from_row
 from src.interfaces.sqlite_reader import CloseableSQLiteReader, SQLiteReadConnection
 from src.storage.attempt_repo import read_attempt_response
+from src.storage.question_pack_repo import read_question_pack
 from src.storage.research_output_repo import read_visible_output
 from src.storage.work_schema_research import (
     RESEARCH_INTENT_SCHEMA as RESEARCH_INTENT_SCHEMA,
 )
-from src.utils.quick_scan_question_pack_journal import read_question_pack
 
 
 @dataclass(frozen=True, slots=True)

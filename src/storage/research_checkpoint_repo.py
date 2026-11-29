@@ -6,8 +6,8 @@ from src.interfaces.quick_scan_work_values import validate_safe_identifier
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import read_final_checkpoint_response
 from src.storage.c06_observation_repo import read_observation_context
+from src.storage.owner_decision_history_repo import derive_original_physical_receipt
 from src.storage.research_output_repo import read_visible_output
-from src.utils.quick_scan_known_outcome_journal import derive_original_physical_receipt
 from src.utils.quick_scan_result_outbox import canonical_sha256, strict_json_loads
 
 KIND = "publish_saved_research"

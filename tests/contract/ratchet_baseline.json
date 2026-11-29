@@ -228,12 +228,6 @@
   },
   "findings": [
     {
-      "rule": "AT-01",
-      "path": "src/utils/quick_scan_known_outcome_journal.py",
-      "signal": "import-cycle:src.utils.quick_scan_known_outcome_journal,src.utils.quick_scan_owner_refresh_journal,src.utils.quick_scan_provided_context,src.utils.quick_scan_question_pack_journal,src.utils.quick_scan_subject_journal,src.utils.quick_scan_work_control",
-      "count": 1
-    },
-    {
       "count": 1,
       "path": "src/config/quick_scan_search_policy.py",
       "rule": "AT-02",
@@ -447,12 +441,6 @@
       "count": 1,
       "path": "src/utils/quick_scan_known_outcome_journal.py",
       "rule": "AT-02",
-      "signal": "private-alias:api_known_outcome_journal_authorize"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_known_outcome_journal.py",
-      "rule": "AT-02",
       "signal": "private-alias:api_known_outcome_journal_physical"
     },
     {
@@ -508,30 +496,6 @@
       "path": "src/utils/quick_scan_owner_refresh.py",
       "rule": "AT-02",
       "signal": "private-alias:api_owner_refresh_read"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_question_pack_journal.py",
-      "rule": "AT-02",
-      "signal": "duplicate-export:MODULE_API_PROTOCOL"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_question_pack_journal.py",
-      "rule": "AT-02",
-      "signal": "private-alias:api_question_pack_journal_fingerprint"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_question_pack_journal.py",
-      "rule": "AT-02",
-      "signal": "private-alias:api_question_pack_journal_read"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_question_pack_journal.py",
-      "rule": "AT-02",
-      "signal": "private-alias:read_question_pack"
     },
     {
       "count": 1,
@@ -1524,28 +1488,10 @@
       "signal": "deferred-import:src.utils.quick_scan_refresh_inspect"
     },
     {
-      "count": 2,
-      "path": "src/utils/quick_scan_known_outcome_journal.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_owner_refresh_journal"
-    },
-    {
-      "count": 3,
-      "path": "src/utils/quick_scan_known_outcome_journal.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_question_pack_journal"
-    },
-    {
       "count": 1,
       "path": "src/utils/quick_scan_known_outcome_journal.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_research_intent"
-    },
-    {
-      "count": 2,
-      "path": "src/utils/quick_scan_known_outcome_journal.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_subject_journal"
     },
     {
       "count": 9,
@@ -1650,7 +1596,7 @@
       "signal": "deferred-import:src.utils.quick_scan_result_outbox"
     },
     {
-      "count": 2,
+      "count": 1,
       "path": "src/utils/quick_scan_owner_refresh_journal.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_known_outcome_journal"
@@ -1660,12 +1606,6 @@
       "path": "src/utils/quick_scan_owner_refresh_journal.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_result_outbox"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_owner_refresh_journal.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_work_control"
     },
     {
       "count": 6,
@@ -1755,22 +1695,10 @@
       "count": 2,
       "path": "src/utils/quick_scan_provided_context.py",
       "rule": "AT-06",
-      "signal": "deferred-import:src.interfaces.quick_scan_work_values"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_provided_context.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_owner_refresh_journal"
-    },
-    {
-      "count": 2,
-      "path": "src/utils/quick_scan_provided_context.py",
-      "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_research_intent"
     },
     {
-      "count": 8,
+      "count": 5,
       "path": "src/utils/quick_scan_question_pack_journal.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.interfaces.quick_scan_work_values"
@@ -2091,18 +2019,6 @@
       "count": 1,
       "path": "src/utils/quick_scan_subject_journal.py",
       "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_observation_context"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_subject_journal.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_owner_refresh_journal"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_subject_journal.py",
-      "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_work_store"
     },
     {
@@ -2110,12 +2026,6 @@
       "path": "src/utils/quick_scan_uncertain_seal.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_work_store"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_work_control.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_known_outcome_journal"
     },
     {
       "count": 1,
@@ -2364,7 +2274,7 @@
       "signal": "sqlite-connection-outside-owner"
     },
     {
-      "count": 34,
+      "count": 5,
       "path": "src/utils/quick_scan_known_outcome_journal.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
@@ -2382,7 +2292,7 @@
       "signal": "literal-sql-outside-owner"
     },
     {
-      "count": 9,
+      "count": 3,
       "path": "src/utils/quick_scan_owner_refresh_journal.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
@@ -2396,12 +2306,6 @@
     {
       "count": 23,
       "path": "src/utils/quick_scan_prepaid_quota.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 4,
-      "path": "src/utils/quick_scan_provided_context.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
     },
@@ -2424,7 +2328,7 @@
       "signal": "sqlite-connection-outside-owner"
     },
     {
-      "count": 20,
+      "count": 10,
       "path": "src/utils/quick_scan_question_pack_journal.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
@@ -2490,7 +2394,7 @@
       "signal": "literal-sql-outside-owner"
     },
     {
-      "count": 8,
+      "count": 1,
       "path": "src/utils/quick_scan_subject_journal.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
@@ -2809,7 +2713,10 @@
     "src/interfaces/formatter.py",
     "src/interfaces/json_fields.py",
     "src/interfaces/owner_continuation_values.py",
+    "src/interfaces/owner_work_decision_authority.py",
+    "src/interfaces/owner_work_decision_values.py",
     "src/interfaces/progress_reporter.py",
+    "src/interfaces/provided_context_values.py",
     "src/interfaces/quick_scan_company.py",
     "src/interfaces/quick_scan_lifecycle.py",
     "src/interfaces/quick_scan_owner_refresh.py",
@@ -2837,8 +2744,15 @@
     "src/services/__init__.py",
     "src/services/answer_generator.py",
     "src/services/search_service.py",
+    "src/storage/owner_decision_history_repo.py",
     "src/storage/owner_exposure_repo.py",
+    "src/storage/owner_physical_response_repo.py",
+    "src/storage/owner_refresh_binding_repo.py",
+    "src/storage/provided_context_repo.py",
+    "src/storage/question_pack_repo.py",
     "src/storage/research_session_repo.py",
+    "src/storage/subject_dispatch_repo.py",
+    "src/storage/work_decision_request_repo.py",
     "src/utils/__init__.py",
     "src/utils/_quick_scan_company_task_factory.py",
     "src/utils/_quick_scan_owner_io.py",

@@ -26,6 +26,16 @@ from src.storage.c06_observation_repo import (
 from src.storage.checkpoint_repo import read_external_checkpoint_projection
 from src.storage.delivery_outbox_repo import read_delivery_events, read_result_delivery
 from src.storage.execution_evidence_repo import execution_snapshot
+from src.storage.owner_decision_history_repo import (
+    projected_checkpoint_successor,
+)
+from src.storage.owner_decision_history_repo import (
+    read_original_binding as read_owner_binding,
+)
+from src.storage.owner_decision_history_repo import (
+    read_owner_retry_projection,
+)
+from src.storage.question_pack_repo import read_question_pack
 from src.storage.research_intent_repo import ResearchIntentQueries
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine
 from src.storage.work_archive_repo import WorkArchiveQueries
@@ -36,14 +46,6 @@ from src.storage.work_checkpoint_query import (
 from src.storage.work_item_repo import read_work_item
 from src.storage.work_record_audit import verify_work_ledger_records
 from src.storage.work_schema_program import validate_read_only_layout
-from src.utils.quick_scan_known_outcome_journal import read_owner_retry_projection
-from src.utils.quick_scan_owner_refresh_journal import (
-    api_owner_refresh_journal_projected_checkpoint_successor as projected_checkpoint_successor,
-)
-from src.utils.quick_scan_owner_refresh_journal import (
-    api_owner_refresh_journal_read as read_owner_binding,
-)
-from src.utils.quick_scan_question_pack_journal import read_question_pack
 from src.utils.quick_scan_refresh_admission_journal import read_record
 
 

@@ -276,3 +276,150 @@ print(json.dumps([checked, retry]))
     assert store.path.read_bytes() == database_before
     assert immutable(store) == physical_before
     assert store.get_quick_scan_budget_status("pack-policy") == budget_before
+
+
+def test_native_reconciliation_cold_recovers_paid_pack_and_records_rejected_proof(tmp_path):
+    """Exercise the released inspection and F4 owner on the same settled state."""
+    import json
+    import subprocess
+    import sys
+
+    from tests.unit.test_execution_feedback_intake import (
+        PYTHON,
+        _cold_output,
+        _failure_owner_request,
+        _offline_env,
+    )
+    from tests.unit.test_quick_scan_known_outcome import immutable
+
+    store, clock, members, pack, receipt, policy, original = source(tmp_path)
+    resolved = resolve(store, members, pack, receipt)
+    before = store.path.read_bytes()
+    financial = store.get_quick_scan_budget_status("pack-policy")
+    evidence = immutable(store)
+    assert financial["requests"] == 1
+    assert financial["spent_micros"] == 20_000
+
+    inbox = tmp_path / "feedback"
+    state = tmp_path / "f4.sqlite"
+    env = {**_offline_env(tmp_path), "RESEARCH_FEEDBACK_DIR": str(inbox)}
+    policy_file = tmp_path / "policy.json"
+    policy_file.write_text(json.dumps(policy), encoding="utf8")
+    intent_file = tmp_path / "intent.json"
+    intent_file.write_text(
+        json.dumps(
+            dict(
+                kind="retry_decision",
+                work_item_id=original["work_item_id"],
+                idempotency_key="cold-retry-keeps-original",
+                purpose="retry_unusable_answer",
+                retry_after_seconds=60,
+                comparison_controls=None,
+            )
+        ),
+        encoding="utf8",
+    )
+    changed = copy.deepcopy(original)
+    changed["physical"]["receipt_sha256"] = "8" * 64
+    request_file = tmp_path / "changed-request.json"
+    request_file.write_text(json.dumps(changed), encoding="utf8")
+    program = """
+import importlib.abc
+import sqlite3
+import sys
+import time
+
+class NativeHistoryOnly(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in {
+            "src.utils.quick_scan_owner_refresh_journal",
+            "src.utils.quick_scan_question_pack_journal",
+            "src.utils.quick_scan_subject_journal",
+            "src.utils.quick_scan_known_outcome_journal",
+            "src.utils.quick_scan_work_store",
+        } or fullname.startswith("src.providers"):
+            raise AssertionError("cold reconciliation loaded a writer: " + fullname)
+
+connect = sqlite3.connect
+
+def readonly(database, *args, **kwargs):
+    if database != ":memory:":
+        assert kwargs.get("uri") and str(database).endswith("?mode=ro"), database
+    return connect(database, *args, **kwargs)
+
+sys.meta_path.insert(0, NativeHistoryOnly())
+sqlite3.connect = readonly
+clock = float(sys.argv[1])
+time.time = lambda: clock
+from src.utils.quick_scan_work_decision_inspect_cli import main, native_cli_exit
+sys.argv = [sys.argv[0], *sys.argv[2:]]
+raise SystemExit(native_cli_exit(main))
+"""
+    command = [
+        sys.executable,
+        "-B",
+        "-c",
+        program,
+        str(clock[0]),
+        "--ledger",
+        str(store.path),
+        "--policy",
+        str(policy_file),
+    ]
+    results = []
+    for option, input_path in [("--intent", intent_file), ("--request", request_file)]:
+        results.append(
+            subprocess.run(
+                [*command, option, str(input_path)],
+                cwd=tmp_path,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        )
+    restored, rejected = results
+    assert restored.returncode == 0, restored.stderr
+    body = json.loads(restored.stdout)
+    assert body["request"]["physical"] == original["physical"]
+    assert body["request"]["source_resolution_id"] == resolved["decision_id"]
+    assert (
+        body["subject_dispatch_receipt"]["receipt_sha256"]
+        == original["physical"]["subject_dispatch_receipt_sha256"]
+    )
+    assert body["database_writes"] == body["API_requests"] == 0
+    assert rejected.returncode == 2, rejected.stderr
+    refusal = json.loads(rejected.stdout)
+    assert refusal["error_code"] == "owner_work_read_inspection_rejected"
+    assert refusal["database_writes"] == refusal["API_requests"] == 0
+    (marker,) = inbox.glob("feedback-*.ready")
+    (event,) = [json.loads(line) for line in marker.with_suffix(".jsonl").read_bytes().splitlines()]
+    assert event["disposition"] == "deviation"
+    for operation in ("triage", "reconcile"):
+        observation = _failure_owner_request(operation, event)
+        payload = _cold_output(
+            [
+                *PYTHON,
+                "-m",
+                "src.utils.quick_scan_feedback_owner",
+                "--state",
+                str(state),
+                operation,
+            ],
+            input=json.dumps(observation).encode(),
+            cwd=tmp_path,
+            env=env,
+            timeout=30,
+        )
+        result = json.loads(payload)["result"]
+        assert result["evidence_ref"] == event["evidence_ref"]
+        if operation == "triage":
+            assert result["diagnostic"]["root_type"] == "ValueError"
+            assert result["diagnostic"]["chain"] and result["issue_ref"]
+        else:
+            assert result["job_status"] == "failed"
+    assert store.path.read_bytes() == before
+    assert immutable(store) == evidence
+    assert store.get_quick_scan_budget_status("pack-policy") == financial

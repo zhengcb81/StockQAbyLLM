@@ -9,9 +9,9 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.checkpoint_repo import read_native_checkpoint
+from src.storage.owner_decision_history_repo import read_provided_sources
 from src.storage.research_checkpoint_repo import validate_saved_research_checkpoint
 from src.storage.work_item_repo import read_work_item
-from src.utils.quick_scan_provided_context import api_provided_context_read_sources
 
 
 def read_verified_checkpoint(
@@ -20,7 +20,7 @@ def read_verified_checkpoint(
     return read_native_checkpoint(
         connection,
         row,
-        read_provided_sources=api_provided_context_read_sources,
+        read_provided_sources=read_provided_sources,
         validate_research=validate_saved_research_checkpoint,
         validate_status=validate_status,
     )

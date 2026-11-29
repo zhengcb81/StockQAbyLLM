@@ -9,13 +9,13 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import read_final_checkpoint_response
+from src.storage.subject_dispatch_repo import receipt_record
 from src.utils.quick_scan_observation_context import (
     bind_context_to_work_item,
     build_observation,
     frozen_question_contract,
 )
 from src.utils.quick_scan_result_outbox import canonical_sha256
-from src.utils.quick_scan_subject_journal import receipt_record
 
 #: The exact field set of the historical COMPACT v1 observation. A package
 #: whose observation carries anything else claims to be a complete C06
