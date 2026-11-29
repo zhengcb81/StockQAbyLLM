@@ -26,6 +26,11 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.providers.llm_client import LLMClient
 from src.utils.logger import log_native_refusal
+from src.utils.quick_scan_component_api import (
+    company_agent_public_api,
+    supports_public_api,
+    supports_public_api_operations,
+)
 from src.utils.quick_scan_owner_refresh_api import (
     owner_recovery_authority,
     owner_routing_policy,
@@ -41,11 +46,6 @@ class OwnerResearchRejected(ValueError):
 
 def _component_api(name, family, minimum_version, required_operations):
     from importlib import import_module
-
-    from src.utils.quick_scan_company_api import (
-        supports_public_api,
-        supports_public_api_operations,
-    )
 
     api = import_module(name)
     if not supports_public_api(getattr(api, "PUBLIC_API_PROTOCOL", None), family, minimum_version):
@@ -152,8 +152,6 @@ class _CompanyTaskProjection:
 
 def _company_task_projection(value):
     """Convert a public Company Agent task handle/DTO into a detached local view."""
-    from src.utils.quick_scan_company_api import company_agent_public_api
-
     company_api = company_agent_public_api("task_from_snapshot", "task_snapshot")
 
     try:

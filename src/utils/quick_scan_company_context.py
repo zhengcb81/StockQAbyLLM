@@ -14,6 +14,7 @@ from src.interfaces.quick_scan_company import (
     CompanyScanContract,
 )
 from src.interfaces.quick_scan_lifecycle import RegisteredWorkPort
+from src.utils.quick_scan_component_api import supports_public_api
 from src.utils.quick_scan_owner_refresh_api import owner_input_sources
 
 COMPANY_SCAN_TASK_PORT_PROTOCOL = "stockqa.company_scan_task_port/1.0.0"
@@ -168,20 +169,6 @@ def company_scan_contract(lifecycle):
     )
 
 
-def create_native_task(lifecycle, **kwargs):
-    from src.utils._quick_scan_company_task_factory import create_native_task as factory
-
-    return factory(lifecycle, **kwargs)
-
-
-def create_company_scan_task(lifecycle, **kwargs):
-    from src.utils._quick_scan_company_task_factory import (
-        create_company_scan_task as factory,
-    )
-
-    return factory(lifecycle, **kwargs)
-
-
 def company_scan_pack_group_key(lifecycle, question_id, prompt):
     """Use the original provider grouping without exposing the StockQA Question type."""
     from src.core.models import Question
@@ -194,7 +181,6 @@ def company_scan_pack_group_key(lifecycle, question_id, prompt):
 def company_scan_capabilities(client, *, native_search=True):
     """Report the implemented research channel, not generic SDK web search."""
     from src.providers import llm_research_client
-    from src.utils.quick_scan_company_api import supports_public_api
 
     if not supports_public_api(
         getattr(llm_research_client, "MODULE_API_PROTOCOL", None),

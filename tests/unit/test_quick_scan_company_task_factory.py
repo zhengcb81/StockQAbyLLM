@@ -126,8 +126,13 @@ def _wire(monkeypatch, contract_values=None):
         QUESTION_IDS=("Q1", "Q2"),
         limits_within_registration=lambda _limits: False,
     )
-    monkeypatch.setattr(api, "company_agent_public_api", lambda *operations: api_impl)
+    monkeypatch.setattr(factory, "company_agent_public_api", lambda *operations: api_impl)
     return lifecycle, contract, calls, api_impl
+
+
+def test_public_task_operations_bind_directly_to_the_admitted_factory():
+    assert api.create_native_task is factory.create_native_task
+    assert api.create_company_scan_task is factory.create_company_scan_task
 
 
 def test_company_scan_task_factory_keeps_owner_references_inside_task(monkeypatch):

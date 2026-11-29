@@ -99,3 +99,9 @@ Continue the work ledger owners, remaining cross-layer SQL and runtime dependenc
 Logical work creation, refresh attachment, native leases and pending cancellation now execute through the dedicated work-item repository. WorkStore retains the released operations and shares its real transaction with refresh group claim. The lower claim helper requires that transaction before recording any state change.
 
 Continue dependency direction at the original refresh admission input boundary, where reading identity still imports the company runner. The broader storage split, exact release proof and cycle removal remain open.
+
+## Detached identity and native task dependency direction
+
+The original refresh admission consumes the frozen identity bytes directly through the same native reader as the company CLI. The versioned task API binds to its task factory, which receives StockQA's actual context contract and uses the independent peer API connector.
+
+Continue with cold result-evidence projection currently importing the transport execution module. Preserve the legacy live result path through its existing caller adapter. The remaining runtime cycle, storage split, complete release verification and final M10 exit stay open.

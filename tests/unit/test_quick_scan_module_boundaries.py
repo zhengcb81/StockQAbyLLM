@@ -125,6 +125,7 @@ def test_lower_level_company_scan_modules_depend_on_lifecycle_protocol_not_runne
     for relative in (
         "utils/quick_scan_company_context.py",
         "utils/quick_scan_shared_routes.py",
+        "utils/quick_scan_refresh_admission.py",
     ):
         source_path = SRC_ROOT / relative
         for node in ast.walk(_tree(source_path)):

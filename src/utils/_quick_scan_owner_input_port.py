@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any, Mapping
 
-from src.utils.quick_scan_company_api import supports_public_api
+from src.utils.quick_scan_component_api import supports_public_api
 from src.utils.quick_scan_result_outbox import canonical_sha256, strict_json_loads
 
 

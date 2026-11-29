@@ -369,6 +369,32 @@ def test_p0_3_answered_work_is_terminal_and_never_redispatched(tmp_path: Path) -
     assert again["reason"] == "work_item_not_pending"
 
 
+def test_detached_identity_reader_preserves_exact_utf8_and_ordered_anchor() -> None:
+    import hashlib
+
+    from src.storage.identity_snapshot import parse_identity_snapshot
+
+    raw = (
+        b'{"schema_version":"2.2.0","object_type":"entity","payload":{'
+        b'"entity_id":"ENT_fixture","identity_revision":9,'
+        b'"identity_state":"verified","listings":['
+        b'{"source_binding_ref":"BND_fixture_2"},'
+        b'{"source_binding_ref":"BND_fixture_1"},'
+        b'{"source_binding_ref":"BND_fixture_2"}]}}\n'
+    )
+    identity = parse_identity_snapshot(raw, expected_entity_id="ENT_fixture")
+    assert identity["identity_snapshot_sha256"] == hashlib.sha256(raw).hexdigest()
+    assert identity["identity_revision"] == 9
+    assert identity["source_binding_ref"] == "BND_fixture_2"
+    assert identity["source_binding_refs"] == ["BND_fixture_2", "BND_fixture_1"]
+    assert (
+        parse_identity_snapshot(raw.strip())["identity_snapshot_sha256"]
+        != identity["identity_snapshot_sha256"]
+    )
+    with pytest.raises(ValueError, match="does not match"):
+        parse_identity_snapshot(raw, expected_entity_id="ENT_different")
+
+
 def test_loader_golden_shape_and_entity_crosscheck(tmp_path: Path) -> None:
     """P0-1/P1-2: the loader is covered — golden shape maps to identity
     fields with the exact file-bytes sha, wrong --entity-id cross-check and

@@ -74,6 +74,9 @@ from src.runners.company_run_io import (
 )
 from src.services.answer_generator import AnswerGenerator
 from src.storage.atomic_output import atomic_write_text
+from src.storage.identity_snapshot import (
+    load_identity_snapshot as load_identity_snapshot,
+)
 from src.utils.llm_integration import OrderedSearchProviderCascade
 from src.utils.logger import (
     ObservedArgumentParser,
@@ -165,62 +168,6 @@ def routing_fingerprint_for(questions: List[Any]) -> str:
     return hashlib.sha256(
         json.dumps(texts, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
-
-
-def load_identity_snapshot(
-    path: str, *, expected_entity_id: Optional[str] = None
-) -> Dict[str, Any]:
-    """Load a W04 ``identity-export-g2b`` package into work-store identity
-    fields (Q06 option 1 production activation).
-
-    The snapshot SHA-256 is computed over the exact file bytes so the work
-    item's ``identity_snapshot_sha256`` pins the identity as-of that export.
-    ``expected_entity_id`` (the ``--entity-id`` argument) is cross-checked
-    against the package payload — a mismatch fails fast (r1 P1-2).
-    """
-    raw = Path(path).read_bytes()
-    package = json.loads(raw.decode("utf-8"))
-    if package.get("object_type") != "entity" or package.get("schema_version") != "2.2.0":
-        raise ValueError("identity snapshot: unsupported package type/version")
-    payload = package.get("payload")
-    if not isinstance(payload, dict):
-        raise ValueError("identity snapshot: missing payload")
-    entity_id = payload.get("entity_id")
-    if not isinstance(entity_id, str) or not entity_id.strip():
-        raise ValueError("identity snapshot: missing payload entity_id")
-    if expected_entity_id is not None and entity_id != expected_entity_id:
-        raise ValueError(
-            f"identity snapshot entity {entity_id} does not match --entity-id {expected_entity_id}"
-        )
-    listings = payload.get("listings") or []
-    refs: List[str] = []
-    for listing in listings:
-        ref = listing.get("source_binding_ref")
-        if isinstance(ref, str) and ref and ref not in refs:
-            refs.append(ref)
-    if not refs:
-        raise ValueError("identity snapshot: no source binding refs")
-    identity_revision = payload.get("identity_revision")
-    identity_state = payload.get("identity_state")
-    if type(identity_revision) is not int or identity_revision < 1:
-        raise ValueError("identity snapshot: invalid identity_revision")
-    if identity_state not in {"provisional", "verified"}:
-        raise ValueError("identity snapshot: invalid identity_state")
-    if identity_state == "provisional" and len(refs) != 1:
-        # r1 P1-3: fail fast here instead of per-question refusals at the store
-        # (provisional identity requires exactly one source binding).
-        raise ValueError(
-            "identity snapshot: provisional identity requires exactly one source binding"
-        )
-    return {
-        "entity_id": entity_id,
-        "identity_revision": identity_revision,
-        "source_binding_version": 1,
-        "identity_state": identity_state,
-        "source_binding_ref": refs[0],
-        "source_binding_refs": refs,
-        "identity_snapshot_sha256": hashlib.sha256(raw).hexdigest(),
-    }
 
 
 @dataclass(frozen=True)

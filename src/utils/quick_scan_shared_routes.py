@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 
 from src.interfaces.quick_scan_lifecycle import CompanyRoutingPort
+from src.utils.quick_scan_component_api import company_agent_public_api
 
 KNOWN_FAILURES = frozenset(
     {"authentication_rejected", "model_or_endpoint_unavailable", "quota_exhausted", "rate_limited"}
@@ -52,8 +53,6 @@ def next_route_questions(rows, targets, index):
 
 def _company_task_snapshot(task):
     """Read an opaque Company Agent task only through its public JSON projection."""
-    from src.utils.quick_scan_company_api import company_agent_public_api
-
     snapshot = company_agent_public_api("task_snapshot").task_snapshot(task)
     if not isinstance(snapshot, dict):
         raise ValueError("shared_company_original_task_snapshot_invalid")

@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
 
+from src.storage.identity_snapshot import parse_identity_snapshot
+
 from . import quick_scan_refresh_admission_journal as journal
 from .quick_scan_owner_refresh import OwnerRefreshClient
 from .quick_scan_refresh_batch import register_refresh_action
@@ -226,7 +228,6 @@ class RefreshAdmissionService:
 
     def _bundle(self, ref, policy):
         from src.config.json_config_manager import JSONConfigManager
-        from src.runners.llm_runner import load_identity_snapshot
 
         from .quick_scan_c06_authority import load_c06_authority
         from .quick_scan_question_manifest import (
@@ -238,16 +239,18 @@ class RefreshAdmissionService:
         directory = paths["manifest"].parent
         _plain_path(directory, directory=True)
         snapshots = {path.name: _snapshot(path) for path in paths.values()}
-        # Original loaders read only byte copies of the already strict snapshot.
+        identity_filename = paths["identity_snapshot"].name
+        identity = parse_identity_snapshot(
+            snapshots[identity_filename][1], expected_entity_id=ref["entity_id"]
+        )
+        # The remaining path-only loaders receive copies of frozen input bytes.
         with tempfile.TemporaryDirectory(
             prefix="admission-", dir=None if self.recovery_only else self.config["runs_dir"]
         ) as temporary:
             frozen = Path(temporary)
             for name, (_, raw) in snapshots.items():
-                (frozen / name).write_bytes(raw)
-            identity = load_identity_snapshot(
-                str(frozen / "identity.json"), expected_entity_id=ref["entity_id"]
-            )
+                if name != identity_filename:
+                    (frozen / name).write_bytes(raw)
             manifest = load_question_manifest(frozen / "manifest.json")
             questions = JSONConfigManager(str(frozen / "questions.json")).load_question_items()
             bind_manifest_to_questions(manifest, questions)

@@ -7,7 +7,7 @@ import importlib
 import sys
 from pathlib import Path
 
-from src.utils.quick_scan_company_api import (
+from src.utils.quick_scan_component_api import (
     company_agent_public_api,
     supports_public_api,
 )

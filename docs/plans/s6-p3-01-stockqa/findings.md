@@ -92,3 +92,9 @@
 The application-facing WorkStore previously contained SQL for creating and attaching logical work, fencing leases, expiring attempts and cancelling work items. Its row-key comparison also matched the proposed fields indirectly through locals. Moving these decisions into the SQLite owner shares the existing writer transaction and records each resulting event atomically. Native tests prove rollback of a failed original refresh binding and distinguish an unsent expired lease from an immutable original send intent.
 
 The broad affected selections reached Windows timeouts during existing refresh and identity contract cases. The targeted lifecycle and complete C06/edge groups finished; both scopes are recorded separately.
+
+## The original reasons for the runtime import cycle
+
+A read-only refresh admission depended on the entire company runner just to decode one identity file. The company context also delegated task construction to a factory which imported that same context back. Peer version and capability checks lived on the outer company API and pulled the application back into lower consumers. A detached byte reader, direct binding to the actual factory, and an independent peer connector remove those edges. The version, original issuer matching, SHA recipe and existing company task operations are preserved.
+
+The unchanged scanner matches cycle membership exactly. All 39 remaining members are a strict subset of the original 55 members. The production scanner reported one replacement for the existing narrower cycle and no other new finding. Only that single historical comparison entry changed. The independent receipt names the 16 removed members, and proves the scan inventory and other records stayed unchanged.

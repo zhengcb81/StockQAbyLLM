@@ -12,6 +12,7 @@ import json
 from typing import Any
 
 from src.utils import quick_scan_company_context
+from src.utils.quick_scan_component_api import company_agent_public_api
 
 COMPANY_SCAN_RUNTIME_PORT_PROTOCOL = "stockqa.company_scan_runtime_port/2.3.0"
 RUNTIME_SERVICES_PROTOCOL = "iqs.agent-runtime-services/1.0.0"
@@ -54,8 +55,6 @@ def is_admitted_research_service(services):
 def _service_task_contract(services):
     """Read only the detached contract exported by the owner service."""
     contract = getattr(services, "task_contract", None)
-    from src.utils.quick_scan_company_api import company_agent_public_api
-
     task_snapshot = company_agent_public_api("task_snapshot").task_snapshot
 
     task = getattr(services, "task_handle", None)

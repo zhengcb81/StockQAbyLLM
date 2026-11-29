@@ -9,6 +9,7 @@ from src.utils.quick_scan_company_context import (
     company_scan_pack_group_key,
     validate_company_scan_task,
 )
+from src.utils.quick_scan_component_api import company_agent_public_api
 
 
 class CompanyScanTaskRejected(ValueError):
@@ -165,8 +166,6 @@ def create_native_task(
     limits=None,
 ):
     """Build the native full-pack carrier using only the StockQA owner contract."""
-    from src.utils.quick_scan_company_api import company_agent_public_api
-
     contract, owner = _capture_admitted_owner(lifecycle)
     if not contract.information_cutoff:
         raise CompanyScanTaskRejected("registered_information_cutoff_required")
@@ -284,8 +283,6 @@ def create_company_scan_task(
     search_exposure=None,
 ):
     """Build the shared scan task while identity, source refs and scope stay owner-side."""
-    from src.utils.quick_scan_company_api import company_agent_public_api
-
     contract, owner = _capture_admitted_owner(lifecycle)
     _required_text(experiment_id, "bounded_experiment_and_run_ids_required")
     _required_text(run_id, "bounded_experiment_and_run_ids_required")

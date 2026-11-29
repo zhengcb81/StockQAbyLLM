@@ -16,6 +16,8 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Callable, NoReturn
 
+from src.utils.quick_scan_component_api import supports_public_api_operations
+
 from .quick_scan_known_outcome_journal import (
     api_known_outcome_journal_authorize as _authorize,
 )
@@ -652,8 +654,6 @@ def inspect_publication(path, request, *, policy, task_bundle, deployment=None):
 
 def _supports_declared_public_facade(module, family, minimum_version, operations):
     """Require every invoked operation to be both declared and callable."""
-    from src.utils.quick_scan_company_api import supports_public_api_operations
-
     return supports_public_api_operations(module, family, minimum_version, operations)
 
 
