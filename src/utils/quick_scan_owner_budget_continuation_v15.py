@@ -11,6 +11,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+from src.storage.work_ledger_queries import ReadOnlyWorkView
+
 from .quick_scan_owner_budget_continuation import (
     ATTEMPT_FIELDS,
 )
@@ -38,8 +40,6 @@ MAX_EXPOSURES = 350
 
 
 def _read_view(connection, path):
-    from .quick_scan_refresh_inspect import ReadOnlyWorkView
-
     # The original native/inspection transaction already owns this connection.
     # Borrow its read methods without creating a second connection or writer.
     return ReadOnlyWorkView.from_transaction(path, connection)
@@ -231,8 +231,6 @@ def exposure_snapshot(path, policy, attempt_ids=None):
     from src.interfaces.quick_scan_work_values import (
         budget_policy_projection as _budget_policy_projection,
     )
-
-    from .quick_scan_refresh_inspect import ReadOnlyWorkView
 
     normalized = _budget_policy_projection(policy)
     view = ReadOnlyWorkView(path)

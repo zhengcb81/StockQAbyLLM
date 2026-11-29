@@ -14,6 +14,7 @@ from src.interfaces.quick_scan_work_values import (
     budget_policy_projection as _budget_policy_projection,
 )
 from src.storage.refresh_owner_wire import read_owner_response
+from src.storage.work_ledger_queries import ReadOnlyWorkView
 
 from .logger import log_native_refusal
 from .quick_scan_known_outcome_journal import (
@@ -22,7 +23,6 @@ from .quick_scan_known_outcome_journal import (
 )
 from .quick_scan_owner_refresh import OwnerRefreshRejected
 from .quick_scan_refresh_consent import OwnerConsentEndpoint, RefreshConsentClient
-from .quick_scan_refresh_inspect import ReadOnlyWorkView
 from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
 
 _logger = logging.getLogger(__name__)

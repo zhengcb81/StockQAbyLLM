@@ -180,3 +180,10 @@ The direct read dependency on the write-facade module remains open. Move the dur
 - [x] Route known-response resolution and retry lookups through one native read snapshot, sharing the original receipt, checkpoint, budget and lease validators. Preserve existing callers and response protocols.
 - [x] Verify historical fee and subject receipt remain unchanged after cold read. Compare the unchanged source scanner with the base inventory.
 - [ ] ROOT review and hosted comparison on this candidate. General refresh, the owner-control projection and saved research publication still use the legacy read facade. P3-01 and the full M10 exit remain open.
+
+## Shared native refresh and owner-control inspection
+
+- [x] Freeze a settled original attempt, checkpoint and controlled retry in an isolated native ledger. Run the original refresh and owner-controls entries with the writer and provider disabled.
+- [x] Give shared work-history queries and read-only ledger transactions a native ownership boundary. Retain both original published entry points and the writer's native transaction behavior.
+- [x] Move the original refresh policy, decision, exposure and continuation allocation queries to storage. Keep legitimate policy, identity, budget and evidence refusals, and the exact known and uncertain fee states.
+- [ ] ROOT independent review and dual-platform CI on the frozen candidate. The remaining 8-member and 6-member dependencies and full M10 installed validation stay open.

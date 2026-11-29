@@ -195,3 +195,9 @@ The known-response and retry read operations loaded a broad refresh query view t
 The decision evidence repository now opens one read-only native snapshot. Existing journal preflight shares the attempt, lease, resolution and checkpoint rules between reads and commands. Read-side checkpoint and dispatch proof use the same snapshot, and the storage budget owner validates the original policy for both decision and saved-publication inspection.
 
 The original decision facade leaves the existing 13-member source component. Three SQL findings in that facade disappear. The ratchet retains the smaller pre-existing component and removes only findings changed by the decision slice, with the scanner and source roots intact. Other refresh projections, legacy journal SQL and full P3-01 acceptance do not follow from this change.
+
+## The refresh preview loaded the writing ledger
+
+The public refresh query and owner-control route needed a read-only ledger snapshot, but their query base lived in the module for migration, write transactions, leases and dispatch. The original retained budget and owner control became unreadable without loading the writer. Direct SELECTs in the application also exposed unrelated budget, allocation and decision table layout.
+
+The shared native query base now belongs to storage. The existing writer consumes it and retains its write owner; the refresh, related read capabilities and owner-control CLI open the read-only native route. Native leaves select the original policy, decisions, exposure and allocation. The application computes the same business quote and control result from those readings. The original snapshot, registered successor, budget and retry semantics are preserved.

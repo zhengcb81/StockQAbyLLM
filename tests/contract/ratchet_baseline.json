@@ -230,7 +230,7 @@
     {
       "rule": "AT-01",
       "path": "src/utils/quick_scan_delivery_seal.py",
-      "signal": "import-cycle:src.utils.quick_scan_delivery_seal,src.utils.quick_scan_owner_budget_continuation,src.utils.quick_scan_owner_budget_continuation_v15,src.utils.quick_scan_owner_budget_permissions,src.utils.quick_scan_owner_refresh,src.utils.quick_scan_refresh_consent,src.utils.quick_scan_refresh_inspect,src.utils.quick_scan_research_intent,src.utils.quick_scan_research_session,src.utils.quick_scan_saved_research_publication,src.utils.quick_scan_work_store,src.utils.quick_scan_work_transport",
+      "signal": "import-cycle:src.utils.quick_scan_delivery_seal,src.utils.quick_scan_owner_budget_continuation,src.utils.quick_scan_owner_budget_continuation_v15,src.utils.quick_scan_research_intent,src.utils.quick_scan_research_session,src.utils.quick_scan_saved_research_publication,src.utils.quick_scan_work_store,src.utils.quick_scan_work_transport",
       "count": 1
     },
     {
@@ -783,12 +783,6 @@
       "count": 1,
       "path": "src/utils/quick_scan_work_store.py",
       "rule": "AT-02",
-      "signal": "private-alias:response_record"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_work_store.py",
-      "rule": "AT-02",
       "signal": "private-alias:result_delivery_record"
     },
     {
@@ -814,12 +808,6 @@
       "path": "src/utils/quick_scan_work_store.py",
       "rule": "AT-02",
       "signal": "private-alias:validate_safe_identifier"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_work_store.py",
-      "rule": "AT-02",
-      "signal": "private-alias:validate_schema"
     },
     {
       "count": 1,
@@ -1692,12 +1680,6 @@
       "signal": "deferred-import:src.utils.quick_scan_question_pack_journal"
     },
     {
-      "count": 2,
-      "path": "src/utils/quick_scan_owner_budget_continuation_v15.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_refresh_inspect"
-    },
-    {
       "count": 1,
       "path": "src/utils/quick_scan_owner_budget_continuation_v15.py",
       "rule": "AT-06",
@@ -2028,12 +2010,6 @@
       "signal": "deferred-import:src.utils.quick_scan_work_transport"
     },
     {
-      "count": 1,
-      "path": "src/utils/quick_scan_refresh_inspect.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_known_outcome_journal"
-    },
-    {
       "count": 3,
       "path": "src/utils/quick_scan_refresh_inspect.py",
       "rule": "AT-06",
@@ -2056,12 +2032,6 @@
       "path": "src/utils/quick_scan_refresh_inspect.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_owner_refresh_journal"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_refresh_inspect.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_work_control"
     },
     {
       "count": 1,
@@ -2274,12 +2244,6 @@
       "signal": "deferred-import:src.utils.quick_scan_saved_research_publication"
     },
     {
-      "count": 1,
-      "path": "src/utils/quick_scan_work_decision_inspect_cli.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_refresh_inspect"
-    },
-    {
       "count": 4,
       "path": "src/utils/quick_scan_work_store.py",
       "rule": "AT-06",
@@ -2304,7 +2268,7 @@
       "signal": "deferred-import:src.utils.quick_scan_external_journal"
     },
     {
-      "count": 8,
+      "count": 7,
       "path": "src/utils/quick_scan_work_store.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_known_outcome_journal"
@@ -2334,7 +2298,7 @@
       "signal": "deferred-import:src.utils.quick_scan_owner_refresh_api"
     },
     {
-      "count": 9,
+      "count": 7,
       "path": "src/utils/quick_scan_work_store.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_owner_refresh_journal"
@@ -2618,12 +2582,6 @@
     {
       "count": 1,
       "path": "src/utils/quick_scan_refresh_execution.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 14,
-      "path": "src/utils/quick_scan_refresh_inspect.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
     },

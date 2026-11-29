@@ -22,14 +22,18 @@ from src.storage.budget_journal import (
 from src.storage.work_schema_migrations import SchemaValidator
 
 
+def read_budget_policy(connection: SQLiteReadConnection, policy_id: str) -> sqlite3.Row | None:
+    row: sqlite3.Row | None = connection.execute(
+        "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
+    ).fetchone()
+    return row
+
+
 def validate_original_decision_policy(
     con: SQLiteReadConnection, policy: dict, physical: dict
 ) -> None:
     projected = budget_policy_projection(policy)
-    stored = con.execute(
-        "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?",
-        (projected["policy_id"],),
-    ).fetchone()
+    stored = read_budget_policy(con, projected["policy_id"])
     if (
         stored is None
         or stored["policy_snapshot_sha256"] != projected["policy_snapshot_sha256"]
@@ -56,9 +60,7 @@ def read_budget_status(
 ) -> dict:
     """Project the native fees without owning, replacing or settling any entry."""
     _safe(policy_id, "policy_id")
-    policy = connection.execute(
-        "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
-    ).fetchone()
+    policy = read_budget_policy(connection, policy_id)
     if policy is None:
         raise KeyError("unknown budget policy")
     totals = connection.execute(

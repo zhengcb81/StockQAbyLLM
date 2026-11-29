@@ -8,156 +8,29 @@ Approval/paid dispatch must separately recheck and reserve via original Q09.
 import copy
 import hashlib
 import json
-import sqlite3
 import time
-from contextlib import closing, contextmanager
+from contextlib import closing
 from pathlib import Path
-from typing import Callable, Iterator
 
-from src.interfaces.execution_evidence import ExecutionEvidenceSnapshot
-from src.interfaces.sqlite_reader import SQLiteReadConnection
-from src.storage.c06_observation_repo import assert_complete_observation_binding
-from src.storage.execution_evidence_repo import execution_snapshot
-from src.storage.sqlite_engine import ReadOnlySQLiteEngine
+from src.interfaces.quick_scan_work_values import budget_policy_projection
+from src.storage.refresh_inspection_repo import (
+    continuation_cell_is_allocated,
+    read_control_decision,
+    read_exposure_blockers,
+    read_exposure_capacity,
+    read_refresh_policy,
+    require_current_exposure_layout,
+)
+from src.storage.work_ledger_queries import (
+    READ_ONLY_VIEW_API_METHODS as READ_ONLY_VIEW_API_METHODS,
+)
+from src.storage.work_ledger_queries import ReadOnlyWorkView as ReadOnlyWorkView
 from src.storage.work_schema_base import (
     READ_ONLY_SCHEMA_VERSIONS as READ_ONLY_SCHEMA_VERSIONS,
 )
 from src.storage.work_schema_base import SCHEMA_VERSION as SCHEMA_VERSION
-from src.storage.work_schema_program import validate_read_only_layout
-from src.utils.quick_scan_refresh_admission_journal import read_record
 from src.utils.quick_scan_result_outbox import canonical_sha256
-from src.utils.quick_scan_work_store import (
-    WorkLedgerReadQueries,
-    budget_policy_projection,
-    validate_safe_identifier,
-)
-
-READ_ONLY_VIEW_API_METHODS = frozenset(
-    {
-        "assert_complete_observation_binding",
-        "checkpoint_record",
-        "connect",
-        "continuation_binding_snapshot",
-        "current_time",
-        "from_transaction",
-        "get_answer_checkpoint",
-        "get_attempt_response",
-        "get_quick_scan_budget_status",
-        "get_owner_refresh_binding",
-        "get_item",
-        "get_observation_context",
-        "get_registered_refresh_action",
-        "get_question_pack",
-        "get_research_visible_output",
-        "get_result_delivery",
-        "read_committed_question_pack",
-        "read_external_checkpoint_search",
-        "research_intents",
-        "list_result_delivery_events",
-        "get_standard_answer",
-        "get_attempt_transmission",
-        "list_delivery_revisions",
-        "list_result_ready_without_delivery",
-        "list_result_seal_candidates",
-        "list_result_deliveries",
-        "list_run_items",
-        "list_run_refs",
-        "list_attempts",
-        "list_events",
-        "find_work_items",
-        "get_subject_dispatch_receipt",
-        "inspection_transaction",
-        "item_in_transaction",
-        "owner_refresh_projection",
-        "response_for_checkpoint",
-        "response_record",
-        "snapshot",
-        "validate_schema",
-    }
-)
-
-
-class ReadOnlyWorkView(WorkLedgerReadQueries):
-    """Compose the owner queries with SQLite's native read-only connection."""
-
-    def __init__(self, path, *, clock: Callable[[], float] = time.time):
-        self.__engine = ReadOnlySQLiteEngine(path, validate_read_only_layout)
-        self.path = self.__engine.path
-        self._clock = clock
-        super().__init__(self.__engine.connect, self.__engine.connect_snapshot)
-
-    def connect(self):
-        return self.__engine.connect()
-
-    @contextmanager
-    def inspection_transaction(self) -> Iterator[SQLiteReadConnection]:
-        """Expose only the typed read port for a consistent native snapshot."""
-        with self.__engine.snapshot() as connection:
-            yield connection
-
-    @property
-    def ledger_ref(self) -> str:
-        return str(self.path)
-
-    @contextmanager
-    def snapshot(self) -> Iterator[ExecutionEvidenceSnapshot]:
-        """Read exported execution evidence without passing a connection to the caller."""
-        with execution_snapshot(self.__engine) as evidence:
-            yield evidence
-
-    @classmethod
-    def from_transaction(cls, path, connection):
-        """Bind read methods to a caller-owned transaction without taking ownership."""
-        view = cls(path)
-        view.__engine.borrow_transaction(connection)
-        return view
-
-    def current_time(self) -> float:
-        return self._clock()
-
-    def assert_complete_observation_binding(self, *args, **kwargs):
-        return assert_complete_observation_binding(*args, **kwargs)
-
-    def get_question_pack(self, pack_id: str) -> dict | None:
-        """Read the original pack without acquiring the writer's lock."""
-        return self.read_committed_question_pack(pack_id)
-
-    def get_registered_refresh_action(self, confirmation_id: str) -> dict | None:
-        """Read the original immutable action through its native journal reader."""
-        with closing(self.connect()) as connection:
-            result: dict | None = read_record(connection, confirmation_id)
-            return result
-
-    def continuation_binding_snapshot(
-        self, *, entity_id, question_ids, scope_bindings, comparison_refs=()
-    ):
-        """Read continuation rows and bindings atomically from the original ledger."""
-        refs = set(comparison_refs)
-        snapshot = ReadOnlyWorkView(self.path, clock=self._clock)
-        with snapshot.inspection_transaction():
-            rows = snapshot.owner_refresh_projection(
-                entity_id=entity_id,
-                question_ids=question_ids,
-                scope_bindings=scope_bindings,
-                include_owner_decisions=bool(refs),
-            )
-            result = {}
-            for qid, row in rows.items():
-                comparison = (
-                    row["status"] == "delivered"
-                    and row.get("retry_purpose") == "comparison"
-                    and (row["work_item_id"], row.get("retry_decision_id")) in refs
-                )
-                if (
-                    row["status"] not in {"pending", "leased", "uncertain", "result_ready"}
-                    and not comparison
-                ):
-                    continue
-                result[qid] = {
-                    "work": row,
-                    "binding_record": snapshot.get_owner_refresh_binding(row["work_item_id"]),
-                }
-            return result
+from src.utils.quick_scan_work_control import project_owner_control
 
 
 def delivery_scope_projection(path: Path, request: dict) -> dict:
@@ -445,33 +318,7 @@ def inspect_refresh(
         view.inspection_transaction() if _snapshot_view is None else closing(view.connect())
     )
     with connection_scope as connection:
-        stored = connection.execute(
-            "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?",
-            (request["policy_id"],),
-        ).fetchone()
-        if stored is None:
-            raise ValueError("refresh_executor_policy_unavailable")
-        if (
-            stored["policy_snapshot_sha256"] != normalized["policy_snapshot_sha256"]
-            or stored["policy_version"] != normalized["policy_version"]
-        ):
-            raise ValueError("refresh_executor_policy_changed")
-        comparisons = {
-            k: normalized[k]
-            for k in (
-                "currency",
-                "pricing_basis",
-                "pricing_ref",
-                "max_cost_micros",
-                "max_requests",
-                "max_cost_per_attempt_micros",
-                "max_in_flight_total",
-                "route_limits_json",
-            )
-        }
-        comparisons["quota_group_limits_json"] = normalized["group_limits_json"]
-        if any(stored[k] != v for k, v in comparisons.items()):
-            raise ValueError("refresh_executor_policy_changed")
+        stored = read_refresh_policy(connection, request["policy_id"], normalized)
         status = view.get_quick_scan_budget_status(request["policy_id"])
         work = view.owner_refresh_projection(
             entity_id=request["entity_id"],
@@ -479,11 +326,6 @@ def inspect_refresh(
             scope_bindings=bindings,
         )
         if schema_version in {"1.2.0", "1.3.0"}:
-            from src.utils.quick_scan_known_outcome_journal import (
-                read_owner_work_decision,
-            )
-            from src.utils.quick_scan_work_control import project_owner_control
-
             refs = request["work_decision_refs"]
             if not isinstance(refs, list) or not 1 <= len(refs) <= 500:
                 raise ValueError("refresh_control_refs_invalid")
@@ -501,13 +343,9 @@ def inspect_refresh(
                 all_refs.add(key)
                 item = view.item_in_transaction(connection, ref["work_item_id"])
                 qid = item["question_id"]
-                row = connection.execute(
-                    "SELECT * FROM quick_scan_owner_work_decision WHERE decision_id=? AND work_item_id=?",
-                    (ref["decision_id"], ref["work_item_id"]),
-                ).fetchone()
-                if row is None:
-                    raise ValueError("refresh_control_decision_missing")
-                document = read_owner_work_decision(view, connection, row)
+                document = read_control_decision(
+                    connection, work_item_id=ref["work_item_id"], decision_id=ref["decision_id"]
+                )
                 targeted = schema_version == "1.3.0"
                 checkpoint_recovery = (
                     document["request"].get("purpose") == "retry_unusable_checkpoint"
@@ -609,7 +447,7 @@ def inspect_refresh(
             max_http_requests=requests,
             budget_state_sha256=canonical_sha256(
                 dict(
-                    policy_sha256=stored["policy_snapshot_sha256"],
+                    policy_sha256=stored.policy_snapshot_sha256,
                     status=status,
                     work_items=work,
                     ledger_ref=canonical_sha256(str(view.path)),
@@ -622,21 +460,14 @@ def inspect_refresh(
             ),
         )
         if exposure_control is not None:
-            if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-                raise ValueError("owner_exposure_writer_schema_required")
+            require_current_exposure_layout(connection)
             from .quick_scan_owner_budget_continuation import (
                 risk_hold_total,
                 validate_retained_rows,
             )
 
             refs = validate_retained_rows(connection, exposure_control, request["policy_id"])
-            marks = ",".join("?" for _ in refs)
-            blockers = connection.execute(
-                "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=? AND status IN ('response_unpriced','failure_unpriced','outcome_uncertain') AND budget_attempt_id NOT IN ("  # nosec B608
-                + marks
-                + ")",
-                (request["policy_id"], *refs),
-            ).fetchone()[0]
+            blockers = read_exposure_blockers(connection, request["policy_id"], refs)
             risk_hold = risk_hold_total(
                 connection,
                 request["policy_id"],
@@ -647,14 +478,13 @@ def inspect_refresh(
             physical = len(exposure_control["cells"])
             max_new = min(requests, exposure_control["max_new_http_requests"])
             cell = exposure_control["cells"][0]
-            group_limits = json.loads(stored["quota_group_limits_json"])
-            route_limits = json.loads(stored["route_limits_json"])
-            capacities = connection.execute(
-                "SELECT COALESCE(SUM(in_flight),0),COALESCE(SUM(CASE WHEN quota_group=? THEN in_flight ELSE 0 END),0),COALESCE(SUM(CASE WHEN route_id=? THEN in_flight ELSE 0 END),0) FROM quick_scan_budget_attempt WHERE policy_id=?",
-                (cell["quota_group"], cell["route_id"], request["policy_id"]),
-            ).fetchone()
+            group_limits = json.loads(stored.quota_group_limits_json)
+            route_limits = json.loads(stored.route_limits_json)
+            capacities = read_exposure_capacity(
+                connection, request["policy_id"], cell["quota_group"], cell["route_id"]
+            )
             capacity_available = (
-                capacities[0] < stored["max_in_flight_total"]
+                capacities[0] < stored.max_in_flight_total
                 and capacities[1] < group_limits[cell["quota_group"]]
                 and capacities[2] < route_limits[cell["route_id"]]
             )
@@ -664,12 +494,8 @@ def inspect_refresh(
                 from .quick_scan_owner_budget_continuation_v15 import assert_independent
 
                 assert_independent(connection, exposure_control)
-            already_allocated = (
-                connection.execute(
-                    "SELECT 1 FROM quick_scan_owner_continuation_cell WHERE policy_id=? AND cell_key=?",
-                    (request["policy_id"], cell_key(cell)),
-                ).fetchone()
-                is not None
+            already_allocated = continuation_cell_is_allocated(
+                connection, request["policy_id"], cell_key(cell)
             )
 
             quote.update(
@@ -691,7 +517,7 @@ def inspect_refresh(
             work_items=work,
             ledger_budget_sha256=canonical_sha256(
                 dict(
-                    policy_sha256=stored["policy_snapshot_sha256"],
+                    policy_sha256=stored.policy_snapshot_sha256,
                     status=status,
                     ledger_ref=canonical_sha256(str(view.path)),
                 )

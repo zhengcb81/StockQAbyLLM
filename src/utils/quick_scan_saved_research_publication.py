@@ -19,6 +19,7 @@ from typing import Callable
 from src.storage import research_checkpoint_repo
 from src.storage.attempt_repo import read_final_checkpoint_response
 from src.storage.budget_ledger_repo import validate_original_decision_policy
+from src.storage.work_ledger_queries import ReadOnlyWorkView
 from src.utils.quick_scan_component_api import supports_public_api_operations
 
 from .quick_scan_known_outcome_journal import (
@@ -30,7 +31,6 @@ from .quick_scan_known_outcome_journal import (
 from .quick_scan_owner_budget_continuation_v15 import (
     api_owner_budget_continuation_v15_read_view as _read_view,
 )
-from .quick_scan_refresh_inspect import ReadOnlyWorkView
 from .quick_scan_research_intent import (
     api_research_intent_get_response as get_intent_response,
 )

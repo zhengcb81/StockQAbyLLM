@@ -4,6 +4,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+from src.interfaces.quick_scan_work_values import WorkConflictError
+from src.storage.work_ledger_queries import ReadOnlyWorkView
 from src.utils.logger import (
     ObservedArgumentParser,
     native_cli_exit,
@@ -16,7 +18,6 @@ from .quick_scan_work_decision_inspect import (
     derive_work_decision,
     inspect_work_decision,
 )
-from .quick_scan_work_store import WorkConflictError
 
 
 @observed_command
@@ -49,8 +50,6 @@ def main(argv=None):
                 "scope_bindings",
             }:
                 raise ValueError("owner_control_projection_request_invalid")
-            from .quick_scan_refresh_inspect import ReadOnlyWorkView
-
             view = ReadOnlyWorkView(args.ledger)
             rows = view.owner_refresh_projection(**query, include_owner_decisions=True)
             print(

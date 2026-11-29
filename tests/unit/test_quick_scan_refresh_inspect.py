@@ -511,3 +511,113 @@ def test_public_original_action_reader_uses_native_journal_without_writes(tmp_pa
     assert view.get_registered_refresh_action(confirmation_id) == expected
     assert ledger.path.read_bytes() == before
     assert sorted(p.name for p in tmp_path.iterdir()) == files
+
+
+def test_cold_refresh_and_owner_controls_restore_paid_original_without_workstore(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    from tests.unit.test_quick_scan_known_outcome import immutable
+    from tests.unit.test_unusable_checkpoint_retry import controlled_successor_fixture
+
+    ledger, _, old, decision, _, _, policy = controlled_successor_fixture(tmp_path)
+    qid = old["question_id"]
+    query = {
+        "entity_id": old["entity_id"],
+        "question_ids": [qid],
+        "scope_bindings": {qid: {"scope": old["scope"], "scope_id": old["scope_id"]}},
+    }
+    route = policy["routes"][0]
+    request = dict(
+        query,
+        policy_id=policy["policy_id"],
+        route_id=route["id"],
+        provider_config_ref=route["provider_config_ref"],
+        model=route["model"],
+    )
+    query_file = tmp_path / "query.json"
+    query_file.write_text(json.dumps(query), encoding="utf-8")
+    policy_file = tmp_path / "policy.json"
+    policy_file.write_text(json.dumps(policy), encoding="utf-8")
+
+    physical_before = immutable(ledger)
+    budget_before = ledger.get_quick_scan_budget_status(policy["policy_id"])
+    database_before = ledger.path.read_bytes()
+    assert (
+        budget_before["spent_micros"]
+        == decision["request"]["physical"]["actual_cost_micros"]
+        == 20000
+    )
+    assert budget_before["requests"] == 1
+
+    command = """
+import importlib.abc
+import json
+import socket
+import sqlite3
+import sys
+
+class BlockWriteOwners(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'src.utils.quick_scan_work_store' or fullname.startswith('src.providers'):
+            raise AssertionError('refresh loaded a write-side dependency: ' + fullname)
+
+connect = sqlite3.connect
+def read_only(database, *args, **kwargs):
+    if database != ':memory:':
+        assert kwargs.get('uri') and str(database).endswith('?mode=ro'), database
+    return connect(database, *args, **kwargs)
+
+def no_writer(*args, **kwargs):
+    raise AssertionError('inspection attempted to construct a writer or open a socket')
+
+sys.meta_path.insert(0, BlockWriteOwners())
+sqlite3.connect = read_only
+socket.create_connection = no_writer
+from src.storage.sqlite_engine import WriteSQLiteEngine
+WriteSQLiteEngine.__init__ = no_writer
+
+from src.utils.quick_scan_refresh_inspect import inspect_refresh
+from src.utils.quick_scan_work_decision_inspect_cli import main as owner_controls
+
+fixture = json.load(sys.stdin)
+quote = inspect_refresh(fixture['path'], fixture['request'], policy=fixture['policy'], schema_version='1.1.0')
+print(json.dumps(quote))
+raise SystemExit(owner_controls([
+    '--ledger', fixture['path'], '--policy', fixture['policy_file'],
+    '--owner-controls', fixture['query_file'],
+]))
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", command],
+        input=json.dumps(
+            dict(
+                path=str(ledger.path),
+                request=request,
+                policy=policy,
+                query_file=str(query_file),
+                policy_file=str(policy_file),
+            )
+        ),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert result.returncode == 0, result.stderr
+    quote, controls = map(json.loads, result.stdout.splitlines())
+    assert quote["work_items"][qid]["work_item_id"] == old["work_item_id"]
+    assert quote["quote"]["max_http_requests"] == budget_before["max_requests"] - 1
+    assert quote["quote"]["max_cost_micros"] == (
+        budget_before["max_cost_micros"] - budget_before["spent_micros"]
+    )
+    assert controls["rows"][qid]["retry_decision_id"] == decision["decision_id"]
+    assert controls["rows"][qid]["target_generation"] == 2
+    assert quote["API_requests"] == controls["API_requests"] == controls["database_writes"] == 0
+    assert quote["reservation_created"] is False
+    assert "physical" not in result.stdout and "description" not in result.stdout
+    assert ledger.path.read_bytes() == database_before
+    assert immutable(ledger) == physical_before
+    assert ledger.get_quick_scan_budget_status(policy["policy_id"]) == budget_before
