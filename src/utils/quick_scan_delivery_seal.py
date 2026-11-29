@@ -14,40 +14,40 @@ improved stays exactly as it was written.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol
 
+from src.interfaces.quick_scan_work_values import LeaseFencedError, WorkConflictError
+from src.interfaces.quick_scan_work_values import send_intent_iso
 from src.interfaces.quick_scan_work_values import send_intent_iso as _send_intent_iso
-from src.interfaces.quick_scan_work_values import unmapped_run_scan_pairs
+from src.storage.research_delivery_authority import require_saved_publication_authority
 from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_c06_adapter import (
     MissingC06Fields,
     build_c06_package,
-    build_complete_c06_package,
 )
 from src.utils.quick_scan_c06_authority import (
     AUTHORITY_SCHEMA_VERSION_V2,
     authority_adapter_input,
 )
-from src.utils.quick_scan_observation_context import (
-    bind_context_to_work_item,
-    validate_resumed_context_compatibility,
+from src.utils.quick_scan_delivery_package import BLOCK_ADAPTER as BLOCK_ADAPTER
+from src.utils.quick_scan_delivery_package import BLOCK_ATTEMPT as BLOCK_ATTEMPT
+from src.utils.quick_scan_delivery_package import BLOCK_CONTEXT as BLOCK_CONTEXT
+from src.utils.quick_scan_delivery_package import (
+    BLOCK_CONTEXT_CONFLICT as BLOCK_CONTEXT_CONFLICT,
 )
-from src.utils.quick_scan_work_store import (
-    LeaseFencedError,
-    QuickScanWorkStore,
-    WorkConflictError,
+from src.utils.quick_scan_delivery_package import BLOCK_RECEIPT as BLOCK_RECEIPT
+from src.utils.quick_scan_delivery_package import BLOCK_RUN_SCAN as BLOCK_RUN_SCAN
+from src.utils.quick_scan_delivery_package import (
+    BLOCK_STANDARD_ANSWER as BLOCK_STANDARD_ANSWER,
+)
+from src.utils.quick_scan_delivery_package import (
+    CheckpointPackageReader,
+    build_complete_checkpoint_package,
 )
 
 logger = get_logger(__name__)
 
 BLOCK_AUTHORITY = "c06_authority_unavailable"
-BLOCK_ADAPTER = "c06_adapter_missing_fields"
-BLOCK_CONTEXT = "c06_observation_context_unavailable"
-BLOCK_CONTEXT_CONFLICT = "c06_observation_context_conflict"
-BLOCK_RUN_SCAN = "c06_run_scan_unbound"
-BLOCK_STANDARD_ANSWER = "c06_standard_answer_unavailable"
-BLOCK_ATTEMPT = "c06_attempt_send_intent_unavailable"
-BLOCK_RECEIPT = "c06_durable_response_unavailable"
 HISTORICAL_READONLY = "historical_package_readonly"
 
 __all__ = [
@@ -67,98 +67,23 @@ __all__ = [
 ]
 
 
-def _complete_package(
-    store: QuickScanWorkStore,
-    work_item_id: str,
-    authority: dict[str, Any],
-) -> tuple[dict[str, Any] | None, str | None]:
-    """Build the complete package for one checkpoint, or name the missing input."""
-    checkpoint = store.get_answer_checkpoint(work_item_id, allow_research=True)
-    if checkpoint is None:
-        return None, BLOCK_ADAPTER
-    stored = store.get_observation_context(work_item_id)
-    if stored is None:
-        return None, BLOCK_CONTEXT
-    if stored["context_sha256"] != authority.get("observation_context_sha256"):
-        current_context = authority.get("observation_context")
-        current_sha256 = authority.get("observation_context_sha256")
-        if not isinstance(current_context, dict) or not isinstance(current_sha256, str):
-            return None, BLOCK_CONTEXT_CONFLICT
-        try:
-            validate_resumed_context_compatibility(
-                stored["context"],
-                current_context,
-                original_sha256=stored["context_sha256"],
-                current_sha256=current_sha256,
-            )
-        except ValueError:
-            return None, BLOCK_CONTEXT_CONFLICT
-    standard = store.get_standard_answer(work_item_id)
-    if standard is None:
-        return None, BLOCK_STANDARD_ANSWER
-    item = store.get_item(work_item_id)
-    try:
-        bound = bind_context_to_work_item(
-            stored["context"], work_item=item, question_id=item["question_id"]
-        )
-    except ValueError as error:
-        log_caught_failure(logger, error, 30, "封存上下文绑定拒绝（%s）：%s", work_item_id, error)
-        return None, BLOCK_CONTEXT
-    # QR2B shared gate: the frozen run/scan labels of this context must be
-    # part of the durable mapping this work item's actual attempts were
-    # recorded under — verified here, never re-labelled to fit. The exact
-    # same rule guards prepare/supersede in the work store.
-    run_refs = {(row["run_id"], row["scan_id"]) for row in store.list_run_refs(work_item_id)}
-    if unmapped_run_scan_pairs(stored["context"], run_refs):
-        logger.warning(
-            "封存 run/scan 绑定拒绝（%s）：冻结 run/scan 未映射到该 work 的实际执行",
-            work_item_id,
-        )
-        return None, BLOCK_RUN_SCAN
-    try:
-        transmission = store.get_attempt_transmission(checkpoint["attempt_id"])
-    except KeyError:
-        return None, BLOCK_ATTEMPT
-    started_at = _send_intent_iso(
-        transmission.get("send_intent_at"),
-        preserve_precision=stored["context"]["schema"]
-        == "stockqa.quick_scan_observation_context/2.0.0",
-    )
-    if started_at is None:
-        return None, BLOCK_ATTEMPT
-    durable_response = None
-    if bound["metadata"]["schema_version"] == "1.2.0":
-        try:
-            durable_response = store.get_attempt_response(checkpoint["attempt_id"])
-        except ValueError:
-            return None, BLOCK_RECEIPT
-        if durable_response is None:
-            return None, BLOCK_RECEIPT
-    provenance = checkpoint["payload"]["provenance"]
-    # get_answer_checkpoint has revalidated this summary against its actual intent.
-    answer_sources = list(
-        dict.fromkeys(
-            list(provenance.get("source_urls") or [])
-            + [r["source_url"] for r in provenance.get("provided_context_sources", [])]
-        )
-    )
-    try:
-        package = build_complete_c06_package(
-            checkpoint["payload"],
-            authority=authority_adapter_input(authority),
-            context=bound,
-            standard_answer=standard["answer"],
-            started_at=started_at,
-            durable_response=durable_response,
-            answer_source_urls=answer_sources,
-        )
-    except MissingC06Fields as error:
-        log_caught_failure(logger, error, 30, "完整 C06 封存拒绝（%s）：%s", work_item_id, error)
-        return None, BLOCK_ADAPTER
-    return package, None
+class DeliverySealWork(CheckpointPackageReader, Protocol):
+    def now(self) -> float: ...
+    def get_result_delivery(self, work_item_id: str) -> dict | None: ...
+    def mark_result_delivery_blocked(self, work_item_id: str, reason_code: str) -> dict: ...
+    def prepare_result_delivery(
+        self,
+        work_item_id: str,
+        package: dict,
+        *,
+        publisher_authority: object = None,
+    ) -> dict: ...
+    def supersede_result_delivery(self, work_item_id: str, package: dict) -> dict: ...
+    def list_delivery_revisions(self, work_item_id: str) -> list[dict]: ...
+    def list_result_seal_candidates(self) -> list[str]: ...
 
 
-def _block(store: QuickScanWorkStore, work_item_id: str, reason_code: str) -> dict[str, Any]:
+def _block(store: DeliverySealWork, work_item_id: str, reason_code: str) -> dict[str, Any]:
     record = store.mark_result_delivery_blocked(work_item_id, reason_code)
     logger.warning("C06 封存阻断（%s）：%s", work_item_id, reason_code)
     return {
@@ -183,7 +108,7 @@ def _sealed_outcome(work_item_id: str, record: dict[str, Any], action: str) -> d
 
 
 def seal_result_delivery(
-    store: QuickScanWorkStore,
+    store: DeliverySealWork,
     work_item_id: str,
     *,
     authority: dict[str, Any] | None,
@@ -201,10 +126,6 @@ def seal_result_delivery(
 
     checkpoint = store.get_answer_checkpoint(work_item_id, allow_research=True)
     if checkpoint is not None and checkpoint["checkpoint_schema_version"] == 3:
-        from .quick_scan_saved_research_publication import (
-            require_saved_publication_authority,
-        )
-
         require_saved_publication_authority(
             checkpoint["payload"]["publication"], publisher_authority, clock=store.now
         )
@@ -215,7 +136,7 @@ def seal_result_delivery(
         AUTHORITY_SCHEMA_VERSION_V2,
         "3.0.0",
     }:
-        package, missing = _complete_package(store, work_item_id, authority)
+        package, missing = build_complete_checkpoint_package(store, work_item_id, authority)
         if package is None or missing is not None:
             reason = missing or BLOCK_ADAPTER
             if not sealed or existing is None:
@@ -311,7 +232,7 @@ def seal_result_delivery(
 
 
 def get_matching_sealed_delivery(
-    store: QuickScanWorkStore, work_item_id: str, *, authority: dict[str, Any] | None
+    store: DeliverySealWork, work_item_id: str, *, authority: dict[str, Any] | None
 ) -> dict[str, Any] | None:
     """Read an existing ready/terminal package only if it meets this seal target.
 
@@ -328,7 +249,7 @@ def get_matching_sealed_delivery(
         "3.0.0",
     }:
         try:
-            expected, missing = _complete_package(store, work_item_id, authority)
+            expected, missing = build_complete_checkpoint_package(store, work_item_id, authority)
         except (ValueError, WorkConflictError, LeaseFencedError):
             return None
         if (
@@ -341,7 +262,7 @@ def get_matching_sealed_delivery(
 
 
 def seal_pending_deliveries(
-    store: QuickScanWorkStore,
+    store: DeliverySealWork,
     *,
     authority: dict[str, Any] | None,
     limit: int = 100,
@@ -421,8 +342,8 @@ def seal_pending_deliveries(
 
 # Additive, versioned owner exports for cross-module consumers.
 MODULE_API_PROTOCOL = "stockqa.utils-quick_scan_delivery_seal-module/1.0.0"
-api_delivery_seal_complete_package = _complete_package
-api_delivery_seal_send_intent_iso = _send_intent_iso
+api_delivery_seal_complete_package = build_complete_checkpoint_package
+api_delivery_seal_send_intent_iso = send_intent_iso
 MODULE_API_EXPORTS = frozenset(
     set(globals().get("MODULE_API_EXPORTS", ()))
     | {"api_delivery_seal_complete_package", "api_delivery_seal_send_intent_iso"}

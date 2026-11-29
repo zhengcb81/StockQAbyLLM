@@ -194,3 +194,11 @@ The direct read dependency on the write-facade module remains open. Move the dur
 - [x] Verify original intent, work membership, native receipt, provided context and stored output in one native read snapshot. Preserve the sender's existing duplicate-send protection through the same read capability.
 - [x] Resolve original visible output from the schema that was actually written. Preserve v23–v25 reads and current recovery-table verification without migrating or rewriting the archive. Preserve unknown accounting state.
 - [ ] Independent review and exact hosted CI. The residual 8-member and 6-member components and full installed M10 exit stay open.
+
+## Native delivery preparation and publisher separation
+
+- [x] Reproduce normal C06 dispatch depending on the unrelated saved-publication workflow even with no saved publisher or fresh provider.
+- [x] Let the storage owner prepare, block, revise and address an immutable package. Preserve the facade and original transactions, frozen provenance, ACK and budget behavior.
+- [x] Make both workflows consume one complete package builder on a read evidence port. Validate native checkpoint publisher grants without loading publication composition.
+- [x] Pass native hard-stop and same-ACK recovery, old-head rejection, paid saved-publication and grant revocation, and the unchanged source ratchet.
+- [ ] Independent review and exact hosted CI. Two remaining six-member native workflow cycles and installed M10 validation are tracked independently.

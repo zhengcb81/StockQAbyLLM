@@ -259,3 +259,46 @@ def test_require_publisher_without_a_checkpoint_returns_none(owned_store):
 
     with closing(owned_store._connect()) as connection:
         assert require_publisher(owned_store, connection, "WORK_missing", object()) is None
+
+
+def test_published_delivery_still_uses_original_grant_at_send_intent(owned_store):
+    from src.utils.quick_scan_saved_research_publication import publish_saved_research
+    from src.utils.quick_scan_work_store import WorkConflictError
+
+    bundle, authority = source_inputs()
+    owner = synthetic_authority()
+    published = publish_saved_research(
+        owned_store,
+        bundle,
+        sdk_id="4d46a825-728f-4372-8947-26ec3737ff3f",
+        idempotency_key="exact-archive-delivery",
+        owner_authority=owner,
+        c06_authority=authority,
+    )
+    work_id = published["work_item_ids"][0]
+    ready = owned_store.get_result_delivery(work_id)
+    with closing(owned_store.connect()) as connection:
+        before = [
+            tuple(row)
+            for row in connection.execute(
+                "SELECT * FROM quick_scan_budget_attempt ORDER BY budget_attempt_id"
+            )
+        ]
+    owner.revoked = True
+    with pytest.raises(ValueError, match="synthetic_current_permission_revoked"):
+        owned_store.begin_result_delivery(work_id, publisher_authority=owner)
+    assert owned_store.get_result_delivery(work_id) == ready
+
+    owner.revoked = False
+    permit = owned_store.begin_result_delivery(work_id, publisher_authority=owner)
+    assert permit["state"] == "send_uncertain"
+    assert permit["request_bytes"] == ready["package_bytes"]
+    with pytest.raises(WorkConflictError, match="not safely dispatchable"):
+        owned_store.begin_result_delivery(work_id, publisher_authority=owner)
+    with closing(owned_store.connect()) as connection:
+        assert [
+            tuple(row)
+            for row in connection.execute(
+                "SELECT * FROM quick_scan_budget_attempt ORDER BY budget_attempt_id"
+            )
+        ] == before

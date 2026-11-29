@@ -622,3 +622,77 @@ def test_prepare_refuses_a_forged_complete_observation_before_any_head_exists(
     record = store.prepare_result_delivery(work_item_id, package)
     assert record["state"] == "ready"
     assert store.list_delivery_revisions(work_item_id)[0]["revision"] == 1
+
+
+def test_complete_delivery_recovers_after_dispatch_commit_without_publication_workflow(tmp_path):
+    import subprocess
+    import sys
+
+    store, item, checkpoint, _ = _checkpointed(tmp_path)
+    work_id = item["work_item_id"]
+    authority = _v2_authority(tmp_path)
+    original = store.get_attempt_response(checkpoint["attempt_id"])
+    program = """
+import importlib.abc
+import json
+import os
+import socket
+import sys
+from pathlib import Path
+
+class NoPublicationWorkflow(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'src.utils.quick_scan_saved_research_publication' or fullname.startswith('src.providers'):
+            raise AssertionError('delivery loaded unrelated workflow: ' + fullname)
+
+def no_network(*args, **kwargs):
+    raise AssertionError('fixture delivery does not open a socket')
+
+sys.meta_path.insert(0, NoPublicationWorkflow())
+socket.create_connection = no_network
+from src.utils.quick_scan_delivery_seal import seal_result_delivery
+from src.utils.quick_scan_work_store import QuickScanWorkStore
+
+inputs = json.load(sys.stdin)
+store = QuickScanWorkStore.for_existing_ledger(Path(inputs['ledger']))
+work_id = inputs['work_id']
+assert seal_result_delivery(store, work_id, authority=inputs['authority'])['revision'] == 1
+store.bind_result_delivery_consumer(work_id, inputs['consumer'], source_ref=inputs['source_ref'])
+dispatch = store.begin_result_delivery(work_id)
+assert dispatch['request_bytes'] == dispatch['package_bytes']
+assert dispatch['state'] == 'send_uncertain'
+os._exit(73)
+"""
+    child = subprocess.run(
+        [sys.executable, "-B", "-c", program],
+        input=json.dumps(
+            dict(
+                ledger=str(store.path),
+                work_id=work_id,
+                authority=authority,
+                consumer=CONSUMER,
+                source_ref=CONSUMER_SOURCE,
+            )
+        ),
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=30,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert child.returncode == 73, child.stderr
+    reopened = QuickScanWorkStore.for_existing_ledger(store.path)
+    retained = reopened.get_result_delivery(work_id)
+    assert retained["state"] == "send_uncertain"
+    with pytest.raises(WorkConflictError, match="not safely dispatchable"):
+        reopened.begin_result_delivery(work_id)
+    ack = _ack(retained, ack_id="ack_after_native_stop")
+    settled = reopened.apply_result_delivery_ack(work_id, ack)
+    assert settled["state"] == "delivered"
+    assert reopened.apply_result_delivery_ack(work_id, ack)["ack_sha256"] == settled["ack_sha256"]
+    assert reopened.get_attempt_response(checkpoint["attempt_id"]) == original
+    assert [event["event_type"] for event in reopened.list_result_delivery_events(work_id)] == [
+        "package_prepared",
+        "send_intent",
+        "accepted",
+    ]

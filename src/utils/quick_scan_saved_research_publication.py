@@ -14,17 +14,23 @@ import uuid
 from contextlib import closing
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Callable
 
 from src.storage import research_checkpoint_repo
 from src.storage.attempt_repo import read_final_checkpoint_response
 from src.storage.budget_ledger_repo import validate_original_decision_policy
+from src.storage.research_delivery_authority import (
+    require_checkpoint_publisher,
+)
+from src.storage.research_delivery_authority import (
+    require_saved_publication_authority as require_saved_publication_authority,
+)
 from src.storage.research_intent_repo import (
     read_original_intent_response,
     research_intent_hashes_for_sdk,
 )
 from src.storage.work_ledger_queries import ReadOnlyWorkView
 from src.utils.quick_scan_component_api import supports_public_api_operations
+from src.utils.quick_scan_delivery_package import build_complete_checkpoint_package
 
 from .quick_scan_known_outcome_journal import (
     api_known_outcome_journal_authorize as _authorize,
@@ -349,14 +355,10 @@ def publish_saved_research(
             )
             saved.append(wid)
         # Native checkpoints and sealed outbox items commit as one group.
-        from .quick_scan_delivery_seal import (
-            api_delivery_seal_complete_package as _complete_package,
-        )
-
         view = ReadOnlyWorkView.from_transaction(store.path, con)
         packages = []
         for wid in saved:
-            package, missing = _complete_package(view, wid, c06_authority)
+            package, missing = build_complete_checkpoint_package(view, wid, c06_authority)
             if missing or package is None:
                 _reject("complete_publication_package_unavailable")
             delivered = store.get_result_delivery(wid)
@@ -393,48 +395,14 @@ def publish_saved_research(
 
 
 def require_publisher(store, connection, work_item_id, authority, *, preauthorized_grant=None):
-    row = connection.execute(
-        "SELECT payload_json,checkpoint_schema_version FROM answer_checkpoint WHERE work_item_id=?",
-        (work_item_id,),
-    ).fetchone()
-    if row is None or row["checkpoint_schema_version"] != 3:
-        return None
-    payload = strict_json_loads(row["payload_json"])
-    return require_saved_publication_authority(
-        payload["publication"],
+    """Compatibility entry for callers using the original ledger facade."""
+    return require_checkpoint_publisher(
+        connection,
+        work_item_id,
         authority,
         clock=store.now,
         preauthorized_grant=preauthorized_grant,
     )
-
-
-def require_saved_publication_authority(
-    publication: dict,
-    authority: object,
-    *,
-    clock: Callable[[], float],
-    preauthorized_grant: dict | None = None,
-) -> dict:
-    """Check the owner grant of a previously validated original publication."""
-    request: dict = publication["request"]
-    if preauthorized_grant is not None:
-        # Inside the publishing transaction the publisher was already authorized
-        # for this exact request. A fresh owner round-trip here would spawn a
-        # reader while this connection holds the write lock, so compare against
-        # the grant that is being committed instead.
-        stored = publication["grant"]
-        if preauthorized_grant != stored or stored.get("request_sha256") != canonical_sha256(
-            request
-        ):
-            _reject("current_publisher_authority_changed")
-        confirmation = getattr(authority, "confirmation_id", None)
-        if confirmation is not None and stored.get("confirmation_id") != confirmation:
-            _reject("current_publisher_authority_changed")
-        return request
-    grant = _authorize(authority, request, clock())
-    if grant != publication["grant"]:
-        _reject("current_publisher_authority_changed")
-    return request
 
 
 def derive_publication_inspection(path, intent, *, policy, task_path, deployment):
