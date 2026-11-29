@@ -974,6 +974,28 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#original-research-proof-was-implemented-in-the-sender" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Original research proof was implemented in the sender
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#delivery-could-not-dispatch-without-saved-publication-composition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Delivery could not dispatch without saved-publication composition
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1140,6 +1162,12 @@
 <h2 id="the-refresh-preview-loaded-the-writing-ledger">The refresh preview loaded the writing ledger<a class="headerlink" href="#the-refresh-preview-loaded-the-writing-ledger" title="Permanent link">&para;</a></h2>
 <p>The public refresh query and owner-control route needed a read-only ledger snapshot, but their query base lived in the module for migration, write transactions, leases and dispatch. The original retained budget and owner control became unreadable without loading the writer. Direct SELECTs in the application also exposed unrelated budget, allocation and decision table layout.</p>
 <p>The shared native query base now belongs to storage. The existing writer consumes it and retains its write owner; the refresh, related read capabilities and owner-control CLI open the read-only native route. Native leaves select the original policy, decisions, exposure and allocation. The application computes the same business quote and control result from those readings. The original snapshot, registered successor, budget and retry semantics are preserved.</p>
+<h2 id="original-research-proof-was-implemented-in-the-sender">Original research proof was implemented in the sender<a class="headerlink" href="#original-research-proof-was-implemented-in-the-sender" title="Permanent link">&para;</a></h2>
+<p>V15 exposure and saved-research publication loaded the module that binds and dispatches a research intent. They only needed the original member, pack, receipt and output evidence. An independent failure appeared on the original schema 24 exposure archive because its read path unconditionally accessed the recovery table introduced in version 27.</p>
+<p>The native ledger now verifies original proof in one snapshot independently of the sender. Retention and the publication read operation reuse the same evidence, including validated original membership, payload and receipt hashes. Publication checks the original selected request and policy on that snapshot. Version 23–25 visible output retains the same original evidence validation without scanning for an absent recovery table. Current ledgers still reject ambiguous or inconsistent evidence across both sources. The original authority, dispatch, settlement and source binding rules continue to apply.</p>
+<h2 id="delivery-could-not-dispatch-without-saved-publication-composition">Delivery could not dispatch without saved-publication composition<a class="headerlink" href="#delivery-could-not-dispatch-without-saved-publication-composition" title="Permanent link">&para;</a></h2>
+<p>The ordinary complete package sealed correctly, but an actual public send-intent transition always imported the saved research publication workflow. The writer wanted only the proof for a saved checkpoint when one existed. Saved publication also entered the higher sealing workflow to assemble a package. Those two reverse dependencies tied normal delivery, saved publication and the WorkStore to the same component.</p>
+<p>Preparation, block, revision and consumer binding now belong to the native delivery preparation owner. Saved-publisher evidence uses the original checkpoint validator directly, and the native dispatch path no longer loads the publication workflow. The same complete package builder reads only checkpoint evidence through a declared port. Existing authority rules still apply to saved research. Ordinary C06 operations require no related workflow. The same successful send intent recovers the original package and settles the same ACK once.</p>
 
 
 
