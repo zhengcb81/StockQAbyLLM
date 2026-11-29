@@ -457,7 +457,6 @@ def test_company_provider_assembly_binds_the_original_policy_once(tmp_path):
 def test_company_run_preflight_stops_before_sources_without_stable_question_file():
     from unittest.mock import Mock
 
-    from src.core.models import Question
     from src.runners.company_run_io import prepare_company_run_inputs
 
     sources = Mock(side_effect=AssertionError("source files must not be opened"))
@@ -468,7 +467,6 @@ def test_company_run_preflight_stops_before_sources_without_stable_question_file
             require_search=True,
             identity_payload=None,
             authority_path=None,
-            question_type=Question,
             make_json_config=sources,
             make_plain_config=sources,
             read_bound_manifest=sources,
@@ -476,6 +474,44 @@ def test_company_run_preflight_stops_before_sources_without_stable_question_file
             logger=Mock(),
         )
     sources.assert_not_called()
+
+
+def test_company_run_preflight_passes_the_loaded_question_objects_to_manifest(tmp_path):
+    import json
+    import logging
+
+    from src.config.json_config_manager import JSONConfigManager
+    from src.runners.company_run_io import prepare_company_run_inputs
+
+    inputs = tmp_path / "questions.json"
+    inputs.write_text(
+        json.dumps({"questions": [{"question_id": "Q1", "text": "Revenue source"}]}),
+        encoding="utf-8",
+    )
+    manifest = {"question_count": 1, "manifest_sha256": "a" * 64}
+    loaded = []
+
+    def read_manifest(questions):
+        loaded.extend(questions)
+        return manifest
+
+    prepared = prepare_company_run_inputs(
+        config_path=str(inputs),
+        config_format="json",
+        require_search=True,
+        identity_payload={"identity_snapshot_sha256": "b" * 64},
+        authority_path=None,
+        make_json_config=JSONConfigManager,
+        make_plain_config=Mock(
+            side_effect=AssertionError("manifest asks for structured questions")
+        ),
+        read_bound_manifest=read_manifest,
+        read_authority=lambda *_args, **_kwargs: None,
+        logger=logging.getLogger(__name__),
+    )
+    assert prepared.manifest is manifest
+    assert loaded[0] is prepared.questions[0]
+    assert loaded[0].question_id == "Q1"
 
 
 def test_partial_company_result_publishes_original_scope_and_returns_failed_status(tmp_path):

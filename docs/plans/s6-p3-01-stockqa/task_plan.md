@@ -105,3 +105,9 @@ Continue dependency direction at the original refresh admission input boundary, 
 The original refresh admission consumes the frozen identity bytes directly through the same native reader as the company CLI. The versioned task API binds to its task factory, which receives StockQA's actual context contract and uses the independent peer API connector.
 
 Continue with cold result-evidence projection currently importing the transport execution module. Preserve the legacy live result path through its existing caller adapter. The remaining runtime cycle, storage split, complete release verification and final M10 exit stay open.
+
+## Cold original evidence and main entry
+
+The core projects result evidence through the actual original read port without importing transport execution. The live transport still resolves its admitted work before calling the shared projection. The native read-only ledger can verify the original attempt and external-use proof within one snapshot.
+
+The main company preflight now imports the canonical Question model from its newly independent core boundary. Continue with the remaining dependency from read-only quote policy to the full registration service and the remaining M10 release conditions.

@@ -9,12 +9,13 @@ from logging import Logger
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from src.core.models import Question
 from src.storage.atomic_output import atomic_write_text
 
 if TYPE_CHECKING:
     from src.config.config_provider import ConfigProvider
     from src.config.json_config_manager import JSONConfigManager
-    from src.core.models import QABatchResult, Question
+    from src.core.models import QABatchResult
     from src.core.qa_engine import QAEngine
     from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
     from src.interfaces.quick_scan_result_proof import QuickScanResultProofPort
@@ -35,7 +36,6 @@ def prepare_company_run_inputs(
     require_search: bool,
     identity_payload: dict[str, Any] | None,
     authority_path: str | None,
-    question_type: type[Question],
     make_json_config: Callable[[str], JSONConfigManager],
     make_plain_config: Callable[[str], ConfigProvider],
     read_bound_manifest: Callable[[list[Question]], dict[str, Any]] | None,
@@ -49,8 +49,7 @@ def prepare_company_run_inputs(
             raise ValueError("--require-search要求JSON题目文件中的显式question_id")
         questions = make_json_config(config_path).load_question_items()
         if any(
-            not isinstance(question, question_type) or not question.question_id
-            for question in questions
+            not isinstance(question, Question) or not question.question_id for question in questions
         ):
             raise ValueError("--require-search要求每道题提供稳定question_id")
     else:

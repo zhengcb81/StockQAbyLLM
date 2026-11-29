@@ -20,11 +20,15 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Optional
 
+from src.core.quick_scan_result_evidence import project_original_search
 from src.interfaces.model_resolution import (
     model_resolution_sha256,
     normalize_model_resolution,
 )
 from src.interfaces.quick_scan_result_proof import QuickScanProofLedger
+from src.interfaces.quick_scan_work_values import (
+    QuickScanWorkPersistenceError as QuickScanWorkPersistenceError,
+)
 from src.interfaces.quick_scan_work_values import (
     ResearchOutputProjectionError,
     WorkBudgetAuthority,
@@ -53,15 +57,6 @@ from src.utils.quick_scan_work_store import (
     QuickScanWorkStore,
     SendPermit,
 )
-
-
-class QuickScanWorkPersistenceError(RuntimeError):
-    """Durable work state could not be written; no fallback dispatch is allowed."""
-
-    def __init__(self, message: str, attempt_receipt: Any = None, *, diagnostic=None):
-        self.attempt_receipt = sanitize_transport_receipt(attempt_receipt)
-        self.diagnostic = dict(diagnostic or {})
-        super().__init__(message)
 
 
 class QuickScanWorkUncertainError(UncertainTransportOutcome):
@@ -679,46 +674,12 @@ def project_quick_scan_search(
     work_store: Optional[QuickScanProofLedger] = None,
     work_item_id: Optional[str] = None,
 ) -> dict:
-    """Project search availability only after re-reading the actual use owner.
-
-    The immutable provider receipt continues to describe native events only.
-    A proof hash supplied by a caller is never an authority for external use.
-    Explicit store/work parameters support checkpointing after context exit.
-    """
-    if "external_context_use" not in metadata:
-        return {
-            "search_status": metadata.get("search_status"),
-            "search_receipt_id": metadata.get("search_receipt_id"),
-            "source_urls": metadata.get("source_urls", []),
-        }
-    try:
+    """Resolve the original live work binding before projecting search evidence."""
+    if work_store is None and "external_context_use" in metadata:
         work = _WORK_BINDING.get()
-        if work_store is None and work is not None:
+        if work is not None:
             work_store, work_item_id = work.store, work.work_item_id
-        if work_store is None or not isinstance(work_item_id, str):
-            raise ValueError("external projection requires the actual work owner")
-        transport = metadata.get("work_transport")
-        if not isinstance(transport, dict) or not isinstance(transport.get("work_attempt_id"), str):
-            raise ValueError("external projection has no actual work attempt")
-        attempt_id = transport["work_attempt_id"]
-        proof = metadata["external_context_use"]
-        if not isinstance(proof, dict) or proof.get("work_item_id") != work_item_id:
-            raise ValueError("external projection is bound to another work item")
-        projection = work_store.read_external_checkpoint_search(
-            attempt_id, sanitize_transport_receipt(transport.get("final_receipt")), proof
-        )
-        if projection is None:
-            raise ValueError("external projection has no actual use proof")
-        return {
-            "search_status": "executed",
-            "search_receipt_id": projection["search_receipt_id"],
-            "source_urls": projection["source_urls"],
-            "external_context_use": projection["proof"],
-        }
-    except Exception as error:
-        raise QuickScanWorkPersistenceError(
-            "external search projection could not verify its actual owner"
-        ) from error
+    return project_original_search(metadata, work_store=work_store, work_item_id=work_item_id)
 
 
 def project_quick_scan_answer_sources(metadata: dict, *, work_store, work_item_id: str) -> dict:

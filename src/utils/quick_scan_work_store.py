@@ -864,6 +864,22 @@ class WorkLedgerReadQueries:
         ).fetchone()
         return None if row is None else cls._response_record(connection, row)
 
+    def read_external_checkpoint_search(
+        self, attempt_id: str, original_receipt: dict, proof: dict
+    ) -> dict | None:
+        """Verify the physical response and external-use proof in the owner."""
+        with closing(self.__open_query_connection()) as connection:
+            if not connection.in_transaction:
+                connection.execute("BEGIN")
+            original = self._attempt_response(connection, attempt_id)
+            if original is None or original["receipt"] != original_receipt:
+                raise WorkConflictError(
+                    "external projection differs from the actual final response"
+                )
+            return self._external_checkpoint_projection(
+                connection, attempt_id, proof, original_receipt=original["receipt"]
+            )
+
     def get_research_visible_output(self, reference: str) -> Optional[dict]:
         """Verify a visible-only original by native physical or SDK attempt ref.
 
@@ -1590,20 +1606,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
 
     def _now(self) -> float:
         return validate_positive_number(self.clock(), "clock", maximum=10**12)
-
-    def read_external_checkpoint_search(
-        self, attempt_id: str, original_receipt: dict, proof: dict
-    ) -> dict | None:
-        """Verify the physical response and external-use proof in the owner."""
-        with closing(self._connect()) as connection:
-            original = self._attempt_response(connection, attempt_id)
-            if original is None or original["receipt"] != original_receipt:
-                raise WorkConflictError(
-                    "external projection differs from the actual final response"
-                )
-            return self._external_checkpoint_projection(
-                connection, attempt_id, proof, original_receipt=original["receipt"]
-            )
 
     def read_provided_answer_sources(
         self, work_item_id: str, attempt_id: str, original_receipt: dict

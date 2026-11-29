@@ -2542,7 +2542,6 @@ class LLMRunner:
                 require_search=require_search,
                 identity_payload=identity_payload,
                 authority_path=c06_authority_path,
-                question_type=Question,
                 make_json_config=JSONConfigManager,
                 make_plain_config=ConfigManager,
                 read_bound_manifest=manifest_binding,

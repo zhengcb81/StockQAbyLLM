@@ -10,10 +10,14 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional
 
-if TYPE_CHECKING:
-    from src.interfaces.quick_scan_result_proof import QuickScanResultProofPort
+from src.core.quick_scan_result_evidence import result_proof_port as attach_result_proof
+from src.core.quick_scan_result_evidence import result_proof_port_for_store
+from src.interfaces.quick_scan_result_proof import (
+    QuickScanProofLedger,
+    QuickScanResultProofPort,
+)
 
 SUCCESSFUL_ANSWER_STATUSES = frozenset({"scored", "answered"})
 REUSABLE_ANSWER_STATUSES = SUCCESSFUL_ANSWER_STATUSES | {
@@ -330,7 +334,7 @@ def execution_receipt_for_checkpoint(
     metadata: Any,
     *,
     result_proof_port: Optional["QuickScanResultProofPort"] = None,
-    work_store: Any = None,
+    work_store: QuickScanProofLedger | None = None,
     work_item_id: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Q07: build the minimal trustworthy execution receipt for checkpointing.
@@ -355,11 +359,7 @@ def execution_receipt_for_checkpoint(
         isinstance(transport, dict) and isinstance(transport.get("final_receipt"), dict)
     )
     if proof_port is None and proof_needed:
-        from src.utils.quick_scan_result_proof import (
-            result_proof_port as create_result_proof_port,
-        )
-
-        proof_port = create_result_proof_port(work_store)
+        proof_port = attach_result_proof(work_store)
     if "external_context_use" in execution:
         if proof_port is None:
             raise ValueError("external checkpoint proof port is unavailable")
@@ -507,7 +507,7 @@ class QABatchResult:
         provider_name: Optional[str],
         requested_model: Optional[str],
         result_proof_port: Optional["QuickScanResultProofPort"] = None,
-        work_store: Any = None,
+        work_store: QuickScanProofLedger | None = None,
     ) -> Dict[str, Any]:
         """Serialize a stable per-question envelope and separate execution receipt.
 
@@ -545,10 +545,6 @@ class QABatchResult:
                 try:
                     proof_port = result_proof_port
                     if proof_port is None and work_store is not None:
-                        from src.utils.quick_scan_result_proof import (
-                            result_proof_port_for_store,
-                        )
-
                         proof_port = result_proof_port_for_store(work_store)
                     project = getattr(proof_port, "project_external_result", None)
                     if not callable(project):

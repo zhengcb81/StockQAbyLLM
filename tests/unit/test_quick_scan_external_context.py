@@ -596,6 +596,31 @@ def test_public_actual_producer_to_iqs_routing_preserves_binding(
         fixture.doCleanups()
 
 
+def test_cold_external_result_uses_original_read_only_evidence(tmp_path, monkeypatch):
+    from src.core.quick_scan_result_evidence import project_original_search
+    from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
+
+    args, context, search, sync, _, model, url, _, clock = _external_answer_fixture(
+        tmp_path, monkeypatch, hybrid=True
+    )
+    response = _send_external_answer(args, context, model, url)
+    cold = ReadOnlyWorkView(args["store"].path, clock=lambda: clock[0])
+    assert not hasattr(cold, "transaction")
+    paid_before = cold.get_quick_scan_budget_status("q09-fixture")
+
+    proof = project_original_search(
+        response.execution_metadata,
+        work_store=cold,
+        work_item_id=args["work_item_id"],
+    )
+    assert (
+        proof["search_receipt_id"] == response.execution_metadata["external_context_use"]["use_id"]
+    )
+    assert proof["source_urls"] == ["https://native.example/ir", "https://fixture.example/ir"]
+    assert search.request.call_count == sync.post.call_count == 1
+    assert cold.get_quick_scan_budget_status("q09-fixture") == paid_before
+
+
 @pytest.mark.parametrize("hybrid", [False, True])
 def test_runtime_external_projection_rechecks_the_actual_owner(tmp_path, monkeypatch, hybrid):
     from src.utils.quick_scan_work_store import quick_scan_receipt_sha256

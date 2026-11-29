@@ -49,6 +49,7 @@ READ_ONLY_VIEW_API_METHODS = frozenset(
         "get_research_visible_output",
         "get_result_delivery",
         "read_committed_question_pack",
+        "read_external_checkpoint_search",
         "research_intents",
         "list_result_delivery_events",
         "get_standard_answer",

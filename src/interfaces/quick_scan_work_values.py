@@ -51,6 +51,15 @@ class SendPermit:
     lease_epoch: int
 
 
+class QuickScanWorkPersistenceError(RuntimeError):
+    """Original native work evidence or state could not be verified or recorded."""
+
+    def __init__(self, message: str, attempt_receipt: Any = None, *, diagnostic=None):
+        self.attempt_receipt = sanitize_transport_receipt(attempt_receipt)
+        self.diagnostic = dict(diagnostic or {})
+        super().__init__(message)
+
+
 class WorkConflictError(ValueError):
     """An existing logical item or attempt disagrees with immutable inputs."""
 
