@@ -30,6 +30,7 @@ __all__ = [
     "SearchPolicy",
     "SearchPolicyRejected",
     "load_search_policy",
+    "prepare_company_search_policy",
     "policy_receipt",
     "execution_query_plans",
     "assert_policy_frozen",
@@ -804,3 +805,42 @@ MODULE_API_EXPORTS = frozenset(["admit_search_route"])
 admit_search_route = _admit
 
 __all__.append("admit_search_route")
+
+
+def prepare_company_search_policy(
+    path: str,
+    *,
+    readonly_recovery: bool,
+    entity_id: str | None,
+    identity_snapshot_sha256: str | None,
+    manifest: dict[str, Any] | None,
+    question_pack_size: int,
+) -> tuple[SearchPolicy, dict[str, Any] | None]:
+    """Bind external search to the complete original question and identity files."""
+    document = load_search_policy(path, allow_cached_recovery=True)
+    if not document.requires_external:
+        return document, policy_receipt(document)
+    if not document.admitted and not readonly_recovery:
+        raise SearchPolicyRejected("external_search_routes_unadmitted")
+    execution_query_plans(document)
+    plan = document.execution_plan
+    if plan is None:
+        raise SearchPolicyRejected("frozen_execution_plan_required")
+    if identity_snapshot_sha256 is None or manifest is None:
+        raise SearchPolicyRejected("external_context_requires_identity_and_manifest")
+    if (
+        plan["entity_id"] != entity_id
+        or plan["identity_snapshot_sha256"] != identity_snapshot_sha256
+    ):
+        raise SearchPolicyRejected("external_policy_identity_mismatch")
+    if plan["question_manifest_sha256"] != manifest["manifest_sha256"]:
+        raise SearchPolicyRejected("external_policy_manifest_mismatch")
+    planned = {qid for query in plan["queries"] for qid in query["question_ids"]}
+    expected = {question["id"] for question in manifest["questions"]}
+    if planned != expected:
+        raise SearchPolicyRejected("external_policy_question_binding_mismatch")
+    if question_pack_size > 1:
+        raise ValueError(
+            "question packs currently require native search; external proof is per question"
+        )
+    return document, None

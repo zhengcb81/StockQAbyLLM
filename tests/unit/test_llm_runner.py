@@ -452,3 +452,77 @@ def test_company_provider_assembly_binds_the_original_policy_once(tmp_path):
     assert client.max_retries == client.retry_strategy.max_retries == 1
     assert client.format_repair_budget == 0
     assert setup.make_cascade.call_args.kwargs["providers"] == [client]
+
+
+def test_company_run_preflight_stops_before_sources_without_stable_question_file():
+    from unittest.mock import Mock
+
+    from src.core.models import Question
+    from src.runners.company_run_io import prepare_company_run_inputs
+
+    sources = Mock(side_effect=AssertionError("source files must not be opened"))
+    with pytest.raises(ValueError, match="question_id"):
+        prepare_company_run_inputs(
+            config_path="questions.yaml",
+            config_format="yaml",
+            require_search=True,
+            identity_payload=None,
+            authority_path=None,
+            question_type=Question,
+            make_json_config=sources,
+            make_plain_config=sources,
+            read_bound_manifest=sources,
+            read_authority=sources,
+            logger=Mock(),
+        )
+    sources.assert_not_called()
+
+
+def test_partial_company_result_publishes_original_scope_and_returns_failed_status(tmp_path):
+    import json
+    from unittest.mock import Mock
+
+    from src.core.models import QABatchResult
+    from src.runners.company_run_io import CompanyResultContext, publish_company_result
+
+    report = QABatchResult()
+    engine = Mock()
+    engine.get_statistics.return_value = {
+        "total_questions": 1,
+        "success_count": 0,
+        "error_count": 1,
+    }
+    owner = Mock()
+    owner.dispatch_scope_report.return_value = {"state": "partial"}
+    output = tmp_path / "company.json"
+    logger = Mock()
+
+    status = publish_company_result(
+        engine,
+        report,
+        CompanyResultContext(
+            company="Synthetic",
+            total_questions=1,
+            output=str(output),
+            require_search=True,
+            entity_id="ENT_1",
+            preferred_route={"provider_config_ref": "original-account", "model": "original-model"},
+            owner_session=owner,
+            approved_session=owner,
+            result_proof=None,
+        ),
+        logger,
+    )
+    assert status == 1
+    engine.output_results.assert_called_once()
+    assert engine.output_results.call_args.args == (report, str(output))
+    assert engine.output_results.call_args.kwargs["owner_refresh_session"] is owner
+    assert (
+        engine.output_results.call_args.kwargs["quick_scan_context"]["requested_model"]
+        == "original-model"
+    )
+    assert json.loads(output.with_suffix(".json.scope.json").read_text(encoding="utf-8")) == {
+        "state": "partial"
+    }
+    owner.dispatch_scope_report.assert_called_once_with(report)
+    logger.error.assert_called_once()

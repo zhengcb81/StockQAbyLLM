@@ -95,3 +95,11 @@
 - Prior candidate 2cb28025aab032bcef0d8e38fbb9ea18b5cfd68d passed original applicable hooks with the native async ownership evidence.
 - C:/Temp/s6a/qa31-proof/company-provider-composition-red.xml records the missing direct setup seam. The new plan binds the original executor policy once before constructing clients and preserves exact original ledger and route identities, model generation settings and warm-policy reload.
 - An intermediate 168-test native run passed. The direct type check also caught three downstream references to formerly local route/client collections. The final plan now returns both explicitly. The exact focused receipt company-provider-composition-final.xml records 74 passed on Windows. No provider acquisition occurred. The runner function is now approximately 765 source lines and the real provider module is 229 lines.
+
+## Original input, search and publication boundaries
+
+- Prior candidate 6f6f350eccf27e3bb8ef1f3a7c44937ebe689b03 passed the original hooks and contains the distinct provider setup.
+- C:/Temp/s6a/qa31-proof/company-run-io-red.xml defines independent coverage for early stable question identity and native partial report publication. Actual path preparation, bound search admission and report output are now separate from company dispatch. Original approved scope is obtained once during preflight.
+- C:/Temp/s6a/qa31-proof/company-run-io-final.xml records 77 passed after a cycle discovered by the unchanged source checker was removed. The initial extraction imported the Question DTO through the application package, so the real composition root now supplies that runtime type. No static waiver changed.
+- C:/Temp/s6a/qa31-proof/company-run-io-external-final.xml records 43 passed after keeping the original receipt function independent of the prepared receipt value. It includes the real runner's offline external evidence, complete C06 body and bound source mismatch with zero reservations.
+- C:/Temp/s6a/qa31-proof/m10-company-io-final-metrics.json measures largest function 596 and individual port 13. The 55-member runtime component, 17 SQL waivers and largest file 5095 remain open. No released repository or paid service changed.

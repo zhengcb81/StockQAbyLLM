@@ -24,6 +24,7 @@ __all__ = [
     "QuestionManifestRejected",
     "bind_manifest_to_questions",
     "load_question_manifest",
+    "read_bound_manifest",
     "manifest_scope_bindings",
     "plan_manifest_dispatch",
 ]
@@ -409,3 +410,10 @@ def plan_manifest_dispatch(
 def plan_json_lines(plan: dict[str, Any]) -> Iterable[str]:
     """Single-line JSON rendering used by the public CLI receipt."""
     yield json.dumps(plan, ensure_ascii=False, sort_keys=True)
+
+
+def read_bound_manifest(path: str | Path, questions: Sequence[Question]) -> dict[str, Any]:
+    """Read the manifest and prove that it describes exactly the supplied questions."""
+    document = load_question_manifest(path)
+    bind_manifest_to_questions(document, questions)
+    return document

@@ -16,6 +16,7 @@ import sys
 import time
 import uuid
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from sqlite3 import Error as SQLiteError
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, TypedDict, cast
@@ -65,6 +66,11 @@ from src.runners.company_provider_setup import (
 )
 from src.runners.company_provider_setup import (
     build_company_provider_plan,
+)
+from src.runners.company_run_io import (
+    CompanyResultContext,
+    prepare_company_run_inputs,
+    publish_company_result,
 )
 from src.services.answer_generator import AnswerGenerator
 from src.storage.atomic_output import atomic_write_text
@@ -2550,11 +2556,11 @@ class LLMRunner:
         try:
             # Bound on every path below before first read, so no branch can
             # observe an unbound name (explicit over implicit control flow).
-            c06_authority: Optional[Dict[str, Any]] = None
             search_document = None
             recovery_store = None
             approved_session = None
             approved_runtime = None
+            approved_snapshot = None
             shared_document = None
             if shared_company_config is not None:
                 from src.utils.quick_scan_shared_company import (
@@ -2577,61 +2583,29 @@ class LLMRunner:
             if question_pack_size > 1:
                 generation_options.setdefault("thinking_enabled", True)
                 generation_options.setdefault("max_output_tokens", 8192)
-            if require_search and config_format != "json":
-                raise ValueError("--require-search要求JSON题目文件中的显式question_id")
-            config_manager: ConfigProvider
-            if config_format == "json":
-                config_manager = JSONConfigManager(config)
-            else:
-                config_manager = ConfigManager(config)
-            questions = (
-                config_manager.load_question_items()
-                if require_search and isinstance(config_manager, JSONConfigManager)
-                else config_manager.load_questions()
-            )
-            if require_search and any(
-                not isinstance(question, Question) or not question.question_id
-                for question in questions
-            ):
-                raise ValueError("--require-search要求每道题提供稳定question_id")
-
-            # Q13: the frozen questionnaire manifest is consumed and BOUND to
-            # the loaded question file before any attempt, reservation or HTTP.
-            # Duplicate IDs, truncation, re-worded prompts or a cross-module
-            # replacement conflict are refused here with a bounded reason.
-            manifest: Optional[Dict[str, Any]] = None
+            manifest_binding = None
             if question_manifest is not None:
-                from src.utils.quick_scan_question_manifest import (
-                    bind_manifest_to_questions,
-                    load_question_manifest,
-                )
+                from src.utils.quick_scan_question_manifest import read_bound_manifest
 
-                manifest = load_question_manifest(question_manifest)
-                bind_manifest_to_questions(manifest, cast(List[Question], questions))
-                self.logger.info(
-                    "冻结问卷已校验（%s 题，manifest %s）",
-                    manifest["question_count"],
-                    manifest["manifest_sha256"][:16],
-                )
+                manifest_binding = partial(read_bound_manifest, question_manifest)
 
-            # Resolve the complete original authority before deciding whether
-            # this action needs model credentials or only original recovery.
-            identity_snapshot_sha256 = (
-                identity_payload["identity_snapshot_sha256"] if identity_payload else None
+            inputs = prepare_company_run_inputs(
+                config_path=config,
+                config_format=config_format,
+                require_search=require_search,
+                identity_payload=identity_payload,
+                authority_path=c06_authority_path,
+                question_type=Question,
+                make_json_config=JSONConfigManager,
+                make_plain_config=ConfigManager,
+                read_bound_manifest=manifest_binding,
+                read_authority=load_run_c06_authority,
+                logger=self.logger,
             )
-            c06_authority = load_run_c06_authority(
-                c06_authority_path,
-                manifest=manifest,
-                identity_snapshot_sha256=identity_snapshot_sha256,
-            )
-            if (
-                c06_authority is not None
-                and c06_authority.get("schema_version") in {"2.0.0", "3.0.0"}
-                and (manifest is None or identity_snapshot_sha256 is None)
-            ):
-                raise ValueError(
-                    "complete authority requires identity and full manifest before any HTTP"
-                )
+            questions = inputs.questions
+            manifest = inputs.manifest
+            c06_authority = inputs.authority
+            identity_snapshot_sha256 = inputs.identity_snapshot_sha256
             if refresh_admission_config is not None:
                 from src.utils.quick_scan_refresh_execution import (
                     prepare_runtime_execution,
@@ -2662,7 +2636,7 @@ class LLMRunner:
                         max_output_tokens=generation_options.get("max_output_tokens"),
                     )
             readonly_recovery = (
-                approved_session is not None and not approved_session.snapshot().needs_new_dispatch
+                approved_snapshot is not None and not approved_snapshot.needs_new_dispatch
             )
 
             if shared_company_recovery_only:
@@ -2700,69 +2674,23 @@ class LLMRunner:
                 print(json.dumps(report, ensure_ascii=False, allow_nan=False))
                 return 0
 
-            # Q02: import and admit the versioned search policy BEFORE any
-            # attempt. The IQS fillable template is refused as non-executable,
-            # and an external mode with no admitted route fails closed instead
-            # of silently falling back to native search.
             if search_policy is not None:
                 from src.config.quick_scan_search_policy import (
-                    SearchPolicyRejected,
-                    load_search_policy,
                     policy_receipt,
+                    prepare_company_search_policy,
                 )
 
-                # A fresh process can verify an owner checkpoint with search
-                # credentials withdrawn. Actual new retrieval still performs
-                # the provider's normal credential gate before any send.
-                search_document = load_search_policy(search_policy, allow_cached_recovery=True)
-                if not search_document.requires_external:
-                    print(
-                        json.dumps(
-                            policy_receipt(search_document),
-                            ensure_ascii=False,
-                            sort_keys=True,
-                        )
-                    )
-                if (
-                    search_document.requires_external
-                    and not search_document.admitted
-                    and not readonly_recovery
-                ):
-                    raise SearchPolicyRejected("external_search_routes_unadmitted")
-                if search_document.requires_external:
-                    from src.config.quick_scan_search_policy import (
-                        execution_query_plans,
-                    )
-
-                    execution_query_plans(search_document)
-                    plan = search_document.execution_plan
-                    if plan is None:
-                        raise SearchPolicyRejected("frozen_execution_plan_required")
-                    if identity_payload is None or manifest is None:
-                        raise SearchPolicyRejected(
-                            "external_context_requires_identity_and_manifest"
-                        )
-                    if (
-                        plan["entity_id"] != entity_id
-                        or plan["identity_snapshot_sha256"]
-                        != identity_payload["identity_snapshot_sha256"]
-                    ):
-                        raise SearchPolicyRejected("external_policy_identity_mismatch")
-                    if plan["question_manifest_sha256"] != manifest["manifest_sha256"]:
-                        raise SearchPolicyRejected("external_policy_manifest_mismatch")
-                    planned = {qid for query in plan["queries"] for qid in query["question_ids"]}
-                    expected = {question["id"] for question in manifest["questions"]}
-                    if planned != expected:
-                        raise SearchPolicyRejected("external_policy_question_binding_mismatch")
-
-            if (
-                question_pack_size > 1
-                and search_document is not None
-                and search_document.requires_external
-            ):
-                raise ValueError(
-                    "question packs currently require native search; external proof is per question"
+                search_document, search_receipt = prepare_company_search_policy(
+                    search_policy,
+                    readonly_recovery=readonly_recovery,
+                    entity_id=entity_id,
+                    identity_snapshot_sha256=identity_snapshot_sha256,
+                    manifest=manifest,
+                    question_pack_size=question_pack_size,
                 )
+                if search_receipt is not None:
+                    print(json.dumps(search_receipt, ensure_ascii=False, sort_keys=True))
+
             # Q10/DB-07: resolve the C06 delivery authority BEFORE any HTTP.
             # An explicitly supplied but invalid document fails the run closed;
             # an absent conventional document means every checkpoint settles as
@@ -2775,10 +2703,8 @@ class LLMRunner:
                     "--seal-deliveries 补封（模型请求不增加）"
                 )
 
-            if approved_session is not None:
-                # FULL manifest and any supplied full external query plan are
-                # validated above. Only the execution collection is selected.
-                selected = set(approved_session.snapshot().requested_question_ids)
+            if approved_snapshot is not None:
+                selected = set(approved_snapshot.requested_question_ids)
                 if not all(isinstance(question, Question) for question in questions):
                     raise ValueError("owner_refresh_requires_stable_question_items")
                 question_items = cast(List[Question], questions)
@@ -3158,111 +3084,24 @@ class LLMRunner:
                 else:
                     batch_result = process_selected_questions()
 
-            # 显示结果摘要
-            print("\n" + "=" * 70)
-            if company:
-                print(f"{company} 分析报告")
-            else:
-                print("分析报告")
-            print("=" * 70)
-
-            for i, result in enumerate(batch_result.results, 1):
-                question = result.question.text
-                # 只显示问题前60个字符，避免太长
-                display_question = question if len(question) <= 60 else question[:60] + "..."
-
-                print(f"\n{'─' * 70}")
-                print(f"[{i}/{len(questions)}] {display_question}")
-                print(f"{'─' * 70}")
-                score_text = f"{result.answer.score}/10" if result.answer.score is not None else "—"
-                print(f"Score: {score_text}")
-                # 显示描述的前200个字符
-                description_preview = (
-                    result.answer.text[:200] + "..."
-                    if len(result.answer.text) > 200
-                    else result.answer.text
-                )
-                print(f"\n{description_preview}")
-
-            # 输出完整结果到JSON文件
-            if require_search and quick_scan_policy is not None:
-                approved_scope_report = (
-                    approved_session.dispatch_scope_report(batch_result)
-                    if approved_session is not None
-                    else None
-                )
-                qa_engine.output_results(
-                    batch_result,
-                    output,
-                    quick_scan_context={
-                        "entity_id": cast(str, entity_id),
-                        "company_name": company,
-                        # Top-level fields show the configured preference; the
-                        # per-question receipt names the route that answered.
-                        "provider_name": quick_scan_policy["routes"][0]["provider_config_ref"],
-                        "requested_model": quick_scan_policy["routes"][0]["model"],
-                        "result_proof_port": result_proof,
-                    },
-                    owner_refresh_session=owner_session,
-                )
-                if approved_scope_report is not None:
-                    destination = Path(output)
-                    atomic_write_text(
-                        destination.with_suffix(destination.suffix + ".scope.json"),
-                        json.dumps(
-                            approved_scope_report,
-                            ensure_ascii=False,
-                            allow_nan=False,
-                            indent=2,
-                        )
-                        + "\n",
-                    )
-            elif require_search:
-                raise RuntimeError("quick-scan output binding: model policy is not bound")
-            else:
-                qa_engine.output_results(batch_result, output)
-
-            # 显示统计
-            stats = qa_engine.get_statistics(batch_result)
-            print("\n" + "=" * 70)
-            print("分析完成统计")
-            print("=" * 70)
-            print(f"[OK] 处理问题数: {stats['total_questions']}")
-            print(f"[OK] 成功处理: {stats['success_count']}")
-            if require_search:
-                unscored_count = sum(
-                    1 for item in batch_result.results if item.answer.score is None
-                )
-                print(f"[INFO] 未评分问题: {unscored_count}")
-            else:
-                print("[OK] 处理成功率: 100%")
-            print(f"[OK] 完整报告已保存到: {output}")
-
-            # 计算平均评分
-            scored_answers = [
-                r.answer.score for r in batch_result.results if r.answer.score is not None
-            ]
-            if scored_answers:
-                avg_score = sum(scored_answers) / len(scored_answers)
-                print(f"[OK] 平均评分: {avg_score:.1f}/10")
-
-                # 显示评分分布
-                score_distribution: Dict[int, int] = {}
-                for r in batch_result.results:
-                    score = r.answer.score
-                    if score is not None:
-                        score_distribution[score] = score_distribution.get(score, 0) + 1
-                print(f"[OK] 评分分布: {dict(sorted(score_distribution.items()))}")
-
-            if require_search and stats["error_count"]:
-                self.logger.error(
-                    "Quick-scan contains %d failed question(s); partial results were saved.",
-                    stats["error_count"],
-                )
-                return 1
-
-            self.logger.info("\nQuestion processing completed.")
-            return 0
+            return publish_company_result(
+                qa_engine,
+                batch_result,
+                CompanyResultContext(
+                    company=company,
+                    total_questions=len(questions),
+                    output=output,
+                    require_search=require_search,
+                    entity_id=entity_id,
+                    preferred_route=(
+                        quick_scan_policy["routes"][0] if quick_scan_policy is not None else None
+                    ),
+                    owner_session=owner_session,
+                    approved_session=approved_session,
+                    result_proof=result_proof,
+                ),
+                self.logger,
+            )
 
         except (ConnectionError, TimeoutError, OSError) as e:
             record_execution_failure(None, e, stage="company.run")

@@ -81,3 +81,8 @@
 
 - The former single-company runner embedded route selection, pricing and provider factories. It called the same original executor policy validation twice in the configured path, once without the pending policy reader. The provider composition now receives the bound original routing role and installs the live policy callback with one call.
 - Native recovery receives the exact frozen original route/client list from the provider plan. Ledger ownership stays with the original owner. Local policy reuse and the typed non-search path do not require another lookup.
+
+## Company run ownership
+
+- Provider dispatch previously owned question file parsing, frozen manifest and original authority binding, external search file interpretation, terminal summaries and report publication. Its consumers now use the corresponding actual owners while the coordinator holds only the prepared inputs, native policy result and output context.
+- Partial original output is saved with its scope and returns the original failure status. External search planning checks the real subject, period identity and question set before any reservation. Non-external and external receipt paths keep separate data and callable bindings.

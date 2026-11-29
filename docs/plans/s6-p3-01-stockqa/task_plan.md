@@ -87,3 +87,9 @@ The async provider's two sync endpoints and the async batch strategy use the sam
 ## Provider composition checkpoint
 
 The single-company coordinator delegates model config, original route and budget policy composition to its own module. Setup returns the established provider plan and retained recovery routes. Continue splitting input preparation and report publication through their actual contracts.
+
+## Single-company command boundaries
+
+Questionnaire preparation, bound external search policy and result publication have their own implementations and tests. The actual company coordinator now delegates file and report processing and operates within the individual function size target.
+
+Continue the work ledger owners, remaining cross-layer SQL and runtime dependency cycles, original host composition and release. Reuse the final isolated current-source scanner and original owner PWF when checking acceptance.
