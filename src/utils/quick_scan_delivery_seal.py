@@ -14,9 +14,10 @@ improved stays exactly as it was written.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any
 
+from src.interfaces.quick_scan_work_values import send_intent_iso as _send_intent_iso
+from src.interfaces.quick_scan_work_values import unmapped_run_scan_pairs
 from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_c06_adapter import (
     MissingC06Fields,
@@ -35,7 +36,6 @@ from src.utils.quick_scan_work_store import (
     LeaseFencedError,
     QuickScanWorkStore,
     WorkConflictError,
-    unmapped_run_scan_pairs,
 )
 
 logger = get_logger(__name__)
@@ -65,19 +65,6 @@ __all__ = [
     "seal_pending_deliveries",
     "seal_result_delivery",
 ]
-
-
-def _send_intent_iso(epoch: Any, *, preserve_precision: bool = False) -> str | None:
-    """The original dispatch instant as UTC ISO-8601, never a clock read now."""
-    if epoch is None:
-        return None
-    try:
-        instant = datetime.fromtimestamp(float(epoch), tz=timezone.utc)
-    except (TypeError, ValueError, OverflowError, OSError):
-        return None
-    return instant.isoformat(timespec="auto" if preserve_precision else "seconds").replace(
-        "+00:00", "Z"
-    )
 
 
 def _complete_package(

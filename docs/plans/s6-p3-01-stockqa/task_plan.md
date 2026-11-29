@@ -157,3 +157,11 @@ Next, split research-session registration, exact turn-chain validation and the o
 Freeze the original C06 execution CLI with a persisted ledger, original attempt and sealed observation. Prove a cold process can reopen that observation with the whole provider package blocked. Use the same visible-answer codec from its existing interface owner. Retain the original attempt, source file, SQLite hashes and exposed statuses.
 
 The direct read dependency on the write-facade module remains open. Move the durable journal readers and deep verification through independent ownership before switching the whole inspector. Then repeat the process with both provider and writer blocked and pass the original source ratchet without allowances.
+
+## Native C06 observation selection and rebinding
+
+- [x] Use the original public execution-inspection CLI and the owned historical SQLite fixture to reproduce a blocked delivery writer import.
+- [x] Move the original observation rebuild to the native read repository. Sealing and cold read share the validator and value codecs, with the transaction retained by each owner.
+- [x] Pass exact Windows and existing source checks in the isolated worktree.
+- [ ] Obtain independent ROOT review and native CI on this candidate.
+- [ ] Extract the remaining deep audit and query-base dependency before claiming the whole inspector can run with the WorkStore module blocked.

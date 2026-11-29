@@ -11,11 +11,33 @@ import json
 import math
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 from typing import Any, Optional, Sequence
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+
+def send_intent_iso(epoch: Any, *, preserve_precision: bool = False) -> str | None:
+    """The original dispatch instant as UTC ISO-8601, never a clock read now."""
+    if epoch is None:
+        return None
+    try:
+        instant = datetime.fromtimestamp(float(epoch), tz=timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    return instant.isoformat(timespec="auto" if preserve_precision else "seconds").replace(
+        "+00:00", "Z"
+    )
+
+
+def unmapped_run_scan_pairs(context: dict, refs) -> set:
+    """Return frozen run/scan labels not found in the original work references."""
+    pairs = {
+        (question["metadata"]["run_id"], question["metadata"]["scan_id"])
+        for question in context["questions"].values()
+    }
+    return pairs - set(refs)
 
 
 class AdmissionRejected(ValueError):

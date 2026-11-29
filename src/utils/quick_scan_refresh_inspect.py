@@ -16,6 +16,7 @@ from typing import Callable, Iterator
 
 from src.interfaces.execution_evidence import ExecutionEvidenceSnapshot
 from src.interfaces.sqlite_reader import SQLiteReadConnection
+from src.storage.c06_observation_repo import assert_complete_observation_binding
 from src.storage.execution_evidence_repo import SQLiteExecutionEvidenceSnapshot
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine
 from src.storage.work_schema_program import verify_work_ledger_layout
@@ -125,7 +126,7 @@ class ReadOnlyWorkView(WorkLedgerReadQueries):
         return self._clock()
 
     def assert_complete_observation_binding(self, *args, **kwargs):
-        return self._assert_complete_observation_binding(*args, **kwargs)
+        return assert_complete_observation_binding(*args, **kwargs)
 
     def get_question_pack(self, pack_id: str) -> dict | None:
         """Read the original pack without acquiring the writer's lock."""

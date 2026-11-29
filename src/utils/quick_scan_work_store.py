@@ -60,6 +60,9 @@ from src.interfaces.quick_scan_work_values import (
     sanitize_transport_receipt as _sanitized_receipt,
 )
 from src.interfaces.quick_scan_work_values import (
+    unmapped_run_scan_pairs as unmapped_run_scan_pairs,
+)
+from src.interfaces.quick_scan_work_values import (
     validate_positive_number,
 )
 from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
@@ -82,6 +85,12 @@ from src.storage.budget_journal import (
     record_outcome,
 )
 from src.storage.budget_ledger_repo import BudgetLedgerRepository, read_budget_status
+from src.storage.c06_observation_repo import (
+    assert_complete_observation_binding as _verify_observation_binding,
+)
+from src.storage.c06_observation_repo import (
+    read_observation_context,
+)
 from src.storage.checkpoint_repo import (
     read_external_checkpoint_projection,
     read_native_checkpoint,
@@ -139,44 +148,10 @@ from src.utils.quick_scan_owner_refresh_journal import (
 from src.utils.quick_scan_owner_refresh_journal import (
     api_owner_refresh_journal_read as read_reservation_binding,
 )
-from src.utils.quick_scan_question_pack_journal import (
-    read_question_pack,
-)
+from src.utils.quick_scan_question_pack_journal import read_question_pack
 
 WORK_STORE_API_PROTOCOL = "stockqa.quick_scan_work_store/1.4.0"
 _REQUEST_KEY = re.compile(r"^REQ_[a-f0-9]{64}$")
-
-
-#: The exact field set of the historical COMPACT v1 observation. A package
-#: whose observation carries anything else claims to be a complete C06
-#: Observation and must be rebuilt byte-for-byte from the durable side tables.
-_COMPACT_OBSERVATION_FIELDS = frozenset(
-    {
-        "observation_id",
-        "entity_id",
-        "question_id",
-        "scope",
-        "security_id",
-        "segment_id",
-        "answer",
-        "execution",
-    }
-)
-
-
-def _unmapped_run_scan_pairs(context: dict, refs) -> set:
-    """Frozen run/scan label pairs of ``context`` that ``refs`` does not map.
-
-    The ONE run/scan mapping rule, shared by the seal block path and the
-    prepare/supersede write path: every owner-frozen (run_id, scan_id) pair of
-    the durable context must already appear in this work item's durable
-    ``work_run_ref`` rows. Never re-labelled, never invented.
-    """
-    pairs = {
-        (question["metadata"]["run_id"], question["metadata"]["scan_id"])
-        for question in context["questions"].values()
-    }
-    return pairs - set(refs)
 
 
 class WorkLedgerReadQueries:
@@ -557,155 +532,7 @@ class WorkLedgerReadQueries:
         """The frozen context this task was bound to, or None if it predates v6."""
         _safe(work_item_id, "work_item_id")
         with closing(self.__open_query_connection()) as connection:
-            row = connection.execute(
-                "SELECT c.context_json,c.context_sha256 FROM quick_scan_work_context w "
-                "JOIN quick_scan_observation_context c USING (context_sha256) "
-                "WHERE w.work_item_id=?",
-                (work_item_id,),
-            ).fetchone()
-            if row is None:
-                return None
-            return {
-                "context": json.loads(row["context_json"]),
-                "context_sha256": row["context_sha256"],
-            }
-
-    def _assert_complete_observation_binding(
-        self,
-        connection: SQLiteReadConnection,
-        *,
-        work_item_id: str,
-        item: dict,
-        checkpoint: dict,
-        package: dict,
-    ) -> None:
-        """A package that CLAIMS to be a complete Observation must equal a rebuild.
-
-        Envelope and checkpoint bindings alone never prove the full body: a
-        NEW complete write must have its durable inputs — the immutable
-        context side table, the durable standard answer, the original
-        successful attempt's send intent AND the frozen run/scan mapping —
-        and the package is re-derived from them byte-for-byte. Missing durable
-        data is a refusal (QR4B), never a skip: only historical compact score
-        observations keep the legacy checkpoint binding. Any single forged
-        claim, typed metric, metadata field or started_at, and any unmapped
-        run/scan (QR2B), is refused inside the same transaction — a failed
-        check writes no revision and leaves the head untouched.
-        """
-        from .quick_scan_delivery_seal import (
-            api_delivery_seal_send_intent_iso as _send_intent_iso,
-        )
-        from .quick_scan_observation_context import (
-            bind_context_to_work_item,
-            build_observation,
-            frozen_question_contract,
-        )
-        from .quick_scan_result_outbox import canonical_sha256
-
-        observation = package["items"][0]["observation"]
-        compact = set(observation) == _COMPACT_OBSERVATION_FIELDS
-        if compact and (
-            observation["answer"]["response_kind"] != "score" or observation["answer"].get("items")
-        ):
-            raise WorkConflictError("fact delivery requires the complete original")
-        context_row = connection.execute(
-            "SELECT c.context_json FROM quick_scan_work_context w "
-            "JOIN quick_scan_observation_context c USING (context_sha256) "
-            "WHERE w.work_item_id=?",
-            (work_item_id,),
-        ).fetchone()
-        answer_row = connection.execute(
-            "SELECT answer_json FROM quick_scan_standard_answer WHERE work_item_id=?",
-            (work_item_id,),
-        ).fetchone()
-        context_document = json.loads(context_row["context_json"]) if context_row else None
-        standard_answer = json.loads(answer_row["answer_json"]) if answer_row else None
-        if compact:
-            question_context = (
-                context_document["questions"].get(item["question_id"], {})
-                if context_document
-                else {}
-            )
-            if (
-                frozen_question_contract(question_context).get("response_kind") == "fact"
-                or (standard_answer or {}).get("response_kind") == "fact"
-            ):
-                raise WorkConflictError("fact delivery requires the complete original")
-            return
-        if context_document is None or standard_answer is None:
-            # QR4B: a new complete write without durable complete inputs is
-            # refused outright — it can never be re-derived or verified.
-            raise WorkConflictError(
-                "complete observation write requires the durable context and standard answer"
-            )
-        refs = {
-            (row["run_id"], row["scan_id"])
-            for row in connection.execute(
-                "SELECT run_id,scan_id FROM work_run_ref WHERE work_item_id=?",
-                (work_item_id,),
-            )
-        }
-        if _unmapped_run_scan_pairs(context_document, refs):
-            # QR2B: prepare/supersede share the seal-time run/scan gate.
-            raise WorkConflictError(
-                "complete observation run/scan is not mapped to this work's attempts"
-            )
-        attempt_row = connection.execute(
-            "SELECT send_intent_at FROM attempt WHERE attempt_id=? AND work_item_id=?",
-            (checkpoint["attempt_id"], work_item_id),
-        ).fetchone()
-        started_at = (
-            _send_intent_iso(
-                attempt_row["send_intent_at"],
-                preserve_precision=context_document["schema"]
-                == "stockqa.quick_scan_observation_context/2.0.0",
-            )
-            if attempt_row is not None
-            else None
-        )
-        if started_at is None:
-            raise WorkConflictError("complete observation requires the original successful attempt")
-        bound = bind_context_to_work_item(
-            context_document,
-            work_item=item,
-            question_id=item["question_id"],
-        )
-        response = None
-        if bound["metadata"]["schema_version"] == "1.2.0":
-            # Same transaction, actual owner record; an adapter-supplied hash is not proof.
-            actual_attempt = connection.execute(
-                "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=?",
-                (checkpoint["attempt_id"], work_item_id),
-            ).fetchone()
-            if actual_attempt is None:
-                raise WorkConflictError("complete vendor observation has no actual attempt")
-            response = read_final_checkpoint_response(
-                connection,
-                actual_attempt,
-                checkpoint["payload"]["provenance"]["receipt_sha256"],
-            )
-        expected = build_observation(
-            checkpoint["payload"],
-            context=bound,
-            standard_answer=standard_answer,
-            started_at=started_at,
-            durable_response=response,
-            answer_source_urls=list(
-                dict.fromkeys(
-                    list(checkpoint["payload"]["provenance"].get("source_urls") or [])
-                    + [
-                        r["source_url"]
-                        for r in checkpoint["payload"]["provenance"].get(
-                            "provided_context_sources", []
-                        )
-                    ]
-                )
-            ),
-        )
-        if canonical_sha256(expected) != canonical_sha256(observation):
-            raise WorkConflictError(
-                "complete observation differs from the durable body/context/original attempt"
-            )
+            return read_observation_context(connection, work_item_id)
 
     def get_result_delivery(self, work_item_id: str) -> Optional[dict]:
         _safe(work_item_id, "work_item_id")
@@ -3013,7 +2840,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     )
                 ),
             )
-            self._assert_complete_observation_binding(
+            _verify_observation_binding(
                 connection,
                 work_item_id=work_item_id,
                 item=dict(item),
@@ -3175,7 +3002,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     )
                 ),
             )
-            self._assert_complete_observation_binding(
+            _verify_observation_binding(
                 connection,
                 work_item_id=work_item_id,
                 item=dict(item),
@@ -4130,4 +3957,3 @@ budget_policy_projection = _budget_policy_projection
 canonical_source_urls = _canonical_source_urls
 validate_safe_identifier = _safe
 validate_timestamp = _timestamp
-unmapped_run_scan_pairs = _unmapped_run_scan_pairs

@@ -172,3 +172,11 @@ Received-only recovery no longer acquires new-send routing authority. New sends 
 The native C06 inspection imports its query base from the module that owns initialization, leases and writes. A separate cold process identified another real dependency from original observation decoding. That process leaves a native F4 cause that traces from C06 evidence reconstruction to the eager provider initializer and live transport. The storage operation already only needed the shared visible-answer codec. Using it through its source interface removes the runtime dependency and retains the same wire validation.
 
 An isolated experiment also moved the entire query class and auditor. The native CLI could then run with both roots blocked, but the repo's unchanged ratchet detected a larger dependency cycle and transferred deferred imports to storage. The writer's declared callable surface also changed. That draft was withdrawn. The full read-audit split requires extracting real native journal readers and checkpoint validators without importing the application composition. The current change is independently testable and leaves that larger issue open.
+
+## C06 observation rebinding and cold storage selection
+
+The C06 execution reader recovered an original sealed observation through one SQLite snapshot, but the rebuild imported `quick_scan_delivery_seal` solely for timestamp formatting. That module also imports the mutation-capable WorkStore. The real cold CLI failed when the delivery writer was unavailable even though the original database and source were present.
+
+The native observation repository now selects the original frozen context, standard answer, run references and actual send attempt on the caller's owned snapshot. The write-side prepare and supersede paths invoke the same validator under their existing transaction. Legacy compact scores and complete, including vendor-bound, observations retain their original comparisons and errors. Timestamp formatting and run-label validation use one independent value contract shared with sealing.
+
+The complete read inspector still inherits the older query facade and runs the same deep ledger audit. Removing that remaining dependency requires separating historical journal audits from the mutation-capable WorkStore module.

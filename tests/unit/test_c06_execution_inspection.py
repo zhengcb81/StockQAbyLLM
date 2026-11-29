@@ -246,7 +246,7 @@ def test_missing_ledger_and_unused_sidecar_are_not_created_or_repaired(
     assert journal.read_bytes() == b"unused sidecar marker" and path.read_bytes() == before
 
 
-def run_inspection_cli(tmp_path, ledger, request, *, without_provider=False):
+def run_inspection_cli(tmp_path, ledger, request, *, blocked_imports=()):
     keys = {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PATH", "PATHEXT", "COMSPEC"}
     env = {key: value for key, value in os.environ.items() if key.upper() in keys}
     env.update(
@@ -261,21 +261,35 @@ def run_inspection_cli(tmp_path, ledger, request, *, without_provider=False):
     )
     module = "src.utils.quick_scan_execution_inspect_cli"
     invocation = ["-m", module]
-    if without_provider:
-        block_provider = """
+    if blocked_imports:
+        env["STOCKQA_FIXTURE_BLOCKED_IMPORTS"] = json.dumps(blocked_imports)
+        block_runtime = """
+import importlib
 import importlib.abc
+import json
+import os
 import runpy
 import sys
 
-class BlockProvider(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == "src.providers" or fullname.startswith("src.providers."):
-            raise ImportError("read inspection must not import the provider runtime")
+blocked = json.loads(os.environ["STOCKQA_FIXTURE_BLOCKED_IMPORTS"])
 
-sys.meta_path.insert(0, BlockProvider())
+class BlockRuntime(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if any(fullname == name or fullname.startswith(name + ".") for name in blocked):
+            raise ImportError("read inspection imported a blocked runtime: " + fullname)
+
+sys.meta_path.insert(0, BlockRuntime())
+for name in blocked:
+    try:
+        importlib.import_module(name)
+    except ImportError as error:
+        if str(error) != "read inspection imported a blocked runtime: " + name:
+            raise
+    else:
+        raise AssertionError("the isolation control did not block " + name)
 runpy.run_module("src.utils.quick_scan_execution_inspect_cli", run_name="__main__", alter_sys=True)
 """
-        invocation = ["-c", block_provider]
+        invocation = ["-c", block_runtime]
     return subprocess.run(
         [
             sys.executable,
@@ -295,9 +309,13 @@ runpy.run_module("src.utils.quick_scan_execution_inspect_cli", run_name="__main_
     )
 
 
-@pytest.mark.parametrize("without_provider", [False, True])
+@pytest.mark.parametrize(
+    "blocked_imports",
+    [(), ("src.providers",), ("src.providers", "src.utils.quick_scan_delivery_seal")],
+    ids=["baseline", "provider", "delivery-writer"],
+)
 def test_actual_os_cli_reopens_original_ledger_and_never_opens_model_config(
-    tmp_path, without_provider
+    tmp_path, blocked_imports
 ):
     source, path, req, original, package = fixture(tmp_path)
     (tmp_path / "llm_apis.json").write_text(
@@ -306,7 +324,7 @@ def test_actual_os_cli_reopens_original_ledger_and_never_opens_model_config(
     file = tmp_path / "inspection.json"
     file.write_text(json.dumps(req), encoding="utf-8")
     before = path.read_bytes()
-    process = run_inspection_cli(tmp_path, path, file, without_provider=without_provider)
+    process = run_inspection_cli(tmp_path, path, file, blocked_imports=blocked_imports)
     assert process.returncode == 0, (process.stdout, process.stderr)
     result = json.loads(process.stdout)
     assert result["observations"][original["observation_id"]]["status"] == "verified"
