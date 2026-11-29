@@ -246,7 +246,7 @@ def test_missing_ledger_and_unused_sidecar_are_not_created_or_repaired(
     assert journal.read_bytes() == b"unused sidecar marker" and path.read_bytes() == before
 
 
-def run_inspection_cli(tmp_path, ledger, request):
+def run_inspection_cli(tmp_path, ledger, request, *, without_provider=False):
     keys = {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "PATH", "PATHEXT", "COMSPEC"}
     env = {key: value for key, value in os.environ.items() if key.upper() in keys}
     env.update(
@@ -259,12 +259,28 @@ def run_inspection_cli(tmp_path, ledger, request):
         TMPDIR=str(tmp_path),
         RESEARCH_FEEDBACK_DIR=str(tmp_path / "feedback"),
     )
+    module = "src.utils.quick_scan_execution_inspect_cli"
+    invocation = ["-m", module]
+    if without_provider:
+        block_provider = """
+import importlib.abc
+import runpy
+import sys
+
+class BlockProvider(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == "src.providers" or fullname.startswith("src.providers."):
+            raise ImportError("read inspection must not import the provider runtime")
+
+sys.meta_path.insert(0, BlockProvider())
+runpy.run_module("src.utils.quick_scan_execution_inspect_cli", run_name="__main__", alter_sys=True)
+"""
+        invocation = ["-c", block_provider]
     return subprocess.run(
         [
             sys.executable,
             "-B",
-            "-m",
-            "src.utils.quick_scan_execution_inspect_cli",
+            *invocation,
             "--ledger",
             str(ledger),
             "--request",
@@ -279,7 +295,10 @@ def run_inspection_cli(tmp_path, ledger, request):
     )
 
 
-def test_actual_os_cli_reopens_original_ledger_and_never_opens_model_config(tmp_path):
+@pytest.mark.parametrize("without_provider", [False, True])
+def test_actual_os_cli_reopens_original_ledger_and_never_opens_model_config(
+    tmp_path, without_provider
+):
     source, path, req, original, package = fixture(tmp_path)
     (tmp_path / "llm_apis.json").write_text(
         "unused synthetic malformed model config", encoding="utf-8"
@@ -287,7 +306,7 @@ def test_actual_os_cli_reopens_original_ledger_and_never_opens_model_config(tmp_
     file = tmp_path / "inspection.json"
     file.write_text(json.dumps(req), encoding="utf-8")
     before = path.read_bytes()
-    process = run_inspection_cli(tmp_path, path, file)
+    process = run_inspection_cli(tmp_path, path, file, without_provider=without_provider)
     assert process.returncode == 0, (process.stdout, process.stderr)
     result = json.loads(process.stdout)
     assert result["observations"][original["observation_id"]]["status"] == "verified"

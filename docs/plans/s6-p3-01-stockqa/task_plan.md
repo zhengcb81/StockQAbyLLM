@@ -151,3 +151,9 @@ Remaining P3-01 implementation starts at deep record verification and the read i
 Keep settled visible evidence and recovery projection under the original SQLite owner. The existing writer supplies one native transaction and its clock. Storage binds output to the original attempt, receipt and recorded accounting. Cold readers validate both projection kinds on the same original read snapshot. The provider and storage share only visible-output value and JSON decoding contracts.
 
 Next, split research-session registration, exact turn-chain validation and the original attempt read from the ambient session coordinator. Authenticate the actual owner once, persist through a narrow native command, and read existing turns from original storage with no provider path. Keep lease and fee history exact across legacy and current entry points. Remaining owner cycles, source boundaries and installed M10 validation still apply.
+
+## Native read inspection without the provider runtime
+
+Freeze the original C06 execution CLI with a persisted ledger, original attempt and sealed observation. Prove a cold process can reopen that observation with the whole provider package blocked. Use the same visible-answer codec from its existing interface owner. Retain the original attempt, source file, SQLite hashes and exposed statuses.
+
+The direct read dependency on the write-facade module remains open. Move the durable journal readers and deep verification through independent ownership before switching the whole inspector. Then repeat the process with both provider and writer blocked and pass the original source ratchet without allowances.

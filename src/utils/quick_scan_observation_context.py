@@ -21,6 +21,7 @@ from src.core.models import (
     QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS,
     SUCCESSFUL_ANSWER_STATUSES,
 )
+from src.interfaces.visible_answer_json import load_visible_answer_json
 
 from .quick_scan_metric_coordinates import validate_metric_coordinates
 from .quick_scan_result_outbox import canonical_sha256, strict_json_loads
@@ -502,8 +503,6 @@ def parse_standard_answer(text: Any) -> dict[str, Any] | None:
     candidate = text.strip()
     if not ((candidate.startswith("{") and candidate.endswith("}")) or candidate.startswith("```")):
         return None
-    from src.providers.llm_response_parser import load_visible_answer_json
-
     try:
         body = load_visible_answer_json(candidate)
     except json.JSONDecodeError:
@@ -614,8 +613,6 @@ def validate_standard_answer(
     research_only: bool = False,
 ) -> dict[str, Any]:
     """Validate the model's actual body and provenance; add no answer defaults."""
-    from src.providers.llm_response_parser import load_visible_answer_json
-
     _, schema, metrics, registry = _resources(metadata.get("schema_version", "1.1.0"))
     _validate(content, _visible_answer_schema(schema), registry)
     load_visible_answer_json(json.dumps(content, ensure_ascii=False, allow_nan=False))
