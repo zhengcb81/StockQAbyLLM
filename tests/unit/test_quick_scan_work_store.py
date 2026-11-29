@@ -17,6 +17,7 @@ from src.interfaces.model_resolution import (
     model_resolution_sha256,
     normalize_model_resolution,
 )
+from src.storage.delivery_outbox_repo import append_delivery_event
 from src.utils.quick_scan_result_outbox import canonical_bytes, canonical_sha256
 from src.utils.quick_scan_work_store import (
     SCHEMA_VERSION,
@@ -2659,7 +2660,7 @@ def _jr2_legacy_v6_delivery(tmp_path, state):
                 "UPDATE quick_scan_result_delivery SET state='send_uncertain' WHERE work_item_id=?",
                 (wid,),
             )
-            store._delivery_event(
+            append_delivery_event(
                 connection,
                 ready["delivery_id"],
                 "send_intent",

@@ -49,6 +49,7 @@ READ_ONLY_VIEW_API_METHODS = frozenset(
         "get_question_pack",
         "get_research_visible_output",
         "get_result_delivery",
+        "list_result_delivery_events",
         "get_subject_dispatch_receipt",
         "inspection_transaction",
         "item_in_transaction",
@@ -662,9 +663,7 @@ def inspect_refresh(
             from .quick_scan_owner_budget_continuation import cell_key
 
             if schema_version == "1.5.0":
-                from .quick_scan_owner_budget_continuation_v15 import (
-                    assert_independent,
-                )
+                from .quick_scan_owner_budget_continuation_v15 import assert_independent
 
                 assert_independent(connection, exposure_control)
             already_allocated = (

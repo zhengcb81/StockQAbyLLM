@@ -31,3 +31,9 @@ The isolated start is b66f3eff and the first architecture candidate is 478bfeff.
 2. Build a wheel and run its registered commands from an empty working directory. The offline checkpoint supplies third-party packages from the host. Full independence requires a fresh install resolving the declared dependencies in an isolated environment and a representative installed end-to-end execution.
 3. Continue the actual QuickScanWorkStore and llm_runner decomposition. Move SQL, transaction lifecycle and immutable record writes into domain repositories. Let the application dispatch with explicit role context and frozen route identity. Preserve checkpoint, paid recovery and public command contracts.
 4. Remove remaining cross-layer raw SQL routes and close the actual runtime dependency cycles. Run the parent M10 gates from the final source candidate on Windows and Linux. Obtain independent review of the final scope before requesting release.
+
+## Delivery transaction checkpoint
+
+The original delivery dispatch, confirmed-not-sent transition, immutable ACK and event append now use the dedicated SQLite delivery owner. The related work-item status and event update stay in that transaction. Read-only closure uses the original ledger and can replay delivery events without taking a writer capability.
+
+Remaining work includes immutable runner route construction, native owner ports for the remaining journals, removal of raw cross-area connections, settings and diagnostics completion, and final architecture CI and native E2E. Existing historical schemas and external protocols are preserved.

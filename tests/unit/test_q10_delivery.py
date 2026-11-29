@@ -153,9 +153,7 @@ def _build_package(checkpoint_payload: dict, authority: dict) -> dict:
     """Deterministic C06 v1 construction bound to the checkpoint (the same
     mapping the Q10 adapter implements — tests keep this inline so adapter
     drift is caught against the store's own validators)."""
-    from src.utils.quick_scan_result_outbox import (
-        canonical_sha256,
-    )
+    from src.utils.quick_scan_result_outbox import canonical_sha256
 
     work = checkpoint_payload["work"]
     answer = checkpoint_payload["answer"]
@@ -606,3 +604,24 @@ def test_jr2_superseded_head_needs_its_own_binding_and_rejects_old_ack(tmp_path)
         store.apply_result_delivery_ack(wid, _ack_for(ready))
     assert _jr2_snapshot(store) == before
     assert store.apply_result_delivery_ack(wid, _ack_for(head))["state"] == "delivered"
+
+
+def test_delivery_event_cold_read_does_not_open_a_writer(tmp_path, monkeypatch):
+    from src.storage.sqlite_engine import WriteSQLiteEngine
+    from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
+
+    store, work_item_id, _ = _jr2_ready(tmp_path)
+    store.bind_result_delivery_consumer(work_item_id, JR2_CONSUMER, source_ref=JR2_SOURCE)
+    sent = store.begin_result_delivery(work_item_id)
+    finished = store.apply_result_delivery_ack(work_item_id, _ack_for(sent))
+    assert finished["state"] == "delivered"
+    before = _jr2_snapshot(store)
+
+    def fail_if_opening_a_writer(engine):
+        pytest.fail("delivery event replay must not take the writer capability")
+
+    monkeypatch.setattr(WriteSQLiteEngine, "connect", fail_if_opening_a_writer)
+    events = store.list_result_delivery_events(work_item_id)
+    assert ReadOnlyWorkView(store.path).list_result_delivery_events(work_item_id) == events
+    assert [entry["event_type"] for entry in events][-2:] == ["send_intent", "accepted"]
+    assert _jr2_snapshot(store) == before

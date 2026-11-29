@@ -14,6 +14,7 @@ import sqlite3
 from typing import Any
 
 from src.interfaces.sqlite_reader import SQLiteReadConnection
+from src.storage.delivery_outbox_repo import read_delivery_record, read_delivery_row
 
 DDL_V14_ADDITIONS = (
     """CREATE TABLE quick_scan_owner_refresh_binding (
@@ -349,15 +350,13 @@ def _native_retry_successor(connection: SQLiteReadConnection, source, purpose: s
 
 def delivered_checkpoint_successor(connection: sqlite3.Connection, source) -> dict | None:
     """A status label alone cannot retire the old source's unresolved guard."""
-    from .quick_scan_work_store import QuickScanWorkStore
-
     target = checkpoint_successor(connection, source)
     if target is None or target["status"] != "delivered":
         return None
-    row = QuickScanWorkStore.delivery_row(connection, target["work_item_id"])
+    row = read_delivery_row(connection, target["work_item_id"])
     if row is None:
         return None
-    delivery = QuickScanWorkStore.result_delivery_record(row, connection=connection)
+    delivery = read_delivery_record(row, connection=connection)
     if (
         delivery["state"] != "delivered"
         or delivery["ack"] is None

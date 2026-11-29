@@ -20,3 +20,9 @@
 - The old shared reservation flag was inherited by every nested call. An actual second SQLite lease entered the runner and inherited authority from the first paid lease. The paid-use mode now travels with the exact active work binding. The durable payment and lease evidence stays in the store.
 - Diagnostic codes originally depended on the declaring module name of BudgetAdmissionError. Moving the canonical type removed otherwise valid rejection diagnostics. Logging now uses the canonical exception type. Updated query and historical tests exercise the actual native repositories and keep the original assertions.
 - The default setuptools src-layout heuristic packed core as a top-level module, though the official programs import src.core. It installed no StockQA commands. The wheel now explicitly packages the actual import surfaces, command adapters and schema. Existing checkout commands still work.
+
+## Delivery cold replay and dispatch
+
+- The original Store read facade accepted a writer opener for all inherited queries. Delivery event replay reached the writer engine and had no corresponding ReadOnlyWorkView operation. The shared native SQLite opener now uses mode=ro and query_only, retains committed WAL state, and returns delivery events from a single ordered SELECT.
+- C06 send transitions, ACK and work state originally shared the large work-store class. The delivery dispatch repository now owns actual SQL transitions and calls the work-item repository in the same transaction for terminal settlement. The original consumer binding, byte and hash validation, idempotency, stale state refusal and retry rules stay in place.
+- Public v1 compatibility names are retained where declared. The internal owner refresh journal uses the lower-level storage read contract directly. No scanner exemptions or unrelated permission rules were added.

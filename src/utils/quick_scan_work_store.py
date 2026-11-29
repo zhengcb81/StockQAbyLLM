@@ -81,13 +81,21 @@ from src.storage.budget_journal import (
     record_outcome,
 )
 from src.storage.budget_ledger_repo import BudgetLedgerRepository
-from src.storage.sqlite_engine import ReadOnlySQLiteEngine as ReadOnlySQLiteEngine
-from src.storage.sqlite_engine import WriteSQLiteEngine
-from src.storage.uncertain_budget_repo import DDL_V20_ADDITIONS as _DDL_V20_ADDITIONS
-from src.storage.uncertain_budget_repo import (
-    amend_research_budget,
-    seal_uncertain,
+from src.storage.delivery_outbox_repo import (
+    DeliveryDispatchRepository,
+    append_delivery_event,
+    consumer_binding_payload,
+    decode_consumer_binding,
+    read_consumer_binding,
+    read_delivery_events,
+    read_delivery_record,
+    read_delivery_row,
 )
+from src.storage.sqlite_engine import ReadOnlySQLiteEngine as ReadOnlySQLiteEngine
+from src.storage.sqlite_engine import WriteSQLiteEngine, open_owned_read_connection
+from src.storage.uncertain_budget_repo import DDL_V20_ADDITIONS as _DDL_V20_ADDITIONS
+from src.storage.uncertain_budget_repo import amend_research_budget, seal_uncertain
+from src.storage.work_item_repo import append_work_event, read_work_item
 from src.utils.quick_scan_external_journal import DDL_V9_ADDITIONS as _DDL_V9_ADDITIONS
 from src.utils.quick_scan_external_journal import (
     DDL_V10_ADDITIONS as _DDL_V10_ADDITIONS,
@@ -149,14 +157,6 @@ _DDL_V26_ADDITIONS = (
 _SECURITY_ID = re.compile(r"^SEC_[A-Za-z0-9_.-]+$")
 _SEGMENT_ID = re.compile(r"^SEG_[A-Za-z0-9_-]+$")
 _REQUEST_KEY = re.compile(r"^REQ_[a-f0-9]{64}$")
-_DELIVERY_NOT_SENT_REASONS = {
-    "connection_refused_before_write",
-    "dns_resolution_failed_before_connect",
-    "request_body_not_dispatched",
-    "caller_cancelled_before_send",
-}
-
-
 _DDL_V1 = (
     """CREATE TABLE work_item (
         work_item_id TEXT PRIMARY KEY,
@@ -1124,16 +1124,16 @@ class WorkLedgerReadQueries:
             if inconsistent_delivery:
                 raise ValueError("quick-scan result delivery/work status mismatch")
             for row in connection.execute("SELECT * FROM quick_scan_result_delivery"):
-                cls._result_delivery_record(row)
+                read_delivery_record(row)
         if schema_version >= 6:
             cls._validate_v6_side_tables(connection)
         if schema_version >= 7:
             for binding in connection.execute("SELECT * FROM quick_scan_delivery_consumer_binding"):
-                cls._consumer_binding_record(connection, binding)
+                decode_consumer_binding(connection, binding)
             # Legacy terminal/send-uncertain rows legitimately have no target.
             # New bindings, when present, must agree with the immutable terminal ACK.
             for row in connection.execute("SELECT * FROM quick_scan_result_delivery"):
-                cls._result_delivery_record(row, connection=connection)
+                read_delivery_record(row, connection=connection)
         if schema_version >= 8:
             for row in connection.execute("SELECT * FROM quick_scan_attempt_resolution"):
                 cls._resolution_record(row)
@@ -1273,15 +1273,6 @@ class WorkLedgerReadQueries:
             raise ValueError(f"stored {label} is not valid JSON") from error
         if canonical != encoded or hashlib.sha256(encoded.encode("utf-8")).hexdigest() != expected:
             raise ValueError(f"stored {label} hash mismatch")
-
-    @staticmethod
-    def _item(connection: SQLiteReadConnection, work_item_id: str) -> sqlite3.Row:
-        row: Optional[sqlite3.Row] = connection.execute(
-            "SELECT * FROM work_item WHERE work_item_id=?", (work_item_id,)
-        ).fetchone()
-        if row is None:
-            raise KeyError("unknown work item")
-        return row
 
     @classmethod
     def _response_for_checkpoint(
@@ -1686,7 +1677,7 @@ class WorkLedgerReadQueries:
         """
         _safe(work_item_id, "work_item_id")
         with closing(self.__open_query_connection()) as connection:
-            self._item(connection, work_item_id)
+            read_work_item(connection, work_item_id)
             row = connection.execute(
                 "SELECT c.*,w.*,a.attempt_id AS bound_attempt_id "
                 "FROM answer_checkpoint c JOIN work_item w ON w.work_item_id=c.work_item_id "
@@ -1730,220 +1721,6 @@ class WorkLedgerReadQueries:
                 "context": json.loads(row["context_json"]),
                 "context_sha256": row["context_sha256"],
             }
-
-    @classmethod
-    def _consumer_binding_body(
-        cls,
-        delivery: sqlite3.Row,
-        revision: sqlite3.Row,
-        consumer: dict,
-        source_ref: str,
-        bound_at: float,
-    ) -> dict:
-        return {
-            "schema": "quick-scan-delivery-consumer-binding",
-            "schema_version": 1,
-            "delivery_id": delivery["delivery_id"],
-            "work_item_id": delivery["work_item_id"],
-            "revision_id": revision["revision_id"],
-            "revision": revision["revision"],
-            **{
-                key: revision[key]
-                for key in (
-                    "package_id",
-                    "package_sha256",
-                    "package_bytes_sha256",
-                    "item_id",
-                    "observation_id",
-                    "payload_sha256",
-                    "delivery_key",
-                )
-            },
-            "consumer": consumer,
-            "source_ref": source_ref,
-            "bound_at": bound_at,
-        }
-
-    @classmethod
-    def _consumer_binding_record(cls, connection: SQLiteReadConnection, row: sqlite3.Row) -> dict:
-        from .quick_scan_result_outbox import (
-            canonical_bytes,
-            canonical_sha256,
-            strict_json_loads,
-            validate_delivery_consumer,
-        )
-
-        try:
-            delivery = connection.execute(
-                "SELECT * FROM quick_scan_result_delivery WHERE delivery_id=?",
-                (row["delivery_id"],),
-            ).fetchone()
-            revision = connection.execute(
-                "SELECT * FROM quick_scan_delivery_revision WHERE revision_id=?",
-                (row["revision_id"],),
-            ).fetchone()
-            if (
-                delivery is None
-                or revision is None
-                or delivery["work_item_id"] != row["work_item_id"]
-                or revision["work_item_id"] != row["work_item_id"]
-                or revision["revision"] != row["revision"]
-                or revision["package_id"] != row["package_id"]
-            ):
-                raise ValueError("consumer binding revision mismatch")
-            consumer = validate_delivery_consumer(
-                {
-                    "component": row["component"],
-                    "namespace": row["namespace"],
-                    "store_id": row["store_id"],
-                }
-            )
-            source_ref = _safe_text(row["source_ref"], "consumer binding source_ref", maximum=1000)
-            if (
-                source_ref != row["source_ref"]
-                or type(row["bound_at"]) not in (int, float)
-                or not math.isfinite(row["bound_at"])
-            ):
-                raise ValueError("consumer binding provenance mismatch")
-            binding = strict_json_loads(row["binding_json"])
-            expected = cls._consumer_binding_body(
-                delivery, revision, consumer, source_ref, row["bound_at"]
-            )
-            if (
-                binding != expected
-                or canonical_bytes(binding).decode("utf-8") != row["binding_json"]
-                or canonical_sha256(binding) != row["binding_sha256"]
-            ):
-                raise ValueError("consumer binding content/hash mismatch")
-            return {**binding, "binding_sha256": row["binding_sha256"]}
-        except (TypeError, ValueError, KeyError) as error:
-            raise ValueError("quick-scan consumer binding is corrupt") from error
-
-    @classmethod
-    def _consumer_binding_for_delivery(
-        cls,
-        connection: SQLiteReadConnection,
-        delivery: sqlite3.Row,
-        *,
-        required: bool = False,
-    ) -> Optional[dict]:
-        binding = connection.execute(
-            "SELECT b.* FROM quick_scan_delivery_consumer_binding b "
-            "JOIN quick_scan_delivery_revision r ON r.revision_id=b.revision_id "
-            "WHERE b.delivery_id=? AND r.package_id=? "
-            "AND r.revision=(SELECT MAX(revision) FROM quick_scan_delivery_revision WHERE work_item_id=?)",
-            (delivery["delivery_id"], delivery["package_id"], delivery["work_item_id"]),
-        ).fetchone()
-        if binding is None:
-            if required:
-                raise WorkConflictError("result delivery consumer target binding is missing")
-            return None
-        result = cls._consumer_binding_record(connection, binding)
-        if any(
-            result[key] != delivery[key]
-            for key in (
-                "package_id",
-                "package_sha256",
-                "package_bytes_sha256",
-                "item_id",
-                "observation_id",
-                "payload_sha256",
-                "delivery_key",
-            )
-        ):
-            raise WorkConflictError("result delivery consumer binding head mismatch")
-        return result
-
-    @classmethod
-    def _result_delivery_record(
-        cls,
-        row: sqlite3.Row,
-        *,
-        connection: SQLiteReadConnection | None = None,
-    ) -> dict:
-        from .quick_scan_result_outbox import (
-            canonical_bytes,
-            canonical_sha256,
-            delivery_key,
-            validate_exchange_package,
-            validate_import_ack,
-        )
-
-        result = dict(row)
-        binding = (
-            None if connection is None else cls._consumer_binding_for_delivery(connection, row)
-        )
-        result["consumer_binding"] = binding
-        if result["package_json"] is not None:
-            try:
-                package = json.loads(result["package_json"])
-                canonical = canonical_bytes(package)
-                validated = validate_exchange_package(package)
-            except (TypeError, ValueError, json.JSONDecodeError) as error:
-                raise ValueError("quick-scan delivery package is invalid") from error
-            item = validated["items"][0]
-            if (
-                canonical.decode("utf-8") != result["package_json"]
-                or hashlib.sha256(canonical).hexdigest() != result["package_bytes_sha256"]
-                or validated["package_sha256"] != result["package_sha256"]
-                or validated["package_id"] != result["package_id"]
-                or item["item_id"] != result["item_id"]
-                or item["observation_id"] != result["observation_id"]
-                or item["payload_sha256"] != result["payload_sha256"]
-                or delivery_key(result["package_id"], result["item_id"], result["payload_sha256"])
-                != result["delivery_key"]
-            ):
-                raise ValueError("quick-scan delivery package binding is corrupt")
-            result["package"] = validated
-            result["package_bytes"] = canonical
-        else:
-            result["package"] = None
-            result["package_bytes"] = None
-        if result["state"] == "blocked":
-            from .quick_scan_result_outbox import (
-                api_result_outbox_safe_token as _SAFE_TOKEN,
-            )
-
-            if not isinstance(result["block_code"], str) or not _SAFE_TOKEN.fullmatch(
-                result["block_code"]
-            ):
-                raise ValueError("quick-scan delivery block reason is invalid")
-        if result["ack_json"] is not None:
-            try:
-                ack = json.loads(result["ack_json"])
-                if canonical_bytes(ack).decode("utf-8") != result["ack_json"]:
-                    raise ValueError("ACK serialization is not canonical")
-                if canonical_sha256(ack) != result["ack_sha256"]:
-                    raise ValueError("ACK hash mismatch")
-                validate_import_ack(
-                    ack,
-                    result,
-                    expected_consumer=None if binding is None else binding["consumer"],
-                )
-                expected_state = (
-                    "delivered"
-                    if ack["status"] in {"accepted", "already_present"}
-                    else ack["status"]
-                )
-                if (
-                    expected_state != result["state"]
-                    or ack["consumer"]["store_id"] != result["consumer_store_id"]
-                ):
-                    raise ValueError("ACK outcome does not match delivery terminal state")
-            except (TypeError, ValueError, json.JSONDecodeError) as error:
-                raise ValueError("quick-scan delivery ACK is invalid") from error
-            result["ack"] = ack
-        else:
-            result["ack"] = None
-        return result
-
-    @staticmethod
-    def _delivery_row(connection: SQLiteReadConnection, work_item_id: str) -> Optional[sqlite3.Row]:
-        row: Optional[sqlite3.Row] = connection.execute(
-            "SELECT * FROM quick_scan_result_delivery WHERE work_item_id=?",
-            (work_item_id,),
-        ).fetchone()
-        return row
 
     def _assert_complete_observation_binding(
         self,
@@ -2085,12 +1862,16 @@ class WorkLedgerReadQueries:
     def get_result_delivery(self, work_item_id: str) -> Optional[dict]:
         _safe(work_item_id, "work_item_id")
         with closing(self.__open_query_connection()) as connection:
-            row = self._delivery_row(connection, work_item_id)
-            return None if row is None else self._result_delivery_record(row, connection=connection)
+            row = read_delivery_row(connection, work_item_id)
+            return None if row is None else read_delivery_record(row, connection=connection)
+
+    def list_result_delivery_events(self, work_item_id: str) -> list[dict]:
+        with closing(self.__open_query_connection()) as connection:
+            return read_delivery_events(connection, work_item_id)
 
     def get_item(self, work_item_id: str) -> dict:
         with closing(self.__open_query_connection()) as connection:
-            return dict(self._item(connection, work_item_id))
+            return dict(read_work_item(connection, work_item_id))
 
     def get_owner_refresh_binding(self, work_item_id: str) -> Optional[dict]:
         from src.utils.quick_scan_owner_refresh_journal import (
@@ -2168,7 +1949,7 @@ class WorkLedgerReadQueries:
 
     # Public query contracts also used by the original write owner.
     validate_schema = _validate_schema
-    item_in_transaction = _item
+    item_in_transaction = staticmethod(read_work_item)
     response_record = _response_record
     response_for_checkpoint = _response_for_checkpoint
     checkpoint_record = _checkpoint_record
@@ -2189,7 +1970,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             self._initialize(connection)
 
     def _configure(self, path: Path, *, clock: Callable[[], float], create: bool) -> None:
-        super().__init__(lambda: self._connect())
+        super().__init__(lambda: open_owned_read_connection(self.path))
         self.path = Path(path)
         self.clock = clock
         self.__writer = WriteSQLiteEngine(self.path, create=create)
@@ -2198,6 +1979,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             self._connect,
             self._now,
             ReservationChecks(read_reservation_binding, reserve_projection, risk_hold_total),
+        )
+        self.__delivery = DeliveryDispatchRepository(
+            self._transaction, self._now, self.__authorize_delivery
         )
         self._transaction_state = threading.local()
 
@@ -2495,25 +2279,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
 
     def _now(self) -> float:
         return _positive_number(self.clock(), "clock", maximum=10**12)
-
-    @staticmethod
-    def _event(
-        connection: sqlite3.Connection,
-        work_item_id: str,
-        kind: str,
-        epoch: int,
-        now: float,
-        *,
-        attempt_id: Optional[str] = None,
-        old: Optional[str] = None,
-        new: Optional[str] = None,
-    ) -> None:
-        connection.execute(
-            "INSERT INTO work_event "
-            "(work_item_id,attempt_id,event_type,from_status,to_status,lease_epoch,occurred_at) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (work_item_id, attempt_id, kind, old, new, epoch, now),
-        )
 
     @staticmethod
     def _assert_lease(row: sqlite3.Row | dict, lease: Lease, now: float) -> None:
@@ -2954,7 +2719,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                         now,
                     ),
                 )
-                self._event(connection, work_item_id, "created", 0, now, new="pending")
+                append_work_event(connection, work_item_id, "created", 0, now, new="pending")
             else:
                 work_item_id = row["work_item_id"]
                 frozen = (
@@ -2972,7 +2737,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
 
                 bind_owner_refresh(
                     connection,
-                    dict(self._item(connection, work_item_id)),
+                    dict(read_work_item(connection, work_item_id)),
                     owner_refresh_binding,
                     new_item=row is None,
                     now=self._now(),
@@ -2984,14 +2749,14 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ).rowcount
             if added:
                 epoch = 0 if row is None else row["lease_epoch"]
-                self._event(connection, work_item_id, "attached_run", epoch, now)
-            return dict(self._item(connection, work_item_id))
+                append_work_event(connection, work_item_id, "attached_run", epoch, now)
+            return dict(read_work_item(connection, work_item_id))
 
     def _claim_pending_in_transaction(
         self, connection, work_item_id, seconds, now
     ) -> Optional[Lease]:
         """Shared original claim transition; its caller owns the SQLite transaction."""
-        row = self._item(connection, work_item_id)
+        row = read_work_item(connection, work_item_id)
         if row["status"] != "pending":
             return None
         token = uuid.uuid4().hex
@@ -3004,7 +2769,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         ).rowcount
         if changed != 1:
             raise LeaseFencedError("quick-scan work claim lost race")
-        self._event(
+        append_work_event(
             connection,
             work_item_id,
             "claimed",
@@ -3073,7 +2838,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 raise WorkConflictError("refresh_batch_work_not_registered")
             pending = []
             for work_id in work_item_ids:
-                row = self._item(connection, work_id)
+                row = read_work_item(connection, work_id)
                 if row["status"] != "pending":
                     from .quick_scan_owner_refresh_journal import (
                         api_owner_refresh_journal_read as read,
@@ -3104,7 +2869,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                         # Original expiry logic fences the old worker. Unknown
                         # sends are excluded above and remain unreplayable.
                         self.recover_expired(work_id)
-                        row = self._item(connection, work_id)
+                        row = read_work_item(connection, work_id)
                         if row["status"] != "pending":
                             raise WorkConflictError("refresh_batch_work_not_pending")
                 later = connection.execute(
@@ -3131,7 +2896,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     (row["work_item_id"], run_id, scan_id, now),
                 ).rowcount
                 if added:
-                    self._event(
+                    append_work_event(
                         connection,
                         row["work_item_id"],
                         "attached_run",
@@ -3179,7 +2944,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         _sha256(prompt_sha256, "prompt_sha256")
         with self._transaction() as connection:
             now = self._now()
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             self._assert_lease(item, lease, now)
             previous = connection.execute(
                 "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
@@ -3356,7 +3121,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     request_cache_key,
                     research_intent_sha256,
                 )
-            self._event(
+            append_work_event(
                 connection,
                 work_item_id,
                 "attempt_prepared",
@@ -3394,7 +3159,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             )
 
             guard_individual(connection, self, attempt_id)
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             self._assert_lease(item, lease, now)
             from src.utils.quick_scan_owner_refresh_journal import (
                 api_owner_refresh_journal_guard_send as guard_send,
@@ -3440,7 +3205,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ).rowcount
             if changed != 1:
                 raise WorkConflictError("attempt is not prepared under this lease")
-            self._event(
+            append_work_event(
                 connection,
                 work_item_id,
                 "send_intent",
@@ -3538,7 +3303,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             )
 
             guard_individual(connection, self, attempt_id)
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             self._assert_lease(item, lease, now)
             if execution_receipt is not None:
                 from src.utils.quick_scan_subject_journal import guard_response
@@ -3593,7 +3358,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     actual_cost_micros=actual_cost_micros,
                     cost_source_ref=cost_source_ref,
                 )
-            self._event(
+            append_work_event(
                 connection,
                 work_item_id,
                 outcome,
@@ -3622,7 +3387,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             raise ValueError("received_without_answer_reason_invalid")
         event_type = "received_without_answer:" + reason_code
         with self._transaction() as connection:
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             attempt = connection.execute(
                 "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
                 (work_item_id,),
@@ -3697,7 +3462,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 "uncertain_attempt_id=NULL,updated_at=? WHERE work_item_id=?",
                 (now, work_item_id),
             )
-            self._event(
+            append_work_event(
                 connection,
                 work_item_id,
                 event_type,
@@ -3813,7 +3578,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         _safe(work_item_id, "work_item_id")
         with self._transaction() as connection:
             now = self._now()
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             self._assert_lease(item, lease, now)
             if self._unsent_release_blocked(connection, item):
                 raise WorkConflictError("unsent release requires no sent or received request")
@@ -3828,7 +3593,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     "WHERE attempt_id=? AND phase='prepared'",
                     (now, attempt["attempt_id"]),
                 )
-                self._event(
+                append_work_event(
                     connection,
                     work_item_id,
                     "attempt_abandoned_unsent",
@@ -3844,7 +3609,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ).rowcount
             if changed != 1:
                 raise LeaseFencedError("unsent release lost original lease")
-            self._event(
+            append_work_event(
                 connection,
                 work_item_id,
                 "lease_released_unsent",
@@ -3865,7 +3630,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         """Release provably unsent work; a send intent is always uncertain."""
         with self._transaction() as connection:
             now = self._now()
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             if item["status"] != "leased" or now < item["lease_expires_at"]:
                 return str(item["status"])
             unresolved = connection.execute(
@@ -3888,7 +3653,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                         "WHERE attempt_id=? AND phase='prepared'",
                         (now, prepared["attempt_id"]),
                     )
-                    self._event(
+                    append_work_event(
                         connection,
                         work_item_id,
                         "attempt_abandoned_unsent",
@@ -3902,7 +3667,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 "AND lease_epoch=?",
                 (target, attempt_id, now, work_item_id, item["lease_epoch"]),
             )
-            self._event(
+            append_work_event(
                 connection,
                 work_item_id,
                 ("lease_expired_uncertain" if unresolved is not None else "lease_expired_unsent"),
@@ -3942,7 +3707,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             raise ValueError("exact actual cost requires a source reference")
         with self._transaction() as connection:
             now = self._now()
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             attempt = connection.execute(
                 "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=? "
                 "AND lease_epoch=? AND lease_token=?",
@@ -3975,7 +3740,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     "UPDATE attempt SET late_receipt_sha256=? WHERE attempt_id=?",
                     (receipt_sha256, attempt_id),
                 )
-                self._event(
+                append_work_event(
                     connection,
                     work_item_id,
                     "late_receipt",
@@ -4167,7 +3932,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             raise ValueError("fact checkpoint requires its frozen context and complete body")
         with self._transaction() as connection:
             now = self._now()
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             if (
                 self._external_checkpoint_projection(connection, attempt_id, external_context_use)
                 != external_projection
@@ -4368,7 +4133,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 ).rowcount
             if changed != 1:
                 raise LeaseFencedError("quick-scan work lease changed before checkpoint commit")
-            self._event(
+            append_work_event(
                 connection,
                 work_item_id,
                 "received_answer_checkpointed" if recovered_received else "answer_checkpointed",
@@ -4543,7 +4308,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         if not isinstance(observation_context, dict) or not isinstance(standard_answer, dict):
             raise ValueError("standard inputs must be documents")
         with self._transaction() as connection:
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             row = connection.execute(
                 "SELECT c.*,w.*,a.attempt_id AS bound_attempt_id "
                 "FROM answer_checkpoint c JOIN work_item w ON w.work_item_id=c.work_item_id "
@@ -4594,7 +4359,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             raise ValueError("subject_dispatch_context2_required")
         with self._transaction() as connection:
             now = self._now()
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             self._assert_lease(item, lease, now)
             existing = connection.execute(
                 "SELECT context_sha256 FROM quick_scan_work_context WHERE work_item_id=?",
@@ -4636,7 +4401,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
 
         with self._transaction() as connection:
             now = self._now()
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             self._assert_lease(item, lease, now)
             attempt = connection.execute(
                 "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=?",
@@ -4732,7 +4497,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         """The append-only package chain for one work item, oldest first."""
         _safe(work_item_id, "work_item_id")
         with closing(self._connect()) as connection:
-            self._item(connection, work_item_id)
+            read_work_item(connection, work_item_id)
             return [
                 self._revision_record(row)
                 for row in connection.execute(
@@ -4743,25 +4508,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     (work_item_id,),
                 )
             ]
-
-    @staticmethod
-    def _delivery_event(
-        connection: sqlite3.Connection,
-        delivery_id: str,
-        event_type: str,
-        *,
-        old: Optional[str],
-        new: str,
-        now: float,
-        reason_code: Optional[str] = None,
-        ack_sha256: Optional[str] = None,
-    ) -> None:
-        connection.execute(
-            "INSERT INTO quick_scan_result_delivery_event "
-            "(delivery_id,event_type,from_state,to_state,reason_code,ack_sha256,occurred_at) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (delivery_id, event_type, old, new, reason_code, ack_sha256, now),
-        )
 
     def list_result_ready_without_delivery(self, *, limit: int = 100) -> list[str]:
         """Return checkpointed results that still need an adapter or package."""
@@ -4811,7 +4557,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             raise ValueError("invalid delivery block reason")
         with self._transaction() as connection:
             now = self._now()
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             if item["status"] != "result_ready":
                 raise WorkConflictError("delivery can only be blocked for a result-ready item")
             checkpoint = connection.execute(
@@ -4819,7 +4565,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ).fetchone()
             if checkpoint is None:
                 raise WorkConflictError("result-ready work has no answer checkpoint")
-            current = self._delivery_row(connection, work_item_id)
+            current = read_delivery_row(connection, work_item_id)
             if current is None:
                 delivery_id = "DELIVERY_" + uuid.uuid4().hex
                 connection.execute(
@@ -4832,7 +4578,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 event_type = "blocked"
             elif current["state"] == "blocked":
                 if current["block_code"] == reason_code:
-                    return self._result_delivery_record(current, connection=connection)
+                    return read_delivery_record(current, connection=connection)
                 connection.execute(
                     "UPDATE quick_scan_result_delivery SET block_code=?,updated_at=? "
                     "WHERE delivery_id=? AND state='blocked'",
@@ -4843,7 +4589,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 event_type = "blocked"
             else:
                 raise WorkConflictError("a prepared delivery cannot be replaced by a block")
-            self._delivery_event(
+            append_delivery_event(
                 connection,
                 delivery_id,
                 event_type,
@@ -4856,7 +4602,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 "SELECT * FROM quick_scan_result_delivery WHERE delivery_id=?",
                 (delivery_id,),
             ).fetchone()
-            return self._result_delivery_record(row, connection=connection)
+            return read_delivery_record(row, connection=connection)
 
     @staticmethod
     def _insert_revision(
@@ -4948,7 +4694,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         idempotency_key = delivery_key(validated["package_id"], item_id, payload_sha256)
         with self._transaction() as connection:
             now = self._now()
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             if item["status"] != "result_ready":
                 raise WorkConflictError("only result-ready work can be exported")
             checkpoint_row = connection.execute(
@@ -4990,9 +4736,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 checkpoint=checkpoint,
                 package=validated,
             )
-            current = self._delivery_row(connection, work_item_id)
+            current = read_delivery_row(connection, work_item_id)
             if current is not None and current["package_json"] is not None:
-                existing = self._result_delivery_record(current, connection=connection)
+                existing = read_delivery_record(current, connection=connection)
                 if existing["package_bytes"] != package_bytes:
                     raise WorkConflictError("quick-scan delivery package is immutable")
                 self._insert_revision(
@@ -5079,7 +4825,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 )
             else:
                 raise WorkConflictError("quick-scan delivery state cannot accept a new package")
-            self._delivery_event(
+            append_delivery_event(
                 connection,
                 delivery_id,
                 "package_prepared",
@@ -5091,7 +4837,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 "SELECT * FROM quick_scan_result_delivery WHERE delivery_id=?",
                 (delivery_id,),
             ).fetchone()
-            return self._result_delivery_record(row, connection=connection)
+            return read_delivery_record(row, connection=connection)
 
     def supersede_result_delivery(self, work_item_id: str, package: dict) -> dict:
         """Append a new head revision over a sealed-but-not-yet-dispatched package.
@@ -5120,7 +4866,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         idempotency_key = delivery_key(validated["package_id"], item_id, payload_sha256)
         with self._transaction() as connection:
             now = self._now()
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             if item["status"] != "result_ready":
                 raise WorkConflictError("only result-ready work can be superseded")
             checkpoint_row = connection.execute(
@@ -5152,10 +4898,10 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 checkpoint=checkpoint,
                 package=validated,
             )
-            current = self._delivery_row(connection, work_item_id)
+            current = read_delivery_row(connection, work_item_id)
             if current is None or current["package_json"] is None:
                 raise WorkConflictError("only a sealed delivery can be superseded")
-            existing = self._result_delivery_record(current, connection=connection)
+            existing = read_delivery_record(current, connection=connection)
             if existing["package_bytes"] == package_bytes:
                 return {
                     **existing,
@@ -5205,7 +4951,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     current["delivery_id"],
                 ),
             )
-            self._delivery_event(
+            append_delivery_event(
                 connection,
                 current["delivery_id"],
                 "package_prepared",
@@ -5219,7 +4965,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 (current["delivery_id"],),
             ).fetchone()
             return {
-                **self._result_delivery_record(row, connection=connection),
+                **read_delivery_record(row, connection=connection),
                 "revision": head + 1,
                 "superseded": True,
                 "supersedes_revision": head,
@@ -5273,7 +5019,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     + ") ORDER BY updated_at,delivery_id LIMIT ?",
                     (*states, limit),
                 ).fetchall()
-            return [self._result_delivery_record(row, connection=connection) for row in rows]
+            return [read_delivery_record(row, connection=connection) for row in rows]
 
     def bind_result_delivery_consumer(
         self,
@@ -5301,11 +5047,11 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         source_ref = _safe_text(source_ref, "consumer binding source_ref", maximum=1000)
         with self._transaction() as connection:
             now = self._now()
-            row = self._delivery_row(connection, work_item_id)
+            row = read_delivery_row(connection, work_item_id)
             if row is None or row["package_json"] is None:
                 raise WorkConflictError("consumer binding requires a prepared ready delivery")
-            self._result_delivery_record(row, connection=connection)
-            current = self._consumer_binding_for_delivery(connection, row)
+            read_delivery_record(row, connection=connection)
+            current = read_consumer_binding(connection, row)
             if current is not None:
                 if current["consumer"] == target and current["source_ref"] == source_ref:
                     return current
@@ -5314,7 +5060,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 )
             if (
                 row["state"] != "ready"
-                or self._item(connection, work_item_id)["status"] != "result_ready"
+                or read_work_item(connection, work_item_id)["status"] != "result_ready"
             ):
                 raise WorkConflictError("new consumer binding requires a ready unsent delivery")
             sent = connection.execute(
@@ -5335,7 +5081,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 raise WorkConflictError(
                     "consumer binding requires the current delivery revision head"
                 )
-            binding = self._consumer_binding_body(row, revision, target, source_ref, now)
+            binding = consumer_binding_payload(row, revision, target, source_ref, now)
             binding_sha256 = canonical_sha256(binding)
             connection.execute(
                 "INSERT INTO quick_scan_delivery_consumer_binding "
@@ -5358,184 +5104,25 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             )
             return {**binding, "binding_sha256": binding_sha256}
 
+    def __authorize_delivery(
+        self, connection: sqlite3.Connection, work_item_id: str, authority: object
+    ) -> None:
+        from .quick_scan_saved_research_publication import require_publisher
+
+        require_publisher(self, connection, work_item_id, authority)
+
     def begin_result_delivery(
         self, work_item_id: str, *, publisher_authority: object = None
     ) -> dict:
-        """Commit send intent before returning the exact immutable bytes once."""
-        _safe(work_item_id, "work_item_id")
-        with self._transaction() as connection:
-            now = self._now()
-            row = self._delivery_row(connection, work_item_id)
-            if row is None or row["state"] != "ready":
-                raise WorkConflictError("delivery is not safely dispatchable")
-            self._result_delivery_record(row, connection=connection)
-            self._consumer_binding_for_delivery(connection, row, required=True)
-            from .quick_scan_saved_research_publication import require_publisher
-
-            require_publisher(self, connection, work_item_id, publisher_authority)
-            item = self._item(connection, work_item_id)
-            if item["status"] != "result_ready":
-                raise WorkConflictError("delivery work item is not result-ready")
-            changed = connection.execute(
-                "UPDATE quick_scan_result_delivery SET state='send_uncertain',updated_at=? "
-                "WHERE delivery_id=? AND state='ready'",
-                (now, row["delivery_id"]),
-            ).rowcount
-            if changed != 1:
-                raise WorkConflictError("delivery state changed before send intent")
-            self._delivery_event(
-                connection,
-                row["delivery_id"],
-                "send_intent",
-                old="ready",
-                new="send_uncertain",
-                now=now,
-            )
-            result = self._result_delivery_record(
-                connection.execute(
-                    "SELECT * FROM quick_scan_result_delivery WHERE delivery_id=?",
-                    (row["delivery_id"],),
-                ).fetchone(),
-                connection=connection,
-            )
-            result["request_bytes"] = result["package_bytes"]
-            result["idempotency_key"] = result["delivery_key"]
-            return result
-
-    def confirm_result_delivery_not_sent(self, work_item_id: str, reason_code: str) -> dict:
-        """Re-arm only when the transport proves no request bytes were dispatched."""
-        _safe(work_item_id, "work_item_id")
-        reason_code = _safe_text(reason_code, "not-sent reason", maximum=160)
-        if reason_code not in _DELIVERY_NOT_SENT_REASONS:
-            raise ValueError("invalid not-sent reason")
-        with self._transaction() as connection:
-            now = self._now()
-            row = self._delivery_row(connection, work_item_id)
-            if row is None or row["state"] != "send_uncertain":
-                raise WorkConflictError("only an uncertain delivery can be confirmed not sent")
-            connection.execute(
-                "UPDATE quick_scan_result_delivery SET state='ready',updated_at=? "
-                "WHERE delivery_id=? AND state='send_uncertain'",
-                (now, row["delivery_id"]),
-            )
-            self._delivery_event(
-                connection,
-                row["delivery_id"],
-                "confirmed_not_sent",
-                old="send_uncertain",
-                new="ready",
-                now=now,
-                reason_code=reason_code,
-            )
-            return self._result_delivery_record(
-                connection.execute(
-                    "SELECT * FROM quick_scan_result_delivery WHERE delivery_id=?",
-                    (row["delivery_id"],),
-                ).fetchone(),
-                connection=connection,
-            )
-
-    def apply_result_delivery_ack(self, work_item_id: str, ack: dict) -> dict:
-        """Persist an exact C06 ACK and mark work delivered in the same transaction."""
-        from .quick_scan_result_outbox import (
-            canonical_bytes,
-            canonical_sha256,
-            validate_import_ack,
+        return self.__delivery.begin_result_delivery(
+            work_item_id, publisher_authority=publisher_authority
         )
 
-        _safe(work_item_id, "work_item_id")
-        ack_bytes = canonical_bytes(ack)
-        ack_json = ack_bytes.decode("utf-8")
-        ack_sha256 = canonical_sha256(ack)
-        with self._transaction() as connection:
-            now = self._now()
-            row = self._delivery_row(connection, work_item_id)
-            if row is None or row["package_json"] is None:
-                raise WorkConflictError("result delivery package is not prepared")
-            if row["state"] in {"delivered", "rejected", "conflict"}:
-                current = self._result_delivery_record(row, connection=connection)
-                if current["ack_json"] == ack_json:
-                    return current
-                raise WorkConflictError("terminal result delivery ACK is immutable")
-            binding = self._consumer_binding_for_delivery(connection, row, required=True)
-            if binding is None:
-                raise WorkConflictError("result delivery consumer binding is missing")
-            self._result_delivery_record(row, connection=connection)
-            validate_import_ack(ack, dict(row), expected_consumer=binding["consumer"])
-            if row["state"] not in {"ready", "send_uncertain"}:
-                raise WorkConflictError("result delivery cannot accept an ACK in this state")
-            final_state = {
-                "accepted": "delivered",
-                "already_present": "delivered",
-                "rejected": "rejected",
-                "conflict": "conflict",
-            }[ack["status"]]
-            changed = connection.execute(
-                "UPDATE quick_scan_result_delivery SET state=?,ack_json=?,ack_sha256=?,"
-                "consumer_store_id=?,updated_at=? WHERE delivery_id=? AND state=?",
-                (
-                    final_state,
-                    ack_json,
-                    ack_sha256,
-                    ack["consumer"]["store_id"],
-                    now,
-                    row["delivery_id"],
-                    row["state"],
-                ),
-            ).rowcount
-            if changed != 1:
-                raise WorkConflictError("result delivery state changed before ACK commit")
-            if final_state == "delivered":
-                item = self._item(connection, work_item_id)
-                if item["status"] != "result_ready":
-                    raise WorkConflictError("ACK work item is not result-ready")
-                changed = connection.execute(
-                    "UPDATE work_item SET status='delivered',updated_at=? "
-                    "WHERE work_item_id=? AND status='result_ready'",
-                    (now, work_item_id),
-                ).rowcount
-                if changed != 1:
-                    raise WorkConflictError("ACK work item changed before delivery commit")
-                self._event(
-                    connection,
-                    work_item_id,
-                    "result_delivered",
-                    item["lease_epoch"],
-                    now,
-                    old="result_ready",
-                    new="delivered",
-                )
-            self._delivery_event(
-                connection,
-                row["delivery_id"],
-                ack["status"],
-                old=row["state"],
-                new=final_state,
-                now=now,
-                ack_sha256=ack_sha256,
-            )
-            return self._result_delivery_record(
-                connection.execute(
-                    "SELECT * FROM quick_scan_result_delivery WHERE delivery_id=?",
-                    (row["delivery_id"],),
-                ).fetchone(),
-                connection=connection,
-            )
+    def confirm_result_delivery_not_sent(self, work_item_id: str, reason_code: str) -> dict:
+        return self.__delivery.confirm_result_delivery_not_sent(work_item_id, reason_code)
 
-    def list_result_delivery_events(self, work_item_id: str) -> list[dict]:
-        _safe(work_item_id, "work_item_id")
-        with closing(self._connect()) as connection:
-            row = self._delivery_row(connection, work_item_id)
-            if row is None:
-                return []
-            return [
-                dict(event)
-                for event in connection.execute(
-                    "SELECT * FROM quick_scan_result_delivery_event "
-                    "WHERE delivery_id=? ORDER BY event_id",
-                    (row["delivery_id"],),
-                )
-            ]
+    def apply_result_delivery_ack(self, work_item_id: str, ack: dict) -> dict:
+        return self.__delivery.apply_result_delivery_ack(work_item_id, ack)
 
     def list_run_items(
         self, run_id: str, scan_id: str, *, include_checkpoints: bool = True
@@ -5572,7 +5159,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         _safe(work_item_id, "work_item_id")
         with self._transaction() as connection:
             now = self._now()
-            item = self._item(connection, work_item_id)
+            item = read_work_item(connection, work_item_id)
             if item["status"] == "cancelled":
                 return "cancelled"
             if item["status"] != "pending":
@@ -5584,7 +5171,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ).rowcount
             if changed != 1:
                 raise WorkConflictError("pending cancellation lost race")
-            self._event(
+            append_work_event(
                 connection,
                 work_item_id,
                 "cancelled",
@@ -5622,7 +5209,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         with closing(self._connect()) as connection:
             connection.execute("BEGIN")
             for wid in work_item_ids:
-                item = self._item(connection, wid)
+                item = read_work_item(connection, wid)
                 last = connection.execute(
                     "SELECT * FROM attempt WHERE work_item_id=? " "ORDER BY ordinal DESC LIMIT 1",
                     (wid,),
@@ -6258,14 +5845,14 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             yield connection
 
     now = _now
-    record_event = _event
+    record_event = staticmethod(append_work_event)
     assert_lease = _assert_lease
     external_checkpoint_projection = WorkLedgerReadQueries._external_checkpoint_projection
     store_side_tables = _store_side_tables
     record_frozen_run_refs = _record_frozen_run_refs
     prepare_standard_inputs = _prepare_standard_inputs
-    delivery_row = WorkLedgerReadQueries._delivery_row
-    result_delivery_record = WorkLedgerReadQueries._result_delivery_record
+    delivery_row = staticmethod(read_delivery_row)
+    result_delivery_record = staticmethod(read_delivery_record)
 
 
 # Versioned cross-module contract. Consumers use these exports, never owner internals.

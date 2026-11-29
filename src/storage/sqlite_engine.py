@@ -13,6 +13,19 @@ from typing import Callable, Iterator
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 
 
+def open_owned_read_connection(path: Path) -> sqlite3.Connection:
+    """Open a query-only read of an existing owner database with native WAL support."""
+    # mode=ro can see committed WAL state. immutable=1 would lose that state.
+    connection = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=5)
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA query_only=ON")
+        return connection
+    except BaseException:
+        connection.close()
+        raise
+
+
 class WriteSQLiteEngine:
     """Own native writer setup, savepoints and the outer commit/rollback."""
 
@@ -312,15 +325,7 @@ class ReadOnlySQLiteEngine:
         self.__writer_loan = isinstance(connection, sqlite3.Connection)
 
     def __open(self) -> sqlite3.Connection:
-        # mode=ro can see committed WAL state. immutable=1 would lose that state.
-        connection = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=5)
-        try:
-            connection.row_factory = sqlite3.Row
-            connection.execute("PRAGMA query_only=ON")
-            return connection
-        except BaseException:
-            connection.close()
-            raise
+        return open_owned_read_connection(self.path)
 
     def connect(self) -> _Borrowed:
         source = self.__connection
