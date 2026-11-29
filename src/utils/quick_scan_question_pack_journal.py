@@ -21,6 +21,10 @@ from src.interfaces.quick_scan_work_values import (
     LeaseFencedError,
     WorkConflictError,
 )
+from src.storage.native_send_admission_repo import (
+    guard_owner_refresh_send,
+    guard_subject_send,
+)
 from src.storage.question_pack_repo import COMMON_MEMBER_FIELDS as _COMMON_FIELDS
 from src.storage.question_pack_repo import canonical_pack as _canonical
 from src.storage.question_pack_repo import (
@@ -29,6 +33,7 @@ from src.storage.question_pack_repo import (
 from src.storage.question_pack_repo import pack_sha256 as _sha
 from src.storage.question_pack_repo import read_question_pack as read_question_pack
 from src.storage.question_pack_repo import validate_pack_records as validate_tables
+from src.storage.subject_dispatch_repo import guard_response
 from src.storage.work_schema_control import DDL_V17_ADDITIONS as DDL_V17_ADDITIONS
 
 # Opaque runtime capability: only this owning journal may mint the token.
@@ -52,11 +57,6 @@ def guard_individual(connection, store, attempt_id):
 
 
 def _validate_members(store, connection, pack, *, guard_subject, now):
-    from .quick_scan_owner_refresh_journal import (
-        api_owner_refresh_journal_guard_send as guard_owner_send,
-    )
-    from .quick_scan_subject_journal import guard_send as guard_subject_send
-
     for member in pack["members"]:
         item = store.item_in_transaction(connection, member["work_item_id"])
         store.assert_lease(item, Lease(member["lease_token"], member["lease_epoch"]), now)
@@ -81,7 +81,7 @@ def _validate_members(store, connection, pack, *, guard_subject, now):
             "SELECT 1 FROM answer_checkpoint WHERE work_item_id=?", (member["work_item_id"],)
         ).fetchone():
             raise WorkConflictError("question pack member already has an answer checkpoint")
-        guard_owner_send(connection, dict(item), now=now)
+        guard_owner_refresh_send(connection, dict(item), now=now)
         if guard_subject:
             guard_subject_send(connection, dict(item), member["attempt_id"])
             row = connection.execute(
@@ -298,8 +298,6 @@ def record(
     from src.interfaces.quick_scan_work_values import (
         sanitize_transport_receipt as _sanitized_receipt,
     )
-
-    from .quick_scan_subject_journal import guard_response
 
     with _operation(store, pack_id) as connection:
         pack = read_question_pack(connection, pack_id)

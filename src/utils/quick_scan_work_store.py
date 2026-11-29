@@ -94,7 +94,13 @@ from src.storage.delivery_outbox_repo import (
     read_delivery_row,
 )
 from src.storage.delivery_preparation_repo import DeliveryPreparationRepository
+from src.storage.native_send_admission_repo import (
+    bind_owner_refresh,
+    guard_owner_refresh_send,
+    guard_subject_send,
+)
 from src.storage.native_work_decision_repo import NativeWorkDecisionRepository
+from src.storage.owner_decision_history_repo import read_original_binding
 from src.storage.research_delivery_authority import require_checkpoint_publisher
 from src.storage.research_intent_repo import (
     ResearchIntentLink,
@@ -106,6 +112,10 @@ from src.storage.sqlite_engine import (
     WriteSQLiteEngine,
     open_owned_read_connection,
     open_owned_read_snapshot,
+)
+from src.storage.subject_dispatch_repo import (
+    guard_response,
+    persist_subject_dispatch_receipt,
 )
 from src.storage.uncertain_budget_repo import amend_research_budget, seal_uncertain
 from src.storage.work_item_repo import (
@@ -133,12 +143,6 @@ from src.utils.quick_scan_mcp_journal import begin as begin_mcp
 from src.utils.quick_scan_owner_budget_continuation import (
     reserve_projection,
     risk_hold_total,
-)
-from src.utils.quick_scan_owner_refresh_journal import (
-    api_owner_refresh_journal_bind as bind_owner_refresh,
-)
-from src.utils.quick_scan_owner_refresh_journal import (
-    api_owner_refresh_journal_read as read_reservation_binding,
 )
 
 WORK_STORE_API_PROTOCOL = "stockqa.quick_scan_work_store/1.4.0"
@@ -171,7 +175,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             self._transaction,
             self._connect,
             self._now,
-            ReservationChecks(read_reservation_binding, reserve_projection, risk_hold_total),
+            ReservationChecks(read_original_binding, reserve_projection, risk_hold_total),
         )
         self.__owner_decisions = NativeWorkDecisionRepository(
             self.path, self._transaction, self._now
@@ -612,11 +616,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             for work_id in work_item_ids:
                 row = read_work_item(connection, work_id)
                 if row["status"] != "pending":
-                    from .quick_scan_owner_refresh_journal import (
-                        api_owner_refresh_journal_read as read,
-                    )
-
-                    bound = read(connection, work_id)
+                    bound = read_original_binding(connection, work_id)
                     latest = connection.execute(
                         "SELECT * FROM attempt WHERE work_item_id=? "
                         "ORDER BY ordinal DESC LIMIT 1",
@@ -720,11 +720,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
                 (work_item_id,),
             ).fetchone()
-            from .quick_scan_owner_refresh_journal import (
-                api_owner_refresh_journal_read as read,
-            )
-
-            bound = read(connection, work_item_id)
+            bound = read_original_binding(connection, work_item_id)
             if (
                 bound is not None
                 and bound["binding"]["protocol"] == "stockqa.owner_refresh_binding/5.0.0"
@@ -922,15 +918,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             guard_individual(connection, self, attempt_id)
             item = read_work_item(connection, work_item_id)
             assert_work_lease(item, lease, now)
-            from src.utils.quick_scan_owner_refresh_journal import (
-                api_owner_refresh_journal_guard_send as guard_send,
-            )
-
-            guard_send(connection, dict(item), now=self._now())
-            from src.utils.quick_scan_subject_journal import (
-                guard_send as guard_subject_send,
-            )
-
+            guard_owner_refresh_send(connection, dict(item), now=self._now())
             guard_subject_send(connection, dict(item), attempt_id)
             if normalized_policy is not None:
                 if budget_route is None:
@@ -1067,8 +1055,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             item = read_work_item(connection, work_item_id)
             assert_work_lease(item, lease, now)
             if execution_receipt is not None:
-                from src.utils.quick_scan_subject_journal import guard_response
-
                 guard_response(connection, attempt_id, execution_receipt)
                 persist_response(
                     connection,
@@ -2107,65 +2093,16 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         expected_request: dict,
     ) -> dict:
         """Re-derive the request from durable inputs before committing an owner ACK."""
-        from . import quick_scan_subject_journal as journal
-        from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
-
         with self._transaction() as connection:
-            now = self._now()
-            item = read_work_item(connection, work_item_id)
-            assert_work_lease(item, lease, now)
-            attempt = connection.execute(
-                "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=?",
-                (attempt_id, work_item_id),
-            ).fetchone()
-            if attempt is None:
-                raise WorkConflictError("subject_dispatch_attempt_missing")
-            context = journal.bound_context(connection, item)
-            if context is None:
-                raise WorkConflictError("subject_dispatch_context2_required")
-            expected = journal.dispatch_request(
-                item,
-                attempt,
-                context,
-                execution_attempt_id=expected_request["execution_attempt_id"],
-                provider_actual=expected_request["provider"],
-                provider_prompt_sha256=expected_request["dispatch_prompt_sha256"],
+            return persist_subject_dispatch_receipt(
+                connection,
+                work_item_id,
+                lease,
+                attempt_id,
+                receipt,
+                expected_request=expected_request,
+                now=self._now(),
             )
-            if expected != expected_request:
-                raise WorkConflictError("subject_dispatch_request_work_mismatch")
-            validated = journal.validate_receipt(receipt, expected, received_at=now)
-            existing = connection.execute(
-                "SELECT * FROM quick_scan_subject_send_receipt WHERE attempt_id=?",
-                (attempt_id,),
-            ).fetchone()
-            if existing is not None:
-                original = journal.receipt_record(connection, existing)
-                if original["receipt"] != validated:
-                    raise WorkConflictError("subject_dispatch_immutable_conflict")
-                return original
-            if (
-                attempt["phase"] != "prepared"
-                or attempt["lease_epoch"] != lease.lease_epoch
-                or attempt["lease_token"] != lease.lease_token
-            ):
-                raise WorkConflictError("subject_dispatch_before_send_required")
-            connection.execute(
-                "INSERT INTO quick_scan_subject_send_receipt "
-                "(attempt_id,work_item_id,receipt_id,receipt_sha256,receipt_json,received_at) VALUES (?,?,?,?,?,?)",
-                (
-                    attempt_id,
-                    work_item_id,
-                    validated["receipt_id"],
-                    canonical_sha256(validated),
-                    canonical_bytes(validated).decode("utf-8"),
-                    now,
-                ),
-            )
-            return {
-                "receipt": validated,
-                "receipt_sha256": canonical_sha256(validated),
-                "received_at": now,
-            }
 
     def mark_result_delivery_blocked(self, work_item_id: str, reason_code: str) -> dict:
         """Persist a block for a result-ready answer through the delivery owner."""
@@ -2681,9 +2618,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         from src.utils.quick_scan_known_outcome_journal import (
             derive_original_physical_receipt,
         )
-        from src.utils.quick_scan_owner_refresh_journal import (
-            api_owner_refresh_journal_read as read_owner_binding,
-        )
         from src.utils.quick_scan_question_pack_journal import (
             api_question_pack_journal_read_question_pack as read_question_pack,
         )
@@ -2726,7 +2660,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 or item["uncertain_attempt_id"] is not None
             ):
                 raise WorkConflictError("question_skip_terminal_work_mismatch")
-            bound = read_owner_binding(connection, work_item_id)
+            bound = read_original_binding(connection, work_item_id)
             if bound is None:
                 raise WorkConflictError("question_skip_terminal_registered_binding_mismatch")
             if (

@@ -237,3 +237,9 @@ Execute stockqa-execution-inspect with an explicit --ledger path and --request J
 The prior resolution and retry paths opened the native write transaction before calling the configured owner. The callback can run another process or read the original deployment. Two independent SQLite lock probes reproduced the resulting exclusion on both actions.
 
 The decision repository now separates the original read snapshot, owner confirmation and the atomic write. It rederives the original request after taking the write lock. The decision row, logical resolution and event commit together. The storage layer uses the native checkpoint reader on that same transaction and the versioned application facade retains its API.
+
+## Permitting a native send imported application journals
+
+The WorkStore imported legacy owner refresh code at startup for binding and again inside the send paths. Subject receipt validation also re-entered that facade from the native writer. Direct single and question-pack admission now consume the native evidence and transaction owners. The old journal facades retain the existing versioned exports, while the native writer and budget observation no longer load them.
+
+The subject owner verifies the original prepared attempt and writes the same canonical bytes and SHA. The pre-send checks still require the original context receipt where applicable, enforce the existing fences and preserve the already acknowledged predecessor logic.

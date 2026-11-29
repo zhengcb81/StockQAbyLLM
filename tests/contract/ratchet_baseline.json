@@ -1543,18 +1543,6 @@
     },
     {
       "count": 2,
-      "path": "src/utils/quick_scan_owner_budget_continuation_v15.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_owner_refresh_journal"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_owner_budget_continuation_v15.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_question_pack_journal"
-    },
-    {
-      "count": 2,
       "path": "src/utils/quick_scan_owner_refresh.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.core.models"
@@ -1708,18 +1696,6 @@
       "path": "src/utils/quick_scan_question_pack_journal.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.providers.model_resolution"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_question_pack_journal.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_owner_refresh_journal"
-    },
-    {
-      "count": 2,
-      "path": "src/utils/quick_scan_question_pack_journal.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_subject_journal"
     },
     {
       "count": 1,
@@ -2112,7 +2088,7 @@
       "signal": "deferred-import:src.utils.quick_scan_owner_refresh_api"
     },
     {
-      "count": 7,
+      "count": 3,
       "path": "src/utils/quick_scan_work_store.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_owner_refresh_journal"
@@ -2148,7 +2124,7 @@
       "signal": "deferred-import:src.utils.quick_scan_research_output"
     },
     {
-      "count": 11,
+      "count": 10,
       "path": "src/utils/quick_scan_work_store.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_result_outbox"
@@ -2160,7 +2136,7 @@
       "signal": "deferred-import:src.utils.quick_scan_subject_context"
     },
     {
-      "count": 5,
+      "count": 2,
       "path": "src/utils/quick_scan_work_store.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_subject_journal"
@@ -2292,12 +2268,6 @@
       "signal": "literal-sql-outside-owner"
     },
     {
-      "count": 3,
-      "path": "src/utils/quick_scan_owner_refresh_journal.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
       "count": 1,
       "path": "src/utils/quick_scan_owner_research.py",
       "rule": "AT-07",
@@ -2390,12 +2360,6 @@
     {
       "count": 15,
       "path": "src/utils/quick_scan_saved_research_publication.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_subject_journal.py",
       "rule": "AT-07",
       "signal": "literal-sql-outside-owner"
     },
@@ -2744,6 +2708,7 @@
     "src/services/__init__.py",
     "src/services/answer_generator.py",
     "src/services/search_service.py",
+    "src/storage/native_send_admission_repo.py",
     "src/storage/native_work_decision_repo.py",
     "src/storage/owner_decision_history_repo.py",
     "src/storage/owner_exposure_repo.py",

@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import sqlite3
 from datetime import datetime, timezone
 
+from src.interfaces.quick_scan_work_values import Lease, WorkConflictError
+from src.storage.work_item_repo import assert_work_lease, read_work_item
 from src.utils.quick_scan_observation_context import bind_context_to_work_item
 from src.utils.quick_scan_result_outbox import (
     canonical_bytes,
@@ -219,3 +223,72 @@ def guard_response(connection, attempt_id, receipt):
 def validate_tables(connection):
     for row in connection.execute("SELECT * FROM quick_scan_subject_send_receipt"):
         receipt_record(connection, row)
+
+
+def persist_subject_dispatch_receipt(
+    connection: sqlite3.Connection,
+    work_item_id: str,
+    lease: Lease,
+    attempt_id: str,
+    receipt: dict,
+    *,
+    expected_request: dict,
+    now: float,
+) -> dict:
+    """Rebuild and write one pre-send receipt with its original prepared attempt."""
+    item = read_work_item(connection, work_item_id)
+    assert_work_lease(item, lease, now)
+    attempt = connection.execute(
+        "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=?",
+        (attempt_id, work_item_id),
+    ).fetchone()
+    if attempt is None:
+        raise WorkConflictError("subject_dispatch_attempt_missing")
+    context = bound_context(connection, item)
+    if context is None:
+        raise WorkConflictError("subject_dispatch_context2_required")
+    expected = dispatch_request(
+        item,
+        attempt,
+        context,
+        execution_attempt_id=expected_request["execution_attempt_id"],
+        provider_actual=expected_request["provider"],
+        provider_prompt_sha256=expected_request["dispatch_prompt_sha256"],
+    )
+    if expected != expected_request:
+        raise WorkConflictError("subject_dispatch_request_work_mismatch")
+    validated = validate_receipt(receipt, expected, received_at=now)
+    existing = connection.execute(
+        "SELECT * FROM quick_scan_subject_send_receipt WHERE attempt_id=?",
+        (attempt_id,),
+    ).fetchone()
+    if existing is not None:
+        original = receipt_record(connection, existing)
+        if original["receipt"] != validated:
+            raise WorkConflictError("subject_dispatch_immutable_conflict")
+        return original
+    if (
+        attempt["phase"] != "prepared"
+        or attempt["lease_epoch"] != lease.lease_epoch
+        or attempt["lease_token"] != lease.lease_token
+    ):
+        raise WorkConflictError("subject_dispatch_before_send_required")
+    encoded = canonical_bytes(validated)
+    digest = hashlib.sha256(encoded).hexdigest()
+    connection.execute(
+        "INSERT INTO quick_scan_subject_send_receipt "
+        "(attempt_id,work_item_id,receipt_id,receipt_sha256,receipt_json,received_at) VALUES (?,?,?,?,?,?)",
+        (
+            attempt_id,
+            work_item_id,
+            validated["receipt_id"],
+            digest,
+            encoded.decode("utf-8"),
+            now,
+        ),
+    )
+    return {
+        "receipt": validated,
+        "receipt_sha256": digest,
+        "received_at": now,
+    }

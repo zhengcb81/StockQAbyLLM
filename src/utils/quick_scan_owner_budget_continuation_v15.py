@@ -24,6 +24,9 @@ from src.interfaces.owner_continuation_values import validate_exposure_sha as _s
 from src.interfaces.owner_continuation_values import validate_exposure_text as _text
 from src.interfaces.quick_scan_work_values import budget_policy_projection
 from src.storage.budget_ledger_repo import read_budget_policy
+from src.storage.owner_decision_history_repo import (
+    read_original_binding as read_binding,
+)
 from src.storage.owner_exposure_repo import (
     prior_active_comparisons,
     read_original_pack_send,
@@ -33,6 +36,7 @@ from src.storage.owner_exposure_repo import (
     registered_cells_in_policy,
     registered_semantic_owner,
 )
+from src.storage.question_pack_repo import read_question_pack as read_pack
 from src.storage.research_intent_repo import (
     read_original_intent_response,
     research_intent_links_for_attempt,
@@ -55,12 +59,6 @@ def _read_view(connection, path):
 
 
 def native_projection(connection, path, row):
-    from .quick_scan_owner_refresh_journal import (
-        api_owner_refresh_journal_read as read_binding,
-    )
-    from .quick_scan_question_pack_journal import (
-        api_question_pack_journal_read as read_pack,
-    )
 
     view = _read_view(connection, path)
     ref = row["budget_attempt_id"]
@@ -494,9 +492,6 @@ def _proven_new_comparison(connection, control, work):
     scope/generation. Missing provenance cannot establish independence. Merely
     changing a carrier, task, profile digest, strategy or generation is useless.
     """
-    from .quick_scan_owner_refresh_journal import (
-        api_owner_refresh_journal_read as read_binding,
-    )
 
     cell = control["cells"][0]
     qid = work["question_id"]

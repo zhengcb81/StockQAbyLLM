@@ -289,3 +289,9 @@ The wider mixed module suite reached the private launcher's ceiling and was excl
 - Base a4c3d561421c30da23d8404af265c2030ddb788f in C:/Temp/s6a/qajw. red.xml contains two real SQLite lock failures while invoking the original owner callback. The same tests now permit the independent process to take and release the lock.
 - owner-green.xml also covers an exactly matching competing decision reused once and a conflicting payload rejected on its stored idempotency key. Existing current-owner expiry/revocation behavior remains covered. The original physical pack receipt and once-counted 20,000 micros remain unchanged.
 - decision-owner-delta.json shows SCC unchanged at zero, three deferred imports and three non-owner SQL findings removed, and one obsolete store adapter exception removed. The native B15 held-ledger test in C:/Temp/s6a/qab15-proof/native-lock-f4-receipt.json independently verifies typed SQLite lock failure and cold feedback readback on the older fixture.
+
+## Native original send admission and the pause checkpoint
+
+- Exact base ba9158b9c7ce5d4ed6128923ac6e0287948d5d2b in C:/Temp/s6a/qaa. red.xml captures actual single and frozen pack failures due to the old journal import. exact-green.xml confirms that both start without those workflows, reject a missing subject receipt, accept the matching original and prevent a duplicate send. The pack records one reservation and no spend.
+- Native C06 subject and question-pack tests passed all 74 cases in native-carriers.xml. The scanner records zero cycles, 291 deferred imports and 192 non-owner SQL findings, down from 305 and 196. 13 raw store adapter entries stay open. See admission-owner-delta.json.
+- Local milestone stops here. The separate PR 13 ACK fixture seam correction and any later B15 integration belong to ROOT. The next source group is actual native pack write ownership and the published transaction compatibility seam.

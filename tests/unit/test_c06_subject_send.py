@@ -506,3 +506,132 @@ def test_context2_does_not_change_original_observation_id_hash_or_content():
     checkpoint["work"].pop("identity_revision")
     with pytest.raises(ValueError, match="identity revision"):
         ctx.bind_context_to_work_item(v2(), work_item=checkpoint["work"], question_id=selected_qid)
+
+
+@pytest.mark.parametrize("carrier", ["single", "pack"])
+def test_native_subject_admission_does_not_load_legacy_workflows(tmp_path, carrier):
+    import subprocess
+    import sys
+    from contextlib import closing
+
+    from src.storage.subject_dispatch_repo import bound_context, dispatch_request
+    from tests.unit.test_quick_scan_question_pack_store import _policy, _prepare
+
+    store, item, lease, clock = work(tmp_path, context=v2())
+    work_id = item["work_item_id"]
+    if carrier == "pack":
+        pack = _prepare(store, [{"work_item_id": work_id, "lease": lease}])
+        attempt_id = pack["members"][0]["attempt_id"]
+        execution_id = pack["execution_attempt_id"]
+        prompt_sha = pack["provider_prompt_sha256"]
+    else:
+        pack = None
+        attempt = store.prepare_attempt(
+            work_id,
+            lease,
+            route_id="fixture-route",
+            provider="fixture",
+            model_requested="fixture-model",
+            request_cache_key="REQ_" + "a" * 64,
+            prompt_sha256="b" * 64,
+        )
+        attempt_id = attempt["attempt_id"]
+        execution_id = "fixture-provider-execution"
+        prompt_sha = "d" * 64
+    with closing(store.connect()) as ledger:
+        attempt = store.list_attempts(work_id)[0]
+        context = bound_context(ledger, item)
+        expected = dispatch_request(
+            item,
+            attempt,
+            context,
+            execution_attempt_id=execution_id,
+            provider_actual="mimo",
+            provider_prompt_sha256=prompt_sha,
+        )
+
+    command = """
+import importlib.abc
+import json
+import sys
+from pathlib import Path
+
+class NativeAdmissionOnly(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname in {
+            "src.utils.quick_scan_owner_refresh_journal",
+            "src.utils.quick_scan_subject_journal",
+        } or fullname.startswith("src.providers"):
+            raise AssertionError("native admission loaded an old workflow: " + fullname)
+
+def offline(event, args):
+    if event in {"socket.connect", "socket.getaddrinfo", "socket.sendto"}:
+        raise AssertionError("native admission unexpectedly reaches a provider")
+
+sys.meta_path.insert(0, NativeAdmissionOnly())
+sys.addaudithook(offline)
+from src.utils.quick_scan_work_store import Lease, QuickScanWorkStore, WorkConflictError
+
+input = json.load(sys.stdin)
+store = QuickScanWorkStore.for_existing_ledger(Path(input["path"]), clock=lambda: input["now"])
+work_id = input["work_id"]
+lease = Lease(*input["lease"])
+
+def send():
+    if input["pack"] is None:
+        return store.mark_send_intent(work_id, lease, input["attempt"])
+    return store.mark_question_pack_send_intent(
+        input["pack"]["pack_id"], budget_policy=input["policy"],
+        budget_route={"route_id":input["pack"]["route_id"], "provider":input["pack"]["provider"],
+                      "model_requested":input["pack"]["model_requested"],
+                      "quota_group":input["policy"]["routes"][0]["quota_group"]},
+    )
+
+try:
+    send()
+except WorkConflictError as error:
+    assert str(error) == "subject_dispatch_receipt_required"
+else:
+    raise AssertionError("missing original subject receipt allowed a send")
+original = store.persist_subject_dispatch_receipt(
+    work_id, lease, input["attempt"], input["receipt"], expected_request=input["expected"],
+)
+send()
+try:
+    send()
+except WorkConflictError:
+    pass
+else:
+    raise AssertionError("native send intent repeated")
+physical = store.list_attempts(work_id)[0]
+budget = None if input["pack"] is None else store.get_quick_scan_budget_status("pack-policy")
+print(json.dumps({"phase":physical["phase"], "receipt_sha256":original["receipt_sha256"], "budget":budget}))
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", command],
+        input=json.dumps(
+            dict(
+                path=str(store.path),
+                now=clock[0],
+                work_id=work_id,
+                lease=[lease.lease_token, lease.lease_epoch],
+                pack=pack,
+                policy=_policy(),
+                attempt=attempt_id,
+                expected=expected,
+                receipt=receipt(expected),
+            )
+        ),
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=25,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert result.returncode == 0, result.stderr
+    observed = json.loads(result.stdout)
+    assert observed["phase"] == "send_intent"
+    assert observed["receipt_sha256"] == canonical_sha256(receipt(expected))
+    if carrier == "pack":
+        assert observed["budget"]["requests"] == 1
+        assert observed["budget"]["spent_micros"] == 0

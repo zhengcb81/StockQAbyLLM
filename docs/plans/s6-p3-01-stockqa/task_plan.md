@@ -239,3 +239,9 @@ The direct read dependency on the write-facade module remains open. Move the dur
 - [x] Collect the original request in a read-only snapshot. Close that snapshot before the configured owner callback. Use a fresh writer transaction to rederive the exact request and preserve original lease, decision, budget, event and accounting semantics. A matching competing write is reused. A competing payload for the same idempotency key remains a conflict.
 - [x] Declare decision write SQL in the actual storage owner. Preserve the existing public WorkStore and compatibility exports.
 - [ ] ROOT independently reviews this exact candidate and matches hosted validation. The latest source comparison reduces raw connection exceptions to 13, AT-07 findings to 196 and deferred imports to 305. Other open M10 items remain in the measured table above.
+
+## Native owner and subject send admission
+
+- [x] Use the existing single and question-pack writer APIs in a cold process with the two legacy journal modules and the provider disabled.
+- [x] Keep subject receipt verification, owner binding and pre-send checks in native storage using the existing transaction. Restore the original receipt before permitting send intent. Request and receipt identities remain stable.
+- [ ] ROOT independently reviews, combines the separate PR 13 test correction, then matches the hosted runs on the combined head. Native pack write scope and remaining M10 source, packaging and logging items stay open.
