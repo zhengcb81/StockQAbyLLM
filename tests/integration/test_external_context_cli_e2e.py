@@ -1094,3 +1094,147 @@ def test_os_external_cli_full_standard_answer_seals_and_recovers_without_http(
     assert store.get_result_delivery(work_id) == original_delivery
     assert store.get_quick_scan_budget_status("quick-scan-test-policy") == budget
     assert _external_sends(tmp_path) == sends and not (tmp_path / "network-attempts.jsonl").exists()
+
+
+def test_public_external_receipt_lookup_distinguishes_absence_from_unreadable_store(
+    tmp_path, monkeypatch
+):
+    """Use an original external retrieval and the public owner CLI in cold processes."""
+    from tests.unit.test_execution_feedback_intake import (
+        PYTHON,
+        _cold_output,
+        _failure_owner_request,
+        _offline_env,
+    )
+
+    kwargs, search, _ = _inputs(tmp_path, monkeypatch, hybrid=False)
+    code, output, models = _invoke(monkeypatch, tmp_path, **kwargs)
+    assert code == 0
+    document = json.loads(output.read_bytes())
+    receipt = document["execution_receipts"]["IQS_05"]
+    proof = receipt["search_binding"]["external_context_use"]
+    (retrieval,) = proof["retrievals"]
+    operation_id = retrieval["operation_id"]
+    missing_id = operation_id + "_absent"
+    ledger = tmp_path / "quick_scan_work.sqlite"
+    before = ledger.read_bytes()
+    store = QuickScanWorkStore(ledger)
+    budget_before = store.get_quick_scan_budget_status("quick-scan-test-policy")
+    assert search.request.call_count == models.post.call_count == 1
+
+    inbox = tmp_path / "owner-feedback"
+    env = {**_offline_env(tmp_path), "RESEARCH_FEEDBACK_DIR": str(inbox)}
+    guard = tmp_path / "sitecustomize.py"
+    with guard.open("a", encoding="ascii") as stream:
+        stream.write(
+            "\nimport importlib.abc\nimport sqlite3\n"
+            "class NoWriter(importlib.abc.MetaPathFinder):\n"
+            "    def find_spec(self, fullname, path=None, target=None):\n"
+            "        if fullname.startswith('src.providers') or fullname == "
+            "'src.utils.quick_scan_work_store':\n"
+            "            raise AssertionError('receipt lookup loaded a writer')\n"
+            "sys.meta_path.insert(0, NoWriter())\n"
+            "connect = sqlite3.connect\n"
+            "def readonly(database, *args, **kwargs):\n"
+            "    if database != ':memory:':\n"
+            "        assert kwargs.get('uri') and str(database).endswith('?mode=ro')\n"
+            "    return connect(database, *args, **kwargs)\n"
+            "sqlite3.connect = readonly\n"
+        )
+    query = tmp_path / "receipt-query.json"
+    query.write_text(
+        json.dumps(
+            {
+                "protocol": "stockqa.external_search_receipt_lookup_request/1.0.0",
+                "operation_ids": [operation_id, missing_id, operation_id],
+            }
+        ),
+        encoding="utf8",
+    )
+
+    def lookup(ledger):
+        return subprocess.run(
+            [
+                *PYTHON,
+                "-m",
+                "src.utils.quick_scan_execution_inspect_cli",
+                "--ledger",
+                str(ledger),
+                "--request",
+                str(query),
+            ],
+            cwd=tmp_path,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            timeout=30,
+        )
+
+    good = lookup(ledger)
+    assert good.returncode == 0, good.stdout.decode()
+    assert json.loads(good.stdout) == {
+        "protocol": "stockqa.external_search_receipt_lookup/1.0.0",
+        "status": "ok",
+        "receipts": [
+            {"operation_id": operation_id, "found": True},
+            {"operation_id": missing_id, "found": False},
+        ],
+        "API_requests": 0,
+        "database_writes": 0,
+    }
+    assert not list(inbox.glob("feedback-*.ready"))
+    query.write_bytes(b" " * (1024 * 1024 + 1) + query.read_bytes())
+    wide = lookup(ledger)
+    assert wide.returncode == 0, wide.stderr.decode()
+    assert json.loads(wide.stdout) == json.loads(good.stdout)
+    assert not list(inbox.glob("feedback-*.ready"))
+    unavailable = tmp_path / "missing.sqlite"
+    corrupt = tmp_path / "corrupt.sqlite"
+    corrupt.write_bytes(b"not an owner database")
+    for path in (unavailable, corrupt):
+        failed = lookup(path)
+        assert failed.returncode == 2, failed.stderr.decode()
+        result = json.loads(failed.stdout)
+        assert result == {
+            "protocol": "stockqa.external_search_receipt_lookup/1.0.0",
+            "status": "rejected",
+            "error_code": "external_search_receipt_lookup_unavailable",
+            "API_requests": 0,
+            "database_writes": 0,
+        }
+    assert not unavailable.exists() and corrupt.read_bytes() == b"not an owner database"
+    feedback_process = tmp_path / "feedback-process"
+    feedback_process.mkdir()
+    feedback_env = {**_offline_env(feedback_process), "RESEARCH_FEEDBACK_DIR": str(inbox)}
+    markers = sorted(inbox.glob("feedback-*.ready"))
+    assert len(markers) == 2
+    for index, marker in enumerate(markers):
+        (event,) = [
+            json.loads(line) for line in marker.with_suffix(".jsonl").read_bytes().splitlines()
+        ]
+        assert event["disposition"] == "deviation"
+        state = tmp_path / f"feedback-{index}.sqlite"
+        closed = _cold_output(
+            [
+                *PYTHON,
+                "-m",
+                "src.utils.quick_scan_feedback_owner",
+                "--state",
+                str(state),
+                "reconcile",
+            ],
+            input=json.dumps(_failure_owner_request("reconcile", event)).encode(),
+            cwd=tmp_path,
+            env=feedback_env,
+            timeout=30,
+        )
+        outcome = json.loads(closed)["result"]
+        assert (
+            outcome["job_status"] == "failed" and outcome["evidence_ref"] == event["evidence_ref"]
+        )
+
+    assert ledger.read_bytes() == before
+    assert store.get_quick_scan_budget_status("quick-scan-test-policy") == budget_before
+    assert search.request.call_count == models.post.call_count == 1

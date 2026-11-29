@@ -226,3 +226,9 @@ The direct read dependency on the write-facade module remains open. Move the dur
 | Module size and settings | WorkStore 2,978 LOC, runner 3,475, client 1,946. Largest file remains 3,475 against 600; scoped settings exist. | Split native writes and the runner/transport into cohesive owners. Explicitly finish provider defaults and remaining runtime path/limit ownership. |
 | Logs and F4 cold replay | Public cold inspection succeeds with writers disabled; the wrong receipt hash becomes a recoverable F4 failure. | Do not infer 15-of-15 CLI log coverage from one repaired path. Exercise original startup and business failures for the remaining registered entries, including installed native code. |
 | Packaging and canonical CI | 15 product commands and 3 tooling commands declared. Earlier wheel installed with host third-party packages and all 18 help commands worked. Canonical Windows/Linux full offline workflow exists. | Run exact-revision installed native reconciliation with independently resolved declared dependencies. Keep full M10/B-01/B-02/B-03 and independent review open pending their actual evidence. |
+
+## B15 public lookup of original external search operations
+
+- [x] Reproduce the missing owner query using IQS-style operation IDs and the real StockQA local execution ledger. Route the query through the installed execution inspection command and a single native read-only snapshot.
+- [x] At the public boundary preserve each first-seen ID and its presence in the original owner ledger. Keep an unavailable ledger diagnosable through machine output and F4. Reuse the existing SQLite engine and original receipt lifecycle.
+- [ ] ROOT reviews and integrates this public operation with IQS. The new StockQA endpoint is scoped to actual external operation IDs. The distinct external context-use IDs and full original-execution inspection follow their existing owner contracts.

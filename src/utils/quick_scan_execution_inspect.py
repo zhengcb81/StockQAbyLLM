@@ -8,12 +8,47 @@ Execution integrity does not establish source correctness or scoring accuracy.
 
 import copy
 import re
+import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 
 from src.interfaces.execution_evidence import ExecutionEvidenceSource
 from src.interfaces.quick_scan_work_values import WorkConflictError
 from src.storage.execution_evidence_repo import SQLiteExecutionEvidenceSource
+from src.storage.external_search_receipt_repo import read_external_operation_presence
 from src.utils.quick_scan_result_outbox import canonical_bytes, canonical_sha256
+
+EXTERNAL_SEARCH_LOOKUP_REQUEST = "stockqa.external_search_receipt_lookup_request/1.0.0"
+EXTERNAL_SEARCH_LOOKUP_RESPONSE = "stockqa.external_search_receipt_lookup/1.0.0"
+
+
+class ExternalSearchReceiptLookupUnavailable(ValueError):
+    """The original owner ledger could not answer the existence query."""
+
+
+def lookup_external_search_receipts(work_store: Path, operation_ids: list[str]) -> dict:
+    """List original operation presence without re-reading evidence bodies or executing search."""
+    if not isinstance(operation_ids, list) or any(
+        not isinstance(value, str) or not value for value in operation_ids
+    ):
+        raise ValueError("external_search_receipt_lookup_invalid")
+    unique = list(dict.fromkeys(operation_ids))
+    try:
+        found = read_external_operation_presence(work_store, unique) if unique else []
+    except (OSError, ValueError, sqlite3.Error) as error:
+        raise ExternalSearchReceiptLookupUnavailable(
+            "external_search_receipt_lookup_unavailable"
+        ) from error
+    return {
+        "protocol": EXTERNAL_SEARCH_LOOKUP_RESPONSE,
+        "status": "ok",
+        "receipts": [
+            {"operation_id": operation_id, "found": present}
+            for operation_id, present in zip(unique, found, strict=True)
+        ],
+        "API_requests": 0,
+        "database_writes": 0,
+    }
 
 
 def validate_request(request):

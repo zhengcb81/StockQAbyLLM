@@ -10,7 +10,13 @@ from src.utils.logger import (
     observed_command,
     record_execution_failure,
 )
-from src.utils.quick_scan_execution_inspect import inspect_executions
+from src.utils.quick_scan_execution_inspect import (
+    EXTERNAL_SEARCH_LOOKUP_REQUEST,
+    EXTERNAL_SEARCH_LOOKUP_RESPONSE,
+    ExternalSearchReceiptLookupUnavailable,
+    inspect_executions,
+    lookup_external_search_receipts,
+)
 from src.utils.quick_scan_result_outbox import strict_json_loads
 
 
@@ -20,13 +26,21 @@ def main(argv=None):
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--request", type=Path, required=True)
     args = parser.parse_args(argv)
+    receipt_lookup = False
     try:
-        with args.request.open("rb") as stream:
-            raw = stream.read(1024 * 1024 + 1)
-        if len(raw) > 1024 * 1024:
-            raise ValueError("execution_inspection_input_too_large")
+        raw = args.request.read_bytes()
         request = strict_json_loads(raw.decode("utf-8-sig"))
-        result = inspect_executions(args.ledger, request)
+        receipt_lookup = (
+            isinstance(request, dict) and request.get("protocol") == EXTERNAL_SEARCH_LOOKUP_REQUEST
+        )
+        if receipt_lookup:
+            if set(request) != {"protocol", "operation_ids"}:
+                raise ValueError("external_search_receipt_lookup_invalid")
+            result = lookup_external_search_receipts(args.ledger, request["operation_ids"])
+        else:
+            if len(raw) > 1024 * 1024:
+                raise ValueError("execution_inspection_input_too_large")
+            result = inspect_executions(args.ledger, request)
         print(json.dumps(result, ensure_ascii=False, allow_nan=False))
         return 0
     except (
@@ -38,7 +52,26 @@ def main(argv=None):
         RecursionError,
         sqlite3.Error,
     ) as error:
-        record_execution_failure(None, error, stage="owner.local.execution_inspect")
+        stage = "external_search_receipt_lookup" if receipt_lookup else "execution_inspect"
+        record_execution_failure(None, error, stage=f"owner.local.{stage}")
+        if receipt_lookup:
+            code = (
+                "external_search_receipt_lookup_unavailable"
+                if isinstance(error, ExternalSearchReceiptLookupUnavailable)
+                else "external_search_receipt_lookup_invalid"
+            )
+            print(
+                json.dumps(
+                    {
+                        "protocol": EXTERNAL_SEARCH_LOOKUP_RESPONSE,
+                        "status": "rejected",
+                        "error_code": code,
+                        "API_requests": 0,
+                        "database_writes": 0,
+                    }
+                )
+            )
+            return 2
         message = str(error)
         code = (
             message
