@@ -631,3 +631,78 @@ def test_paid_view_uses_registered_scan_cutoff_not_older_classification_date(tmp
     )
     assert session.plan["information_cutoff"] == "2026-10-09"
     assert original_binding["information_cutoff"] == "2026-10-09"
+
+
+@pytest.mark.parametrize("session_changed", [False, True])
+def test_send_permit_retains_the_original_owner_after_leaving_ambient_context(
+    tmp_path, session_changed
+):
+    """A native one-shot permit must keep the owner context that admitted it."""
+    from src.utils import quick_scan_work_transport as transport
+    from src.utils.quick_scan_owner_refresh_api import adapt_owner_refresh
+    from tests.unit.owner_refresh_port_test_support import (
+        approved_owner_refresh_session,
+    )
+    from tests.unit.test_quick_scan_budget import _policy
+    from tests.unit.test_quick_scan_work_store import _spec
+    from tests.unit.test_w15_owner_refresh import _binding
+
+    store = QuickScanWorkStore(tmp_path / "work.sqlite")
+    policy = _policy(max_cost=100)
+    item = store.create_or_attach(
+        **_spec(generation=2),
+        run_id="RUN_EXPLICIT_CONTEXT",
+        scan_id="SCAN_EXPLICIT_CONTEXT",
+        owner_refresh_binding=_binding(provider="provider-a1", model="fixture-a"),
+    )
+    work_id = item["work_item_id"]
+    lease = store.claim(work_id, lease_seconds=300)
+    owner = approved_owner_refresh_session(
+        store=store,
+        work_item_ids=(work_id,),
+        question_ids=(item["question_id"],),
+    )
+    invalid = False
+    reads = []
+
+    def validate_session():
+        reads.append(invalid)
+        if invalid:
+            raise ValueError("owner_refresh_current_changed")
+
+    owner.validate_session = validate_session
+    with ExitStack() as bindings:
+        bindings.enter_context(transport.bind_quick_scan_budget(store, policy))
+        bindings.enter_context(transport.bind_quick_scan_work(store, work_id, lease))
+        bindings.enter_context(
+            transport.bind_quick_scan_route(
+                route_id="route-a1",
+                provider="provider-a1",
+                model_requested="fixture-a",
+                quota_group="A",
+            )
+        )
+        bindings.enter_context(transport.bind_owner_refresh_guard(adapt_owner_refresh(owner)))
+        attempt = transport.begin_quick_scan_send(
+            "fixture prompt", "system", model_requested="fixture-a"
+        )
+    assert attempt is not None
+    assert transport.current_quick_scan_owner_refresh_guard() is None
+    original_attempt = store.list_attempts(work_id)
+    original_usage = store.get_quick_scan_budget_status(policy["policy_id"])
+    count = len(reads)
+    invalid = session_changed
+
+    if session_changed:
+        with pytest.raises(
+            transport.QuickScanWorkPersistenceError, match="owner_refresh_guard_rejected"
+        ) as err:
+            attempt.consume_for_post()
+        assert str(err.value.__cause__) == "owner_refresh_current_changed"
+    else:
+        attempt.consume_for_post()
+        with pytest.raises(transport.QuickScanWorkPersistenceError, match="already consumed"):
+            attempt.consume_for_post()
+    assert reads[count:] == [session_changed]
+    assert store.list_attempts(work_id) == original_attempt
+    assert store.get_quick_scan_budget_status(policy["policy_id"]) == original_usage

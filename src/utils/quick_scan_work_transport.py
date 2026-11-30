@@ -26,6 +26,7 @@ from src.interfaces.model_resolution import (
     model_resolution_sha256,
     normalize_model_resolution,
 )
+from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
 from src.interfaces.quick_scan_result_proof import QuickScanProofLedger
 from src.interfaces.quick_scan_work_values import (
     QuickScanWorkPersistenceError as QuickScanWorkPersistenceError,
@@ -132,6 +133,13 @@ class QuickScanBudgetBinding:
     company_request_scope: Optional[tuple] = None
 
 
+@dataclass(frozen=True)
+class _OwnerRefreshScope:
+    owner: QuickScanOwnerRefreshPort
+    stores: tuple[QuickScanWorkStore, ...]
+    work_item_ids: tuple[str, ...]
+
+
 @dataclass
 class QuickScanSendAttempt:
     """Private one-shot transport handle created immediately before one HTTP POST."""
@@ -148,6 +156,12 @@ class QuickScanSendAttempt:
     question_pack_id: Optional[str] = None
     _consumed: bool = False
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    __owner_refresh_scope: _OwnerRefreshScope | None = field(
+        default_factory=lambda: _capture_owner_refresh_scope(),
+        init=False,
+        repr=False,
+        compare=False,
+    )
 
     def _record_phase(self, stage: str) -> None:
         references = {"work_attempt_id": self.attempt_id}
@@ -162,10 +176,12 @@ class QuickScanSendAttempt:
                 raise QuickScanWorkPersistenceError("send permit already consumed")
             # Model permits already passed current authority immediately before
             # their durable intent. External/MCP intent is committed below instead.
-            if self.external_operation_id is not None or self.mcp_stage_id is not None:
-                _check_owner_refresh_guard()
-            else:
-                _validate_owner_refresh_guard()
+            _run_owner_refresh_guard(
+                self.__owner_refresh_scope,
+                current_permissions=(
+                    self.external_operation_id is not None or self.mcp_stage_id is not None
+                ),
+            )
             if self.question_pack_binding is not None:
                 _check_question_pack_environment()
                 if (
@@ -885,66 +901,71 @@ def frozen_quick_scan_model_resolution(model_resolution: Any = None) -> dict:
     )
 
 
+def _capture_owner_refresh_scope() -> _OwnerRefreshScope | None:
+    """Record the exact work and native owner, then pass them across the boundary."""
+    owner = current_refresh_owner()
+    if owner is None:
+        return None
+    work = _WORK_BINDING.get()
+    pack = _QUESTION_PACK_BINDING.get()
+    budget = _BUDGET_BINDING.get()
+    stores: list[QuickScanWorkStore] = []
+    work_item_ids: set[str] = set()
+    if work is not None:
+        stores.append(work.store)
+        work_item_ids.add(work.work_item_id)
+    if pack is not None:
+        stores.append(pack.store)
+        work_item_ids.update(work_item_id for work_item_id, _ in pack.members)
+    if budget is not None:
+        stores.append(budget.store)
+
+    unique_stores: list[QuickScanWorkStore] = []
+    for store in stores:
+        if all(store is not existing for existing in unique_stores):
+            unique_stores.append(store)
+    return _OwnerRefreshScope(owner, tuple(unique_stores), tuple(sorted(work_item_ids)))
+
+
 def _check_owner_refresh_guard() -> None:
     """Check current permission immediately before the native send intent."""
-    _run_owner_refresh_guard(current_permissions=True)
+    _run_owner_refresh_guard(_capture_owner_refresh_scope(), current_permissions=True)
 
 
 def _validate_owner_refresh_guard() -> None:
     """Keep the exact local scope without another owner subprocess."""
-    _run_owner_refresh_guard(current_permissions=False)
+    _run_owner_refresh_guard(_capture_owner_refresh_scope(), current_permissions=False)
 
 
-def _run_owner_refresh_guard(*, current_permissions) -> None:
-    owner_guard = current_refresh_owner()
-    if owner_guard is not None:
-        try:
-            from .quick_scan_owner_refresh_api import (
-                is_owner_refresh_port,
-                validate_owner_refresh_session,
-            )
+def _run_owner_refresh_guard(
+    scope: _OwnerRefreshScope | None,
+    *,
+    current_permissions: bool,
+) -> None:
+    if scope is None:
+        return
+    try:
+        from .quick_scan_owner_refresh_api import (
+            is_owner_refresh_port,
+            validate_owner_refresh_session,
+        )
 
-            if not is_owner_refresh_port(owner_guard):
-                raise ValueError("owner_refresh_port_required")
-            if current_permissions:
-                owner_guard.check()
-            else:
-                validate_owner_refresh_session(owner_guard)
-            _assert_owner_refresh_guard_scope(owner_guard)
-        except ValueError as error:
-            raise QuickScanWorkPersistenceError("owner_refresh_guard_rejected") from error
-
-
-def _assert_owner_refresh_guard_scope(owner_guard) -> None:
-    """Bind the live owner capability to the store and work being sent."""
-    stores = []
-    work_item_ids = set()
-    work = _WORK_BINDING.get()
-    if work is not None:
-        stores.append(work.store)
-        work_item_ids.add(work.work_item_id)
-    pack = _QUESTION_PACK_BINDING.get()
-    if pack is not None:
-        stores.append(pack.store)
-        work_item_ids.update(work_item_id for work_item_id, _ in pack.members)
-    budget = _BUDGET_BINDING.get()
-    if budget is not None:
-        stores.append(budget.store)
-    unique_stores: list[Any] = []
-    for store in stores:
-        if all(store is not existing for existing in unique_stores):
-            unique_stores.append(store)
-        if not owner_guard.is_bound_to(store):
+        owner = scope.owner
+        if not is_owner_refresh_port(owner):
+            raise ValueError("owner_refresh_port_required")
+        if current_permissions:
+            owner.check()
+        else:
+            validate_owner_refresh_session(owner)
+        if any(not owner.is_bound_to(store) for store in scope.stores):
             raise ValueError("owner_refresh_store_mismatch")
-    if not unique_stores:
-        raise ValueError("owner_refresh_work_scope_required")
-    if not work_item_ids:
-        # An owner capability only authorizes a concrete persisted work scope.
-        # Unscoped search or model sends must use their own policy path.
-        raise ValueError("owner_refresh_work_scope_required")
-    if len(unique_stores) != 1:
-        raise ValueError("owner_refresh_store_mismatch")
-    owner_guard.assert_work_item_scope(unique_stores[0], tuple(sorted(work_item_ids)))
+        if not scope.stores or not scope.work_item_ids:
+            raise ValueError("owner_refresh_work_scope_required")
+        if len(scope.stores) != 1:
+            raise ValueError("owner_refresh_store_mismatch")
+        owner.assert_work_item_scope(scope.stores[0], scope.work_item_ids)
+    except ValueError as error:
+        raise QuickScanWorkPersistenceError("owner_refresh_guard_rejected") from error
 
 
 def assert_controlled_generation_payload(payload, *, provider, protocol):
