@@ -706,3 +706,45 @@ def test_send_permit_retains_the_original_owner_after_leaving_ambient_context(
     assert reads[count:] == [session_changed]
     assert store.list_attempts(work_id) == original_attempt
     assert store.get_quick_scan_budget_status(policy["policy_id"]) == original_usage
+
+
+def test_admitted_answer_does_not_adopt_a_different_ambient_owner(tmp_path):
+    from src.utils import quick_scan_work_transport as transport
+    from src.utils.quick_scan_owner_refresh_api import adapt_owner_refresh
+    from tests.unit.owner_refresh_port_test_support import (
+        approved_owner_refresh_session,
+    )
+    from tests.unit.test_quick_scan_budget import _policy
+    from tests.unit.test_quick_scan_work_store import _spec
+
+    store = QuickScanWorkStore(tmp_path / "answer.sqlite")
+    policy = _policy(max_cost=100)
+    item = store.create_or_attach(**_spec(), run_id="RUN_ANSWER", scan_id="SCAN_ANSWER")
+    work_id = item["work_item_id"]
+    lease = store.claim(work_id, lease_seconds=300)
+    with ExitStack() as bindings:
+        bindings.enter_context(transport.bind_quick_scan_budget(store, policy))
+        bindings.enter_context(transport.bind_quick_scan_work(store, work_id, lease))
+        bindings.enter_context(
+            transport.bind_quick_scan_route(
+                route_id="route-a1",
+                provider="provider-a1",
+                model_requested="fixture-a",
+                quota_group="A",
+            )
+        )
+        attempt = transport.begin_quick_scan_send(
+            "fixture prompt", "system", model_requested="fixture-a"
+        )
+    assert attempt is not None
+    unrelated = approved_owner_refresh_session(store=store, work_item_ids=("unrelated-work",))
+
+    def unexpected_check():
+        raise AssertionError("an admitted answer consulted an unrelated owner")
+
+    unrelated.validate_session = unexpected_check
+    unrelated.check = unexpected_check
+    with transport.bind_owner_refresh_guard(adapt_owner_refresh(unrelated)):
+        attempt.consume_for_post()
+    with pytest.raises(transport.QuickScanWorkPersistenceError, match="already consumed"):
+        attempt.consume_for_post()

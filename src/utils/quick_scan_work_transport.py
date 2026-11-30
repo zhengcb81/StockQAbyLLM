@@ -176,14 +176,14 @@ class QuickScanSendAttempt:
                 raise QuickScanWorkPersistenceError("send permit already consumed")
             # Model permits already passed current authority immediately before
             # their durable intent. External/MCP intent is committed below instead.
-            # Older callers can construct a permit before entering its owner scope.
-            if self.__owner_refresh_scope is None:
+            deferred_intent = (
+                self.external_operation_id is not None or self.mcp_stage_id is not None
+            )
+            # Older external and MCP callers can construct the permit before entering owner scope.
+            if deferred_intent and self.__owner_refresh_scope is None:
                 self.__owner_refresh_scope = _capture_owner_refresh_scope()
             _run_owner_refresh_guard(
-                self.__owner_refresh_scope,
-                current_permissions=(
-                    self.external_operation_id is not None or self.mcp_stage_id is not None
-                ),
+                self.__owner_refresh_scope, current_permissions=deferred_intent
             )
             if self.question_pack_binding is not None:
                 _check_question_pack_environment()
