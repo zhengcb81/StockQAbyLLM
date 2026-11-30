@@ -1012,6 +1012,39 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#b15-public-lookup-of-original-external-search-operations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        B15 public lookup of original external search operations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#native-owner-decision-write-transaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native owner decision write transaction
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#native-owner-and-subject-send-admission" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native owner and subject send admission
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1229,6 +1262,25 @@
 </tr>
 </tbody>
 </table>
+<h2 id="b15-public-lookup-of-original-external-search-operations">B15 public lookup of original external search operations<a class="headerlink" href="#b15-public-lookup-of-original-external-search-operations" title="Permanent link">&para;</a></h2>
+<ul>
+<li>[x] Reproduce the missing owner query using IQS-style operation IDs and the real StockQA local execution ledger. Route the query through the installed execution inspection command and a single native read-only snapshot.</li>
+<li>[x] At the public boundary preserve each first-seen ID and its presence in the original owner ledger. Keep an unavailable ledger diagnosable through machine output and F4. Reuse the existing SQLite engine and original receipt lifecycle.</li>
+<li>[ ] ROOT reviews and integrates this public operation with IQS. The new StockQA endpoint is scoped to actual external operation IDs. The distinct external context-use IDs and full original-execution inspection follow their existing owner contracts.</li>
+</ul>
+<h2 id="native-owner-decision-write-transaction">Native owner decision write transaction<a class="headerlink" href="#native-owner-decision-write-transaction" title="Permanent link">&para;</a></h2>
+<ul>
+<li>[x] Reproduce a blocked native lock from an independent SQLite process during both original resolution and retry authorization.</li>
+<li>[x] Collect the original request in a read-only snapshot. Close that snapshot before the configured owner callback. Use a fresh writer transaction to rederive the exact request and preserve original lease, decision, budget, event and accounting semantics. A matching competing write is reused. A competing payload for the same idempotency key remains a conflict.</li>
+<li>[x] Declare decision write SQL in the actual storage owner. Preserve the existing public WorkStore and compatibility exports.</li>
+<li>[ ] ROOT independently reviews this exact candidate and matches hosted validation. The latest source comparison reduces raw connection exceptions to 13, AT-07 findings to 196 and deferred imports to 305. Other open M10 items remain in the measured table above.</li>
+</ul>
+<h2 id="native-owner-and-subject-send-admission">Native owner and subject send admission<a class="headerlink" href="#native-owner-and-subject-send-admission" title="Permanent link">&para;</a></h2>
+<ul>
+<li>[x] Use the existing single and question-pack writer APIs in a cold process with the two legacy journal modules and the provider disabled.</li>
+<li>[x] Keep subject receipt verification, owner binding and pre-send checks in native storage using the existing transaction. Restore the original receipt before permitting send intent. Request and receipt identities remain stable.</li>
+<li>[ ] ROOT independently reviews, combines the separate PR 13 test correction, then matches the hosted runs on the combined head. Native pack write scope and remaining M10 source, packaging and logging items stay open.</li>
+</ul>
 
 
 
