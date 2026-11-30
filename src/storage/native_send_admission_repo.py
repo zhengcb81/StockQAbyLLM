@@ -10,7 +10,7 @@ from src.storage.owner_decision_history_repo import (
     verify_original_native_control,
 )
 from src.storage.owner_refresh_binding_repo import normalize
-from src.storage.subject_dispatch_repo import bound_context, receipt_record
+from src.storage.subject_dispatch_repo import verify_subject_send_receipt
 
 
 def guard_unresolved(
@@ -130,20 +130,15 @@ def guard_owner_refresh_send(connection: sqlite3.Connection, item: dict, *, now=
 
 
 def guard_subject_send(connection: sqlite3.Connection, item, attempt_id: str) -> None:
-    context = bound_context(connection, item)
     owner_bound = read_original_binding(connection, item["work_item_id"])
-    if context is None:
-        if owner_bound is not None and owner_bound["binding"]["protocol"] in {
-            "stockqa.owner_refresh_binding/2.0.0",
-            "stockqa.owner_refresh_binding/3.0.0",
-            "stockqa.owner_refresh_binding/4.0.0",
-        }:
-            raise WorkConflictError("subject_dispatch_context2_required")
-        return
-    row = connection.execute(
-        "SELECT * FROM quick_scan_subject_send_receipt WHERE attempt_id=?",
-        (attempt_id,),
-    ).fetchone()
-    if row is None:
-        raise WorkConflictError("subject_dispatch_receipt_required")
-    receipt_record(connection, row)
+    owner_requires_context = owner_bound is not None and owner_bound["binding"]["protocol"] in {
+        "stockqa.owner_refresh_binding/2.0.0",
+        "stockqa.owner_refresh_binding/3.0.0",
+        "stockqa.owner_refresh_binding/4.0.0",
+    }
+    verify_subject_send_receipt(
+        connection,
+        item,
+        attempt_id,
+        owner_requires_context=owner_requires_context,
+    )

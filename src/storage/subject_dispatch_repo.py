@@ -9,7 +9,10 @@ from datetime import datetime, timezone
 
 from src.interfaces.quick_scan_work_values import Lease, WorkConflictError
 from src.storage.work_item_repo import assert_work_lease, read_work_item
-from src.utils.quick_scan_observation_context import bind_context_to_work_item
+from src.utils.quick_scan_observation_context import (
+    ObservationContextHashMismatch,
+    bind_context_to_work_item,
+)
 from src.utils.quick_scan_result_outbox import (
     canonical_bytes,
     canonical_sha256,
@@ -30,11 +33,20 @@ def bound_context(connection, item):
     if row is None:
         return None
     context = strict_json_loads(row["context_json"])
-    if canonical_sha256(context) != row["context_sha256"]:
-        raise ValueError("subject_context_hash_mismatch")
+    digest = row["context_sha256"]
     if context.get("schema") != CONTEXT_SCHEMA:
+        if canonical_sha256(context) != digest:
+            raise ValueError("subject_context_hash_mismatch")
         return None
-    return bind_context_to_work_item(context, work_item=dict(item), question_id=item["question_id"])
+    try:
+        return bind_context_to_work_item(
+            context,
+            work_item=dict(item),
+            question_id=item["question_id"],
+            expected_sha256=digest,
+        )
+    except ObservationContextHashMismatch as error:
+        raise ValueError("subject_context_hash_mismatch") from error
 
 
 def dispatch_request(
@@ -144,12 +156,54 @@ def receipt_record(connection, row) -> dict:
     attempt = connection.execute(
         "SELECT * FROM attempt WHERE attempt_id=?", (row["attempt_id"],)
     ).fetchone()
-    if item is None or attempt is None or attempt["work_item_id"] != item["work_item_id"]:
-        raise ValueError("subject_dispatch_receipt_work_mismatch")
+    _check_receipt_work(row, item, attempt)
     receipt = strict_json_loads(row["receipt_json"])
     context = bound_context(connection, item)
     if context is None:
         raise ValueError("subject_dispatch_receipt_context_missing")
+    return _record_with_bound_context(connection, row, item, attempt, context, receipt)
+
+
+def _check_receipt_work(row, item, attempt) -> None:
+    if (
+        item is None
+        or attempt is None
+        or row["work_item_id"] != item["work_item_id"]
+        or row["attempt_id"] != attempt["attempt_id"]
+        or attempt["work_item_id"] != item["work_item_id"]
+    ):
+        raise ValueError("subject_dispatch_receipt_work_mismatch")
+
+
+def verify_subject_send_receipt(
+    connection: sqlite3.Connection,
+    item: dict,
+    attempt_id: str,
+    *,
+    owner_requires_context: bool,
+) -> None:
+    """Use the context checked here while validating the pre-send row on this transaction."""
+    context = bound_context(connection, item)
+    if context is None:
+        if owner_requires_context:
+            raise WorkConflictError("subject_dispatch_context2_required")
+        return
+    row = connection.execute(
+        "SELECT * FROM quick_scan_subject_send_receipt WHERE attempt_id=?",
+        (attempt_id,),
+    ).fetchone()
+    if row is None:
+        raise WorkConflictError("subject_dispatch_receipt_required")
+    attempt = connection.execute(
+        "SELECT * FROM attempt WHERE attempt_id=?",
+        (attempt_id,),
+    ).fetchone()
+    _check_receipt_work(row, item, attempt)
+    receipt = strict_json_loads(row["receipt_json"])
+    _record_with_bound_context(connection, row, item, attempt, context, receipt)
+
+
+def _record_with_bound_context(connection, row, item, attempt, context, receipt) -> dict:
     request = receipt["dispatch_request"]
     expected = dispatch_request(
         item,
@@ -263,7 +317,15 @@ def persist_subject_dispatch_receipt(
         (attempt_id,),
     ).fetchone()
     if existing is not None:
-        original = receipt_record(connection, existing)
+        _check_receipt_work(existing, item, attempt)
+        original = _record_with_bound_context(
+            connection,
+            existing,
+            item,
+            attempt,
+            context,
+            strict_json_loads(existing["receipt_json"]),
+        )
         if original["receipt"] != validated:
             raise WorkConflictError("subject_dispatch_immutable_conflict")
         return original

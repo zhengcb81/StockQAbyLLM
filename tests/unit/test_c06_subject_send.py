@@ -635,3 +635,108 @@ print(json.dumps({"phase":physical["phase"], "receipt_sha256":original["receipt_
     if carrier == "pack":
         assert observed["budget"]["requests"] == 1
         assert observed["budget"]["spent_micros"] == 0
+
+
+@pytest.fixture
+def prepared_subject_receipt(tmp_path):
+    from contextlib import closing
+
+    from src.storage.subject_dispatch_repo import bound_context, dispatch_request
+
+    document = v2()
+    store, item, lease, clock = work(tmp_path, context=document)
+    work_id = item["work_item_id"]
+    attempt = store.prepare_attempt(
+        work_id,
+        lease,
+        route_id="fixture-route",
+        provider="fixture",
+        model_requested="fixture-model",
+        request_cache_key="REQ_" + "a" * 64,
+        prompt_sha256="b" * 64,
+    )
+    with closing(store.connect()) as connection:
+        request = dispatch_request(
+            item,
+            attempt,
+            bound_context(connection, item),
+            execution_attempt_id="fixture-provider-execution",
+            provider_actual="mimo",
+            provider_prompt_sha256="d" * 64,
+        )
+    original = store.persist_subject_dispatch_receipt(
+        work_id,
+        lease,
+        attempt["attempt_id"],
+        receipt(request),
+        expected_request=request,
+    )
+    return store, work_id, lease, attempt["attempt_id"], original, clock[0], document
+
+
+def test_subject_send_hashes_one_native_context_in_the_transaction(
+    prepared_subject_receipt, monkeypatch
+):
+    from src.storage import subject_dispatch_repo
+
+    store, work_id, lease, attempt_id, original, now, document = prepared_subject_receipt
+    hashes = []
+
+    def track_full_document(value):
+        if isinstance(value, dict) and value.get("schema") == document["schema"]:
+            hashes.append(value)
+        return canonical_sha256(value)
+
+    monkeypatch.setattr(ctx, "canonical_sha256", track_full_document)
+    monkeypatch.setattr(subject_dispatch_repo, "canonical_sha256", track_full_document)
+    store.mark_send_intent(work_id, lease, attempt_id)
+    assert hashes == [document]
+
+    hashes.clear()
+    cold = QuickScanWorkStore.for_existing_ledger(store.path, clock=lambda: now)
+    assert cold.get_subject_dispatch_receipt(attempt_id) == original
+    assert hashes == [document]
+
+
+@pytest.mark.parametrize(
+    ("corruption", "reason"),
+    [
+        ("context_hash", "subject_context_hash_mismatch"),
+        ("work_identity", "frozen context does not bind the stored work item"),
+        ("receipt_hash", "subject_dispatch_receipt_columns_mismatch"),
+    ],
+)
+def test_subject_send_and_cold_read_reject_corrupt_native_rows(
+    prepared_subject_receipt, corruption, reason
+):
+    from contextlib import closing
+
+    store, work_id, lease, attempt_id, _, now, document = prepared_subject_receipt
+    # Model offline damage in a disposable ledger without weakening production triggers.
+    with closing(sqlite3.connect(store.path)) as connection, connection:
+        if corruption == "context_hash":
+            connection.execute("DROP TRIGGER quick_scan_observation_context_no_update")
+            document["identity_snapshot_sha256"] = "0" * 64
+            connection.execute(
+                "UPDATE quick_scan_observation_context SET context_json=?",
+                (json.dumps(document),),
+            )
+        elif corruption == "work_identity":
+            connection.execute(
+                "UPDATE work_item SET identity_snapshot_sha256=? WHERE work_item_id=?",
+                ("0" * 64, work_id),
+            )
+        else:
+            connection.execute("DROP TRIGGER quick_scan_subject_send_receipt_no_update")
+            connection.execute(
+                "UPDATE quick_scan_subject_send_receipt SET receipt_sha256=? WHERE attempt_id=?",
+                ("0" * 64, attempt_id),
+            )
+
+    with pytest.raises(ValueError, match=reason):
+        store.mark_send_intent(work_id, lease, attempt_id)
+    assert store.list_attempts(work_id)[0]["phase"] == "prepared"
+
+    cold = QuickScanWorkStore.for_existing_ledger(store.path, clock=lambda: now)
+    with pytest.raises(ValueError, match=reason):
+        cold.get_subject_dispatch_receipt(attempt_id)

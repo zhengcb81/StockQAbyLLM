@@ -207,8 +207,11 @@ def _resource_hashes(document):
         _hash(document[field], field)
 
 
-def validate_context_document(context: dict[str, Any], *, expected_sha256: str) -> dict[str, Any]:
-    """Validate the owner-issued context shape/hash, never infer missing facts."""
+class ObservationContextHashMismatch(ValueError):
+    """The supplied digest does not describe the observed frozen context."""
+
+
+def _check_context_document_shape(context: dict[str, Any]) -> None:
     if not isinstance(context, dict) or set(context) != _CONTEXT_FIELDS:
         raise ValueError("observation context field set mismatch")
     if context["schema"] not in {
@@ -216,8 +219,9 @@ def validate_context_document(context: dict[str, Any], *, expected_sha256: str) 
         "stockqa.quick_scan_observation_context/2.0.0",
     }:
         raise ValueError("unsupported observation context version")
-    if _hash(expected_sha256, "context hash") != canonical_sha256(context):
-        raise ValueError("observation context hash mismatch")
+
+
+def _check_context_document_fields(context: dict[str, Any]) -> None:
     for key in _CONTEXT_FIELDS - {"schema", "questions"}:
         _hash(context[key], key)
     _resource_hashes(context)
@@ -245,6 +249,14 @@ def validate_context_document(context: dict[str, Any], *, expected_sha256: str) 
             from .quick_scan_subject_context import validate_subject_binding
 
             validate_subject_binding(question["subject_binding"], question["metadata"])
+
+
+def validate_context_document(context: dict[str, Any], *, expected_sha256: str) -> dict[str, Any]:
+    """Validate the owner-issued context shape/hash, never infer missing facts."""
+    _check_context_document_shape(context)
+    if _hash(expected_sha256, "context hash") != canonical_sha256(context):
+        raise ValueError("observation context hash mismatch")
+    _check_context_document_fields(context)
     return copy.deepcopy(context)
 
 
@@ -436,7 +448,11 @@ def bind_question_context(
 
 
 def bind_context_to_work_item(
-    context: dict[str, Any], *, work_item: dict[str, Any], question_id: str
+    context: dict[str, Any],
+    *,
+    work_item: dict[str, Any],
+    question_id: str,
+    expected_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Re-derive the bound question context from a DURABLE store row.
 
@@ -446,7 +462,14 @@ def bind_context_to_work_item(
     scope id) is re-checked here, so a context stored for one task can never
     be replayed onto another.
     """
-    validate_context_document(context, expected_sha256=canonical_sha256(context))
+    # Canonical serialization also refuses non-JSON or non-finite input. A
+    # durable caller supplies the original digest, rather than a second hash
+    # of the same document.
+    digest = canonical_sha256(context)
+    if expected_sha256 is not None and digest != expected_sha256:
+        raise ObservationContextHashMismatch("observation context hash mismatch")
+    _check_context_document_shape(context)
+    _check_context_document_fields(context)
     if not isinstance(question_id, str) or question_id not in context["questions"]:
         raise ValueError("work item question is absent from the frozen context")
     selected = context["questions"][question_id]
