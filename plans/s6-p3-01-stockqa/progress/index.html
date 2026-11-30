@@ -1084,6 +1084,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#external-journal-reads-preserve-the-original-ledger" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        External journal reads preserve the original ledger
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1409,6 +1420,12 @@
 <ul>
 <li>Two native regressions on 95b0a82f showed that reading company progress connects via the writer lifecycle, even recreating an empty SQLite file when the original ledger disappears. Queries now belong to the native read owner and share one ordered snapshot. The writer's decisions and the read projection use the same original terminal budget fact. The caller sees the original error and no replacement file on a lost ledger.</li>
 <li>True native RED and 62 focused cases preserve company isolation, request counting, result shape and architecture tests. <a href="C:/Temp/s6a/qa-company-snapshot-red.xml">RED</a> · <a href="C:/Temp/s6a/qa-company-snapshot-green.xml">GREEN</a></li>
+</ul>
+<h2 id="external-journal-reads-preserve-the-original-ledger">External journal reads preserve the original ledger<a class="headerlink" href="#external-journal-reads-preserve-the-original-ledger" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Two actual SQLite failures on published 5cef158 demonstrate that read-only lookup opens a writer and can recreate a missing original. Lookup by original operation or request and context-use reads now use one mode-ro transaction in the storage owner. Scope/recovery decisions and the original charge projection share that snapshot.</li>
+<li>The exact candidate passed 237 native cases, 10 subtests, and a separate four-case recomposition against the published IQS consumer. The four native-suite skips were run explicitly with the IQS checkout. No real provider or write to an original was used. Independent review checked the original state, wire, charge and stale/unknown branch.</li>
+<li><a href="C:/Temp/s6a/qa-extern-journal-red-exact.xml">Native RED</a> · <a href="C:/Temp/s6a/qa-extern-journal-owner-native.xml">Native green</a> · <a href="C:/Temp/s6a/qa-extern-journal-iqs.xml">IQS</a></li>
 </ul>
 
 
