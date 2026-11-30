@@ -1423,3 +1423,36 @@ def test_owner_decision_revalidates_competing_native_commit(tmp_path, change):
         )
     assert immutable(store) == before
     assert store.get_quick_scan_budget_status("pack-policy") == monetary
+
+
+def test_native_terminal_proof_preserves_settled_pack_and_original_member_order(tmp_path):
+    store, _, members, pack, _, _, _ = fixture(tmp_path, response_status="completed")
+    by_work = {member["work_item_id"]: member["lease"] for member in members}
+    handles = []
+    bindings = {}
+    failures = {}
+    expected = []
+    for member in pack["members"]:
+        work_id = member["work_item_id"]
+        original = store.get_item(work_id)
+        reason = "invalid_question"
+        store.fail_received_without_answer(
+            work_id, by_work[work_id], member["attempt_id"], reason_code=reason
+        )
+        question = original["question_id"]
+        expected.append(question)
+        handles.append({"claimed": True, "work_item_id": work_id, "lease": by_work[work_id]})
+        failures[question] = reason
+        bindings[question] = (original["scope"], original["scope_id"], original["generation"])
+
+    ledger_before = store.path.read_bytes()
+    assert (
+        store.assert_question_pack_terminal_persistence(
+            handles,
+            failures,
+            entity_id=original["entity_id"],
+            expected_bindings=bindings,
+        )
+        == expected
+    )
+    assert store.path.read_bytes() == ledger_before
