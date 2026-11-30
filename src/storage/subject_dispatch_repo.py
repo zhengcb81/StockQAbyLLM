@@ -34,19 +34,21 @@ def bound_context(connection, item):
         return None
     context = strict_json_loads(row["context_json"])
     digest = row["context_sha256"]
-    if context.get("schema") != CONTEXT_SCHEMA:
-        if canonical_sha256(context) != digest:
-            raise ValueError("subject_context_hash_mismatch")
-        return None
-    try:
-        return bind_context_to_work_item(
-            context,
-            work_item=dict(item),
-            question_id=item["question_id"],
-            expected_sha256=digest,
-        )
-    except ObservationContextHashMismatch as error:
-        raise ValueError("subject_context_hash_mismatch") from error
+    if isinstance(context, dict) and context.get("schema") == CONTEXT_SCHEMA:
+        try:
+            return bind_context_to_work_item(
+                context,
+                work_item=dict(item),
+                question_id=item["question_id"],
+                expected_sha256=digest,
+            )
+        except ObservationContextHashMismatch as error:
+            raise ValueError("subject_context_hash_mismatch") from error
+    if canonical_sha256(context) != digest:
+        raise ValueError("subject_context_hash_mismatch")
+    if not isinstance(context, dict):
+        raise ValueError("subject_context_object_required")
+    return None
 
 
 def dispatch_request(
@@ -203,8 +205,18 @@ def verify_subject_send_receipt(
     _record_with_bound_context(connection, row, item, attempt, context, receipt)
 
 
+def _receipt_dispatch_request(receipt: object) -> dict:
+    request = receipt.get("dispatch_request") if isinstance(receipt, dict) else None
+    if not isinstance(request, dict) or not all(
+        isinstance(request.get(key), str)
+        for key in ("execution_attempt_id", "provider", "dispatch_prompt_sha256", "model_requested")
+    ):
+        raise ValueError("subject_dispatch_receipt_mismatch")
+    return request
+
+
 def _record_with_bound_context(connection, row, item, attempt, context, receipt) -> dict:
-    request = receipt["dispatch_request"]
+    request = _receipt_dispatch_request(receipt)
     expected = dispatch_request(
         item,
         attempt,
@@ -246,8 +258,8 @@ def guard_response(connection, attempt_id, receipt):
     if row is None:
         return
     pre = strict_json_loads(row["receipt_json"])
-    request = pre["dispatch_request"]
-    if any(
+    request = _receipt_dispatch_request(pre)
+    if not isinstance(receipt, dict) or any(
         receipt.get(k) != request[v]
         for k, v in (
             ("attempt_id", "execution_attempt_id"),
