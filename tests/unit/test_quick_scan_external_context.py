@@ -275,6 +275,45 @@ def test_search_intent_and_budget_are_linked_before_http_without_answer_attempt(
     assert reopened.get_quick_scan_budget_status("external-fixture-budget")["requests"] == 1
 
 
+def test_external_journal_recovery_uses_existing_read_only_snapshot(tmp_path, monkeypatch):
+    store, item, lease, _ = _journal(tmp_path)
+    operation = _begin_search(store, item, lease)
+    operation_id = operation["operation_id"]
+    receipt = _search_receipt(operation)
+    saved = store.record_external_search(
+        operation_id,
+        receipt=receipt,
+        actual_cost=Decimal("0.0002"),
+        cost_source_ref="synthetic-settlement",
+    )
+    original = store.path.read_bytes()
+    connect = sqlite3.connect
+    opened = []
+
+    def read_only_connection(target, *args, **kwargs):
+        assert kwargs.get("uri") and str(target).endswith("?mode=ro")
+        opened.append(target)
+        return connect(target, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", read_only_connection)
+    assert store.get_external_search(operation_id) == saved
+    assert len(opened) == 1
+    assert store.path.read_bytes() == original
+
+
+def test_external_journal_read_does_not_recreate_a_missing_original(tmp_path):
+    store, item, lease, _ = _journal(tmp_path)
+    operation = _begin_search(store, item, lease)
+    original = store.path.with_suffix(".known-saved")
+    store.path.rename(original)
+    before = original.read_bytes()
+
+    with pytest.raises(sqlite3.OperationalError):
+        store.get_external_search(operation["operation_id"])
+    assert not store.path.exists()
+    assert original.read_bytes() == before
+
+
 def test_process_restart_cannot_repeat_an_unresolved_paid_search(tmp_path):
     store, item, lease, clock = _journal(tmp_path)
     _begin_search(store, item, lease)

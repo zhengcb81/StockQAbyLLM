@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-from contextlib import closing
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
 
@@ -52,6 +51,11 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import response_record
 from src.storage.budget_journal import record_outcome
+from src.storage.external_journal_reads import (
+    operation_by_id,
+    operation_for_request,
+    use_by_attempt,
+)
 from src.storage.external_request_repo import (
     build_external_request_context as read_external_request_context,
 )
@@ -220,7 +224,7 @@ def validate_tables(connection: SQLiteReadConnection) -> None:
 
 def build_external_request_context(
     store: "QuickScanWorkStore",
-    connection: "sqlite3.Connection",
+    connection: SQLiteReadConnection,
     work_item_id: str,
     lease: "Lease",
     *,
@@ -340,18 +344,14 @@ def lookup(
     this is neither a successful-evidence verdict nor permission to send.
     """
     normalized = budget_policy_projection(policy)
-    with closing(store.connect()) as connection:
-        context = build_external_request_context(
+    return operation_for_request(
+        store.path,
+        build_context=lambda connection: build_external_request_context(
             store, connection, work_item_id, lease, normalized=normalized, **request
-        )
-        previous = connection.execute(
-            "SELECT * FROM quick_scan_external_operation WHERE cache_key=?",
-            (external_operation_cache_key(context),),
-        ).fetchone()
-        if previous is not None:
-            return read_record(connection, previous)
-        _assert_no_unknown_scope(connection, context)
-        return None
+        ),
+        verify_scope=_assert_no_unknown_scope,
+        decode=read_record,
+    )
 
 
 def begin(
@@ -479,13 +479,7 @@ def consume(store: "QuickScanWorkStore", operation_id: str, *, budget_attempt_id
 
 
 def get(store: "QuickScanWorkStore", operation_id: str) -> dict:
-    with closing(store.connect()) as connection:
-        row = connection.execute(
-            "SELECT * FROM quick_scan_external_operation WHERE operation_id=?", (operation_id,)
-        ).fetchone()
-        if row is None:
-            raise KeyError("unknown external operation")
-        return read_record(connection, row)
+    return operation_by_id(store.path, operation_id, read_record)
 
 
 def record_result(
@@ -845,11 +839,7 @@ def record_use(
 
 
 def get_use(store: "QuickScanWorkStore", attempt_id: str) -> dict | None:
-    with closing(store.connect()) as connection:
-        row = connection.execute(
-            "SELECT * FROM quick_scan_external_use_intent WHERE attempt_id=?", (attempt_id,)
-        ).fetchone()
-        return None if row is None else read_use(connection, row)
+    return use_by_attempt(store.path, attempt_id, read_use)
 
 
 # Versioned cross-module contract. Consumers use these exports, never owner internals.
