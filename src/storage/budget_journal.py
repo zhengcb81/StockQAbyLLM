@@ -12,6 +12,7 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
 from src.interfaces.quick_scan_work_values import validate_transport_text as _safe_text
+from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import freeze_resolution
 from src.storage.uncertain_budget_repo import (
     continuation_exclusion,
@@ -398,6 +399,22 @@ def record_outcome(
             "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=?",
             (budget_attempt_id,),
         ).fetchone()
+    )
+
+
+def attempt_failure_is_settled(connection: SQLiteReadConnection, attempt_id: str) -> bool:
+    """Check the original terminal ledger fact within the caller's snapshot."""
+    return (
+        connection.execute(
+            "SELECT 1 FROM quick_scan_budget_attempt b "
+            "JOIN quick_scan_budget_terminal t USING(budget_attempt_id) "
+            "LEFT JOIN quick_scan_question_pack_send s USING(budget_attempt_id) "
+            "LEFT JOIN quick_scan_question_pack_member m ON m.pack_id=s.pack_id "
+            "WHERE (b.work_attempt_id=? OR m.attempt_id=?) AND b.status='settled' "
+            "AND t.terminal_outcome='confirmed_failure' LIMIT 1",
+            (attempt_id, attempt_id),
+        ).fetchone()
+        is not None
     )
 
 

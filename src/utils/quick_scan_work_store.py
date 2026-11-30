@@ -81,7 +81,7 @@ from src.storage.attempt_repo import (
 )
 from src.storage.budget_journal import (
     ReservationChecks,
-    company_request_count,
+    attempt_failure_is_settled,
     record_outcome,
 )
 from src.storage.budget_ledger_repo import BudgetLedgerRepository
@@ -630,7 +630,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                         or latest["phase"] != "confirmed_failure"
                         or latest["lease_epoch"] != row["lease_epoch"]
                         or latest["lease_token"] != row["lease_token"]
-                        or not self._attempt_failure_settled_tx(connection, latest)
+                        or not attempt_failure_is_settled(connection, latest["attempt_id"])
                         or connection.execute(
                             "SELECT 1 FROM answer_checkpoint WHERE work_item_id=?", (work_id,)
                         ).fetchone()
@@ -745,7 +745,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                     )
                     if previous["phase"] == "confirmed_failure" and (
                         current_rank <= previous_rank
-                        or not self._attempt_failure_settled_tx(connection, previous)
+                        or not attempt_failure_is_settled(connection, previous["attempt_id"])
                     ):
                         raise WorkConflictError("ordered_route_must_advance_after_settled_refusal")
                     if previous["phase"] == "abandoned_unsent" and current_rank < previous_rank:
@@ -2159,54 +2159,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
 
     def cancel_pending(self, work_item_id: str) -> str:
         return self.__work_items.cancel_pending(work_item_id)
-
-    @staticmethod
-    def _attempt_failure_settled_tx(connection, attempt):
-        return (
-            connection.execute(
-                "SELECT 1 FROM quick_scan_budget_attempt b "
-                "JOIN quick_scan_budget_terminal t USING(budget_attempt_id) "
-                "LEFT JOIN quick_scan_question_pack_send s USING(budget_attempt_id) "
-                "LEFT JOIN quick_scan_question_pack_member m ON m.pack_id=s.pack_id "
-                "WHERE (b.work_attempt_id=? OR m.attempt_id=?) AND b.status='settled' "
-                "AND t.terminal_outcome='confirmed_failure' LIMIT 1",
-                (attempt["attempt_id"], attempt["attempt_id"]),
-            ).fetchone()
-            is not None
-        )
-
-    def company_scan_progress(self, work_item_ids):
-        """Original native rows and physical request count; detached, read-only."""
-        if (
-            not isinstance(work_item_ids, (list, tuple))
-            or not work_item_ids
-            or len(set(work_item_ids)) != len(work_item_ids)
-        ):
-            raise ValueError("company_scan_exact_work_scope_required")
-        rows = []
-        with closing(self._connect()) as connection:
-            connection.execute("BEGIN")
-            for wid in work_item_ids:
-                item = read_work_item(connection, wid)
-                last = connection.execute(
-                    "SELECT * FROM attempt WHERE work_item_id=? " "ORDER BY ordinal DESC LIMIT 1",
-                    (wid,),
-                ).fetchone()
-                checkpoint = connection.execute(
-                    "SELECT checkpoint_id FROM answer_checkpoint " "WHERE work_item_id=?", (wid,)
-                ).fetchone()
-                attempt = None if last is None else dict(last)
-                if attempt is not None:
-                    attempt["settled"] = self._attempt_failure_settled_tx(connection, last)
-                rows.append(
-                    dict(
-                        question_id=item["question_id"],
-                        checkpoint_id=None if checkpoint is None else checkpoint[0],
-                        latest_attempt=attempt,
-                    )
-                )
-            count = company_request_count(connection, work_item_ids)
-        return dict(rows=rows, model_requests=count)
 
     def prepare_question_pack(
         self,

@@ -17,6 +17,7 @@ from src.storage.attempt_repo import (
     resolution_record,
     response_record,
 )
+from src.storage.budget_journal import attempt_failure_is_settled, company_request_count
 from src.storage.budget_ledger_repo import read_budget_status
 from src.storage.c06_observation_repo import (
     assert_complete_observation_binding,
@@ -65,6 +66,38 @@ class WorkLedgerReadQueries:
         self.__open_snapshot_connection = open_snapshot_connection
         self.__research_intent_queries = ResearchIntentQueries(open_snapshot_connection)
         self.__archive = WorkArchiveQueries(open_snapshot_connection, self.checkpoint_record)
+
+    def company_scan_progress(self, work_item_ids: list[str] | tuple[str, ...]) -> dict:
+        """Original native rows and physical request count; detached, read-only."""
+        if (
+            not isinstance(work_item_ids, (list, tuple))
+            or not work_item_ids
+            or len(set(work_item_ids)) != len(work_item_ids)
+        ):
+            raise ValueError("company_scan_exact_work_scope_required")
+        rows = []
+        with closing(self.__open_snapshot_connection()) as connection:
+            for wid in work_item_ids:
+                item = read_work_item(connection, wid)
+                last = connection.execute(
+                    "SELECT * FROM attempt WHERE work_item_id=? " "ORDER BY ordinal DESC LIMIT 1",
+                    (wid,),
+                ).fetchone()
+                checkpoint = connection.execute(
+                    "SELECT checkpoint_id FROM answer_checkpoint " "WHERE work_item_id=?", (wid,)
+                ).fetchone()
+                attempt = None if last is None else dict(last)
+                if attempt is not None:
+                    attempt["settled"] = attempt_failure_is_settled(connection, last["attempt_id"])
+                rows.append(
+                    dict(
+                        question_id=item["question_id"],
+                        checkpoint_id=None if checkpoint is None else checkpoint[0],
+                        latest_attempt=attempt,
+                    )
+                )
+            count = company_request_count(connection, work_item_ids)
+        return dict(rows=rows, model_requests=count)
 
     def get_standard_answer(self, work_item_id: str) -> Optional[dict]:
         return self.__archive.get_standard_answer(work_item_id)
@@ -276,6 +309,7 @@ READ_ONLY_VIEW_API_METHODS = frozenset(
         "current_time",
         "from_transaction",
         "get_answer_checkpoint",
+        "company_scan_progress",
         "get_attempt_response",
         "get_quick_scan_budget_status",
         "get_owner_refresh_binding",

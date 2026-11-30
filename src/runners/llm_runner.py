@@ -391,7 +391,7 @@ class QuickScanWorkLifecycle:
 
         entries = runtime_projection(owner).entries
         work_ids = [entries[qid]["work_item_id"] for qid in question_ids]
-        return cast(dict, self._store.company_scan_progress(work_ids))
+        return self._store.company_scan_progress(work_ids)
 
     def for_approved_company_route(self, route, client):
         """Bind a new facade to an approved ordered route without changing the original."""

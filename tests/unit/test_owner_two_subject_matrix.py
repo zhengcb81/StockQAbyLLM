@@ -8,6 +8,8 @@ projection never reports or charges the other company's work.
 No model request, no search call and no real credential is involved.
 """
 
+import sqlite3
+
 import pytest
 
 from src.utils.quick_scan_work_store import QuickScanWorkStore
@@ -83,3 +85,35 @@ def test_mixed_progress_projection_never_merges_two_companies(store):
     assert alpha["model_requests"] == 0
     assert beta["model_requests"] == 0
     assert store.get_answer_checkpoint(pending["work_item_id"]) is None
+
+
+def test_projecting_progress_does_not_recreate_lost_original_ledger(store):
+    item = _attach(store, entity_id="ENT_ALPHA", question_id="IQS_01")
+    original = store.path.with_suffix(".original")
+    store.path.rename(original)
+    before = original.read_bytes()
+
+    with pytest.raises(sqlite3.OperationalError):
+        store.company_scan_progress([item["work_item_id"]])
+
+    assert original.read_bytes() == before
+    assert not store.path.exists()
+
+
+def test_projecting_progress_never_opens_a_writer(store, monkeypatch):
+    first = _attach(store, entity_id="ENT_ALPHA", question_id="IQS_01")
+    second = _attach(store, entity_id="ENT_BETA", question_id="IQS_02")
+    ids = [second["work_item_id"], first["work_item_id"]]
+    connect = sqlite3.connect
+    observed = []
+
+    def only_read_only(target, *args, **kwargs):
+        assert kwargs.get("uri") and str(target).endswith("?mode=ro")
+        observed.append(target)
+        return connect(target, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", only_read_only)
+    progress = store.company_scan_progress(ids)
+    assert len(observed) == 1
+    assert [row["question_id"] for row in progress["rows"]] == ["IQS_02", "IQS_01"]
+    assert progress["model_requests"] == 0

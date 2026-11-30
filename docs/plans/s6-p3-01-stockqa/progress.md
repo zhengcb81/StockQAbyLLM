@@ -305,3 +305,10 @@ The wider mixed module suite reached the private launcher's ceiling and was excl
 
 - Initial hosted Linux run 46507987859 found two older external/MCP callers that construct the permit before entering the owner scope. Retirement of ambient selection now preserves late bind only if no original was captured, then pins the first active scope without changing validation mode. 57 native/contract cases plus all four actual IQS composition fixtures passed. [Native](C:/Temp/s6a/qactx-late-scope.xml) · [Composition](C:/Temp/s6a/qactx-late-iqs.xml)
 - Independent follow-up reproduced an already-admitted answer consulting an unrelated late owner. Only external retrieval or MCP where the native intent is still deferred may attach a first active scope. A model permit keeps its original binding, including an unscoped admission, through the existing one-shot POST check. Final 62 native and actual IQS composition checks passed with no skips. [RED](C:/Temp/s6a/qactx-unrelated-red.xml) · [Final](C:/Temp/s6a/qactx-final.xml)
+
+- 精确 95b0a82f 通过 Windows 和 Ubuntu 正式 CI，已推 master 并读回确认。[正式 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46514323649)
+
+## Company progress reads the existing owner snapshot
+
+- Two native regressions on 95b0a82f showed that reading company progress connects via the writer lifecycle, even recreating an empty SQLite file when the original ledger disappears. Queries now belong to the native read owner and share one ordered snapshot. The writer's decisions and the read projection use the same original terminal budget fact. The caller sees the original error and no replacement file on a lost ledger.
+- True native RED and 62 focused cases preserve company isolation, request counting, result shape and architecture tests. [RED](C:/Temp/s6a/qa-company-snapshot-red.xml) · [GREEN](C:/Temp/s6a/qa-company-snapshot-green.xml)
