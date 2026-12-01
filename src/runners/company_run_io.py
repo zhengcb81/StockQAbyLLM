@@ -95,6 +95,17 @@ class CompanyResultContext:
     result_proof: QuickScanResultProofPort | None
 
 
+def publish_recovery_report(report: dict[str, Any], output: str) -> int:
+    """Publish one original recovery report and its scope copy; zero dispatch."""
+    destination = Path(output)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    encoded = json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2) + "\n"
+    atomic_write_text(destination, encoded)
+    atomic_write_text(destination.with_suffix(destination.suffix + ".scope.json"), encoded)
+    print(json.dumps(report, ensure_ascii=False, allow_nan=False))
+    return 0
+
+
 def publish_company_result(
     engine: QAEngine,
     batch_result: QABatchResult,
