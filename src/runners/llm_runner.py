@@ -57,6 +57,11 @@ from src.interfaces.transport_outcome import (
     iter_exception_chain,
 )
 from src.providers.llm_provider import LLMProvider
+from src.runners.company_model_execution import (
+    bind_company_run_lifecycle,
+    execute_company_model_dispatch,
+    prepare_company_model_execution,
+)
 from src.runners.company_provider_setup import (
     CompanyProviderDependencies,
     CompanyProviderOptions,
@@ -67,10 +72,22 @@ from src.runners.company_provider_setup import (
 from src.runners.company_provider_setup import (
     build_company_provider_plan,
 )
+from src.runners.company_recovery_evidence import (
+    original_scope_preflight,
+    read_original_execution_evidence,
+    recover_original_shared_company_answers,
+    shared_recovery_report_state,
+)
 from src.runners.company_run_io import (
     CompanyResultContext,
     prepare_company_run_inputs,
     publish_company_result,
+    publish_recovery_report,
+)
+from src.runners.company_run_request import (
+    admit_company_run_controls,
+    admit_company_run_request,
+    draft_company_run_request,
 )
 from src.services.answer_generator import AnswerGenerator
 from src.storage.atomic_output import atomic_write_text
@@ -88,7 +105,6 @@ from src.utils.logger import (
 )
 from src.utils.quick_scan_cost_resolver import QuickScanCostResolver
 from src.utils.quick_scan_owner_refresh_api import (
-    adapt_owner_refresh,
     owner_input_sources,
     owner_recovery_authority,
     owner_routing_policy,
@@ -2026,39 +2042,6 @@ def log_final_results(results: dict[str, Any], start_time: float, output_dir: st
     logger.info("\n输出文件位置: %s", output_dir)
 
 
-def shared_recovery_report_state(
-    unknown_question_ids, recovery_work_item_ids, never_sent_question_ids, remaining_question_ids
-):
-    """Project recovery-only work into a stable, non-dispatching report state."""
-    has_unknown = bool(unknown_question_ids)
-    never_sent_only = (
-        not recovery_work_item_ids
-        and bool(never_sent_question_ids)
-        and len(never_sent_question_ids) == len(remaining_question_ids)
-    )
-    return {
-        "recovery_mode": (
-            "received_plus_unknown"
-            if has_unknown and recovery_work_item_ids
-            else (
-                "outcome_unknown_only"
-                if has_unknown
-                else "never_sent_only" if never_sent_only else "received_original_response"
-            )
-        ),
-        "status": (
-            "paused_unknown"
-            if has_unknown
-            else "partial" if remaining_question_ids else "completed"
-        ),
-        "pause_reason": (
-            "original_send_outcome_unknown"
-            if has_unknown
-            else "original_scope_never_sent" if never_sent_only else None
-        ),
-    }
-
-
 class LLMRunner:
     """LLM运行器类。
 
@@ -2484,64 +2467,73 @@ class LLMRunner:
         shared_company_config: Optional[str] = None,
         shared_company_recovery_only: bool = False,
     ) -> int:
-        """运行单公司处理模式。
+        """运行单公司处理模式：显式请求 → 原证据 → 模型执行 → 报告。"""
+        from src.providers.base_llm_provider import standard_answer_transport
+        from src.providers.llm_client import validate_search_generation_controls
+        from src.utils.quick_scan_owner_refresh_api import (
+            adapt_owner_refresh,
+            owner_routing_policy,
+            runtime_projection,
+            validate_owner_refresh_session,
+        )
+        from src.utils.quick_scan_refresh_execution import prepare_runtime_execution
 
-        Args:
-            company: 公司名称
-            provider: LLM提供商名称
-            config: 配置文件路径
-            output: 输出文件路径
-            config_format: 配置文件格式
-
-        Returns:
-            退出码
-        """
-        if shared_company_recovery_only and shared_company_config is None:
-            raise ValueError("shared_recovery_original_config_required_no_legacy_fallback")
-        if not shared_company_recovery_only:
-            work_lease_seconds = validate_work_lease_seconds(work_lease_seconds)
+        draft = draft_company_run_request(
+            company=company,
+            provider=provider,
+            config=config,
+            output=output,
+            config_format=config_format,
+            entity_id=entity_id,
+            require_search=require_search,
+            identity_payload=identity_payload,
+            c06_authority_path=c06_authority_path,
+            question_manifest=question_manifest,
+            security_scope_id=security_scope_id,
+            search_policy=search_policy,
+            owner_refresh_config=owner_refresh_config,
+            refresh_admission_config=refresh_admission_config,
+            refresh_confirmation_id=refresh_confirmation_id,
+            identity_snapshot_path=identity_snapshot_path,
+            spend_authorization=spend_authorization,
+            question_pack_size=question_pack_size,
+            thinking_enabled=thinking_enabled,
+            max_output_tokens=max_output_tokens,
+            work_lease_seconds=work_lease_seconds,
+            shared_company_config=shared_company_config,
+            shared_company_recovery_only=shared_company_recovery_only,
+        )
+        request = admit_company_run_request(
+            draft,
+            validate_work_lease_seconds=validate_work_lease_seconds,
+        )
         try:
-            # Bound on every path below before first read, so no branch can
-            # observe an unbound name (explicit over implicit control flow).
-            search_document = None
-            recovery_store = None
-            approved_session = None
-            approved_runtime = None
-            approved_snapshot = None
             shared_document = None
-            if shared_company_config is not None:
+            if draft.shared_company_config is not None:
                 from src.utils.quick_scan_shared_company import (
                     read_shared_company_config,
                 )
 
                 shared_document = read_shared_company_config(
-                    shared_company_config,
-                    **({"recovery_only": True} if shared_company_recovery_only else {}),
+                    draft.shared_company_config,
+                    **({"recovery_only": True} if draft.shared_company_recovery_only else {}),
                 )
-            from src.providers.llm_client import validate_search_generation_controls
-
-            if not shared_company_recovery_only:
-                validate_search_generation_controls(thinking_enabled, max_output_tokens)
-            generation_options: _SearchGenerationOptions = {}
-            if thinking_enabled is not None:
-                generation_options["thinking_enabled"] = thinking_enabled
-            if max_output_tokens is not None:
-                generation_options["max_output_tokens"] = max_output_tokens
-            if question_pack_size > 1:
-                generation_options.setdefault("thinking_enabled", True)
-                generation_options.setdefault("max_output_tokens", 8192)
+            request = admit_company_run_controls(
+                request,
+                validate_search_generation_controls=validate_search_generation_controls,
+            )
             manifest_binding = None
-            if question_manifest is not None:
+            if request.question_manifest is not None:
                 from src.utils.quick_scan_question_manifest import read_bound_manifest
 
-                manifest_binding = partial(read_bound_manifest, question_manifest)
+                manifest_binding = partial(read_bound_manifest, request.question_manifest)
 
             inputs = prepare_company_run_inputs(
-                config_path=config,
-                config_format=config_format,
-                require_search=require_search,
-                identity_payload=identity_payload,
-                authority_path=c06_authority_path,
+                config_path=request.config_path,
+                config_format=request.config_format,
+                require_search=request.require_search,
+                identity_payload=request.identity_payload,
+                authority_path=request.c06_authority_path,
                 make_json_config=JSONConfigManager,
                 make_plain_config=ConfigManager,
                 read_bound_manifest=manifest_binding,
@@ -2552,87 +2544,56 @@ class LLMRunner:
             manifest = inputs.manifest
             c06_authority = inputs.authority
             identity_snapshot_sha256 = inputs.identity_snapshot_sha256
-            if refresh_admission_config is not None:
-                from src.utils.quick_scan_refresh_execution import (
-                    prepare_runtime_execution,
-                )
-
-                if c06_authority is None or c06_authority.get("schema_version") != "3.0.0":
-                    raise ValueError("approved refresh requires complete authority3/context2")
-                approved_runtime = prepare_runtime_execution(
-                    refresh_admission_config,
-                    refresh_confirmation_id,
-                    recovery_only=shared_company_recovery_only,
-                    allow_unknown_only=shared_company_recovery_only,
-                    input_paths={
-                        "manifest.json": question_manifest,
-                        "identity.json": identity_snapshot_path,
-                        "authority.json": c06_authority_path,
-                        "owner-config.json": owner_refresh_config,
-                        "questions.json": config,
-                    },
-                )
-                recovery_store = approved_runtime.ledger
-                approved_session = approved_runtime.owner
-                approved_snapshot = approved_session.snapshot()
-                if approved_snapshot.needs_new_dispatch and not shared_company_recovery_only:
-                    approved_session.assert_execution_controls(
-                        pack_size=question_pack_size,
-                        thinking_enabled=generation_options.get("thinking_enabled"),
-                        max_output_tokens=generation_options.get("max_output_tokens"),
-                    )
-            readonly_recovery = (
-                approved_snapshot is not None and not approved_snapshot.needs_new_dispatch
+            evidence = read_original_execution_evidence(
+                request,
+                shared_document=shared_document,
+                runtime_authority=c06_authority,
+                prepare_runtime_execution=prepare_runtime_execution,
             )
-
-            if shared_company_recovery_only:
-                if approved_runtime is None or shared_document is None or identity_payload is None:
+            if request.shared_company_recovery_only:
+                if (
+                    evidence.approved_runtime is None
+                    or shared_document is None
+                    or request.identity_payload is None
+                ):
                     raise ValueError("shared_recovery_original_registered_inputs_required")
-                selected = set(approved_runtime.owner.snapshot().requested_question_ids)
+                selected = set(evidence.approved_runtime.owner.snapshot().requested_question_ids)
                 original_questions = [
                     q for q in questions if isinstance(q, Question) and q.question_id in selected
                 ]
                 return self._recover_shared_company_answers(
-                    approved_runtime.owner,
+                    evidence.approved_runtime.owner,
                     shared_document,
                     original_questions,
-                    ledger=approved_runtime.ledger,
-                    result_proof=approved_runtime.result_proof,
-                    lifecycle_factory=self._paid_lifecycle_factory(approved_runtime.ledger),
-                    identity=identity_payload,
-                    company=company,
-                    entity_id=entity_id,
-                    output=output,
+                    ledger=evidence.approved_runtime.ledger,
+                    result_proof=evidence.approved_runtime.result_proof,
+                    lifecycle_factory=self._paid_lifecycle_factory(
+                        evidence.approved_runtime.ledger
+                    ),
+                    identity=request.identity_payload,
+                    company=request.company,
+                    entity_id=request.entity_id,
+                    output=request.output_path,
+                )
+            if evidence.readonly_recovery and evidence.approved_session is not None:
+                return publish_recovery_report(
+                    evidence.approved_session.recovery_report(),
+                    request.output_path,
                 )
 
-            if readonly_recovery and approved_session is not None:
-                report = approved_session.recovery_report()
-                destination = Path(output)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write_text(
-                    destination,
-                    json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2) + "\n",
-                )
-                atomic_write_text(
-                    destination.with_suffix(destination.suffix + ".scope.json"),
-                    json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2) + "\n",
-                )
-                print(json.dumps(report, ensure_ascii=False, allow_nan=False))
-                return 0
-
-            if search_policy is not None:
+            search_document = None
+            if request.search_policy is not None:
                 from src.config.quick_scan_search_policy import (
-                    policy_receipt,
                     prepare_company_search_policy,
                 )
 
                 search_document, search_receipt = prepare_company_search_policy(
-                    search_policy,
-                    readonly_recovery=readonly_recovery,
-                    entity_id=entity_id,
+                    request.search_policy,
+                    readonly_recovery=evidence.readonly_recovery,
+                    entity_id=request.entity_id,
                     identity_snapshot_sha256=identity_snapshot_sha256,
                     manifest=manifest,
-                    question_pack_size=question_pack_size,
+                    question_pack_size=request.question_pack_size,
                 )
                 if search_receipt is not None:
                     print(json.dumps(search_receipt, ensure_ascii=False, sort_keys=True))
@@ -2643,53 +2604,31 @@ class LLMRunner:
             # a durable block instead of an invented envelope field.
             if c06_authority is not None:
                 self.logger.info("C06 权威文档已加载（%s）", c06_authority["authority_sha256"][:16])
-            elif c06_authority_path is None:
+            elif request.c06_authority_path is None:
                 self.logger.warning(
                     "未找到 C06 权威文档：检查点将记录 durable block，稍后由 "
                     "--seal-deliveries 补封（模型请求不增加）"
                 )
 
-            if approved_snapshot is not None:
-                selected = set(approved_snapshot.requested_question_ids)
-                if not all(isinstance(question, Question) for question in questions):
-                    raise ValueError("owner_refresh_requires_stable_question_items")
-                question_items = cast(List[Question], questions)
-                questions = [
-                    question for question in question_items if question.question_id in selected
-                ]
-                blocked = (
-                    None
-                    if shared_company_recovery_only
-                    else _spend_authorization_preflight(spend_authorization)
-                )
-                if blocked is not None:
-                    record_execution_failure(
-                        None, ValueError(), stage="spend.preflight", refusal_code=blocked
-                    )
-                    print(
-                        json.dumps(
-                            dict(
-                                schema="stockqa.spend_preflight/1.0.0",
-                                status="needs_configuration",
-                                blocked=True,
-                                reason=blocked,
-                                confirmation_id=refresh_confirmation_id,
-                                dispatch_started=False,
-                                API_requests=0,
-                            )
-                        )
-                    )
-                    return 2
+            blocked_status = original_scope_preflight(
+                evidence,
+                request,
+                questions,
+                spend_authorization_preflight=_spend_authorization_preflight,
+                record_execution_failure=record_execution_failure,
+            )
+            if blocked_status is not None:
+                return blocked_status
 
             self.logger.info(f"\n成功加载 {len(questions)} 个问题")
-            self.logger.info(f"配置文件: {config} ({config_format}格式)")
-            self.logger.info("输出文件: %s\n", output)
+            self.logger.info(f"配置文件: {request.config_path} ({request.config_format}格式)")
+            self.logger.info("输出文件: %s\n", request.output_path)
 
             routing_authority = None
             registered_protocol = None
-            if require_search and approved_session is not None:
-                routing_authority = owner_routing_policy(approved_session)
-                registered_protocol = runtime_projection(approved_session).request_protocol
+            if request.require_search and evidence.approved_session is not None:
+                routing_authority = owner_routing_policy(evidence.approved_session)
+                registered_protocol = runtime_projection(evidence.approved_session).request_protocol
 
             external_budget_policy = None
             if search_document is not None and search_document.requires_external:
@@ -2702,26 +2641,26 @@ class LLMRunner:
                 )
 
             recovery_routes = None
-            if shared_company_recovery_only:
+            if request.shared_company_recovery_only:
                 from src.utils.quick_scan_shared_company import (
                     registered_recovery_routes,
                 )
 
                 recovery_routes = lambda policy: registered_recovery_routes(
-                    approved_session, policy, store=recovery_store
+                    evidence.approved_session, policy, store=evidence.recovery_store
                 )
 
             provider_plan = build_company_provider_plan(
                 CompanyProviderOptions(
-                    company=company,
-                    entity_id=entity_id,
-                    selected_provider=provider,
-                    require_search=require_search,
-                    question_pack_size=question_pack_size,
-                    generation_options=generation_options,
+                    company=request.company,
+                    entity_id=request.entity_id,
+                    selected_provider=request.provider,
+                    require_search=request.require_search,
+                    question_pack_size=request.question_pack_size,
+                    generation_options=request.generation,
                     routing_authority=routing_authority,
                     registered_protocol=registered_protocol,
-                    original_ledger=recovery_store,
+                    original_ledger=evidence.recovery_store,
                     external_budget_policy=external_budget_policy,
                     recovery_routes=recovery_routes,
                 ),
@@ -2737,313 +2676,69 @@ class LLMRunner:
                     logger=self.logger,
                 ),
             )
-            llm_provider = provider_plan.provider
-            llm_config = provider_plan.config
-            quick_scan_policy = provider_plan.policy
-            shared_budget_policy = provider_plan.shared_budget_policy
-            budget_store = provider_plan.ledger
-            provider_health = provider_plan.health
-            cost_resolver = provider_plan.cost_resolver
-            execution_routes = provider_plan.routes
-            route_providers = provider_plan.route_providers
-
-            answer_generator = AnswerGenerator()
-            work_lifecycle = None
-            owner_session: Optional["QuickScanOwnerRefreshPort"] = None
-            result_proof: Optional["QuickScanResultProofPort"] = None
-            if identity_payload is not None:
-                if not entity_id:
-                    raise ValueError("--identity-snapshot 需要 --entity-id")
-                if llm_config is None:
-                    # --identity-snapshot requires --require-search, which is
-                    # the only branch that binds the quick-scan config; keep the
-                    # dependency explicit instead of relying on branch order.
-                    raise RuntimeError("quick-scan lifecycle binding: llm config is not bound")
-                work_store = budget_store or QuickScanWorkStore(
-                    llm_config.config_file.parent / "quick_scan_work.sqlite"
-                )
-                result_proof = (
-                    approved_runtime.result_proof
-                    if approved_runtime is not None
-                    else result_proof_port_for_store(work_store)
-                )
-                # Q13: the incremental plan over the frozen manifest is a
-                # read-only receipt printed BEFORE dispatch; its per-question
-                # scope/generation bindings are the only authority the
-                # lifecycle uses to attach work items.
-                scope_bindings: Dict[str, Dict[str, str]] = {}
-                generation_overrides: Dict[str, int] = {}
-                routing_overrides: Dict[str, str] = {}
-                if manifest is not None and owner_refresh_config is None:
-                    from src.utils.quick_scan_question_manifest import (
-                        manifest_scope_bindings,
-                        plan_manifest_dispatch,
-                    )
-
-                    frozen_entity = entity_id
-                    scope_bindings = manifest_scope_bindings(
-                        manifest,
-                        entity_id=frozen_entity,
-                        security_scope_id=security_scope_id,
-                    )
-                    dispatch_plan = plan_manifest_dispatch(
-                        manifest,
-                        work_store,
-                        entity_id=frozen_entity,
-                        identity_snapshot_sha256=identity_payload["identity_snapshot_sha256"],
-                        bindings=scope_bindings,
-                    )
-                    generation_overrides = dispatch_plan["generation_by_question"]
-                    routing_overrides = dispatch_plan["routing_fingerprint_by_question"]
-                    print(json.dumps(dispatch_plan, ensure_ascii=False, sort_keys=True))
-                # Q09: reserve-before-dispatch rides the activated lifecycle —
-                # when a policy is configured, the pair reserves against the
-                # FIRST ELIGIBLE route (the cascade may fall back afterwards;
-                # total-ledger conservation is unaffected, route attribution
-                # is the intended route — disclosed on the Q09 card).
-                budget_pair_policy = None
-                budget_pair_route = None
-                primary_route = None
-                if quick_scan_policy is not None and quick_scan_policy.get("configured"):
-                    primary_route = next(
-                        (
-                            r
-                            for r in (
-                                execution_routes
-                                if shared_company_recovery_only
-                                else (
-                                    approved_session.execution_routes(quick_scan_policy)
-                                    if approved_session is not None
-                                    else quick_scan_policy.get("routes", [])
-                                )
-                            )
-                            if r.get("eligible") or shared_company_recovery_only
-                        ),
-                        None,
-                    )
-                    if primary_route is not None:
-                        budget_pair_policy = quick_scan_policy
-                        budget_pair_route = {
-                            "route_id": primary_route["id"],
-                            "provider": primary_route["provider_config_ref"],
-                            "model_requested": primary_route["model"],
-                            "quota_group": primary_route["quota_group"],
-                        }
-                # Q10/Q07 glue: the attempt's ``model_requested`` must name the
-                # model that actually answers, otherwise the checkpoint contract
-                # (attempt.model_requested == receipt.actual_model) can never
-                # hold and NO checkpoint — hence no C06 package — would ever
-                # land on the production activation path.
-                if primary_route is not None:
-                    lifecycle_model = primary_route["model"]
-                elif quick_scan_policy is not None and quick_scan_policy.get("routes"):
-                    lifecycle_model = quick_scan_policy["routes"][0]["model"]
-                else:
-                    lifecycle_model = None
-                if owner_refresh_config is not None:
-                    from datetime import datetime, timezone
-
-                    from src.utils.quick_scan_owner_refresh import OwnerRefreshClient
-
-                    if (
-                        primary_route is None
-                        or manifest is None
-                        or not isinstance(c06_authority, dict)
-                        or c06_authority.get("schema_version") not in {"2.0.0", "3.0.0"}
-                    ):
-                        raise ValueError(
-                            "owner_refresh_requires_admitted_model_and_complete_c06_authority"
-                        )
-                    # The route configuration reference is durable work identity;
-                    # current-answer reuse compares the actual allowlisted adapter.
-                    from src.providers.llm_client import resolve_search_endpoint
-
-                    provider_config = llm_config.get_provider_config(
-                        primary_route["provider_config_ref"]
-                    )
-                    if provider_config is None:
-                        raise ValueError("owner_refresh_provider_config_missing")
-                    _, refresh_provider, _ = resolve_search_endpoint(
-                        provider_config["base_url"],
-                        primary_route["model"],
-                        primary_route["provider_config_ref"],
-                        external_context_only=search_document is not None
-                        and search_document.requires_external,
-                    )
-                    if approved_session is not None:
-                        approved_session.assert_provider_model(
-                            refresh_provider, primary_route["model"]
-                        )
-                        # Loading selects the frozen approved route. Each paid
-                        # dispatch performs its own current permission check.
-                        validate_owner_refresh_session(approved_session)
-                        owner_session = approved_session
-                    else:
-                        owner_session = adapt_owner_refresh(
-                            OwnerRefreshClient(Path(owner_refresh_config)).prepare(
-                                manifest,
-                                work_store,
-                                identity=identity_payload,
-                                provider=refresh_provider,
-                                model=primary_route["model"],
-                                now=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-                                observation_context=c06_authority.get("observation_context"),
-                            )
-                        )
-                    owner_snapshot = owner_session.snapshot()
-                    scope_bindings = dict(owner_snapshot.scope_bindings)
-                    generation_overrides = {
-                        qid: row["generation"]
-                        for qid, row in owner_snapshot.fields.items()
-                        if type(row.get("generation")) is int
-                    }
-                    routing_overrides = owner_routing_policy(owner_session).routing_fingerprints()
-                    print(json.dumps(owner_snapshot.plan, ensure_ascii=False, sort_keys=True))
-                if approved_session is None:
-                    run_id = "run-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-                    scan_id = "scan-l02"
-                else:
-                    approved_record = approved_session.snapshot().record
-                    if approved_record is None:
-                        raise ValueError("approved_refresh_original_registration_unavailable")
-                    run_id = approved_record["inputs"]["run_id"]
-                    scan_id = approved_record["inputs"]["scan_id"]
-                work_lifecycle = QuickScanWorkLifecycle(
-                    work_store,
-                    entity_id=entity_id,
-                    run_id=run_id,
-                    scan_id=scan_id,
-                    identity=identity_payload,
-                    lease_seconds=work_lease_seconds,
-                    routing_fingerprint=routing_fingerprint_for(questions),
-                    budget_policy=budget_pair_policy,
-                    budget_route=budget_pair_route,
-                    model_requested=lifecycle_model or "quick-scan",
-                    model_resolution=(
-                        primary_route or (quick_scan_policy or {}).get("routes", [{}])[0]
-                    ).get("model_resolution"),
-                    route_id=(
-                        primary_route or (quick_scan_policy or {}).get("routes", [{}])[0]
-                    ).get("id", "cli"),
-                    provider_name=(
-                        primary_route or (quick_scan_policy or {}).get("routes", [{}])[0]
-                    ).get("provider_config_ref", "quick-scan-cli"),
-                    c06_authority=c06_authority,
-                    observation_context=(
-                        c06_authority.get("observation_context")
-                        if isinstance(c06_authority, dict)
-                        else None
-                    ),
-                    scope_by_question=scope_bindings,
-                    generation_by_question=generation_overrides,
-                    routing_fingerprint_by_question=routing_overrides,
-                    transport_managed=True,
-                    owner_refresh_session=owner_session,
-                    external_retrieval=(
-                        {
-                            "policy": search_document,
-                            "model_policy": quick_scan_policy,
-                            "question_manifest_sha256": cast(dict[str, Any], manifest)[
-                                "manifest_sha256"
-                            ],
-                            "health_store": provider_health,
-                            "unknown_reset_cooldown_seconds": 60,
-                            "rate_limit_cooldown_seconds": 60,
-                        }
-                        if search_document is not None and search_document.requires_external
-                        else None
-                    ),
-                )
+            work_lifecycle, owner_session, result_proof = bind_company_run_lifecycle(
+                request,
+                evidence,
+                provider_plan,
+                manifest=manifest,
+                c06_authority=c06_authority,
+                search_document=search_document,
+                questions=questions,
+                routing_fingerprint_for=routing_fingerprint_for,
+                validate_owner_refresh_session=validate_owner_refresh_session,
+                adapt_owner_refresh=adapt_owner_refresh,
+                result_proof_port_for_store=result_proof_port_for_store,
+                open_work_store=QuickScanWorkStore,
+                make_lifecycle=QuickScanWorkLifecycle,
+            )
             if work_lifecycle is not None:
                 print(
-                    f"[EXECUTION] work_lease_seconds={work_lease_seconds:g}; "
+                    f"[EXECUTION] work_lease_seconds={request.work_lease_seconds:g}; "
                     "scope=new_claims_only; existing_lease_extension=false"
                 )
-            if question_pack_size > 1:
+            if request.question_pack_size > 1:
                 if work_lifecycle is None:
                     raise ValueError("question_pack_owner_lifecycle_required")
                 # question_pack_size > 1 requires the frozen explicit Question manifest.
                 work_lifecycle.assert_question_pack_ready(cast(List[Question], questions))
-            qa_engine = QAEngine(llm_provider, answer_generator, work_item_lifecycle=work_lifecycle)
-            processing_options: _QuestionProcessingOptions = (
-                {"question_pack_size": question_pack_size, **generation_options}
-                if question_pack_size > 1
-                else {}
+            qa_engine = QAEngine(
+                provider_plan.provider,
+                AnswerGenerator(),
+                work_item_lifecycle=work_lifecycle,
             )
-
-            # Q10 complete path: EXPLICITLY turn the standard-answer transport
-            # on for this run only when the loaded authority carries the frozen
-            # observation context; every other run keeps the compact prompt.
-            from src.providers.base_llm_provider import standard_answer_transport
-
-            complete_transport = isinstance(c06_authority, dict) and c06_authority.get(
-                "schema_version"
-            ) in {"2.0.0", "3.0.0"}
-            if search_document is not None and search_document.requires_external:
-                print(
-                    json.dumps(
-                        policy_receipt(search_document, external_dispatch_enabled=True),
-                        ensure_ascii=False,
-                        sort_keys=True,
-                    )
-                )
-
-            def process_selected_questions():
-                if shared_document is None:
-                    return qa_engine.process_questions(questions, **processing_options)
-                if (
-                    approved_session is None
-                    or work_lifecycle is None
-                    or quick_scan_policy is None
-                    or not quick_scan_policy["configured"]
-                ):
-                    raise ValueError("shared_company_original_configured_owner_required")
-                from src.utils.quick_scan_shared_routes import run_ordered_company_scan
-
-                run_ordered_company_scan(
-                    work_lifecycle,
-                    [
-                        (route, provider.client if provider is not None else None)
-                        for route, provider in zip(execution_routes, route_providers)
-                    ],
-                    config=shared_document,
-                    questions=questions,
-                    cost_resolver=cost_resolver,
-                    question_pack_size=question_pack_size,
-                    thinking_enabled=thinking_enabled is not False,
-                    max_output_tokens=max_output_tokens if max_output_tokens is not None else 8192,
-                    recovery_only=shared_company_recovery_only,
-                )
-                return qa_engine.hydrate_questions(cast(List[Question], questions))
-
-            with standard_answer_transport(complete_transport):
-                # 处理问题
-                if quick_scan_policy is not None and quick_scan_policy["configured"]:
-                    if budget_store is None:
-                        raise RuntimeError("quick-scan budget binding: budget store is not bound")
-                    with bind_quick_scan_budget(
-                        budget_store,
-                        shared_budget_policy or quick_scan_policy,
-                        cost_resolver=cost_resolver,
-                    ):
-                        batch_result = process_selected_questions()
-                else:
-                    batch_result = process_selected_questions()
+            execution = prepare_company_model_execution(
+                request,
+                engine=qa_engine,
+                questions=questions,
+                plan=provider_plan,
+                approved_session=evidence.approved_session,
+                work_lifecycle=work_lifecycle,
+                shared_document=shared_document,
+                c06_authority=c06_authority,
+                search_document=search_document,
+            )
+            batch_result = execute_company_model_dispatch(
+                execution,
+                bind_quick_scan_budget=bind_quick_scan_budget,
+                standard_answer_transport=standard_answer_transport,
+            )
 
             return publish_company_result(
                 qa_engine,
                 batch_result,
                 CompanyResultContext(
-                    company=company,
+                    company=request.company,
                     total_questions=len(questions),
-                    output=output,
-                    require_search=require_search,
-                    entity_id=entity_id,
+                    output=request.output_path,
+                    require_search=request.require_search,
+                    entity_id=request.entity_id,
                     preferred_route=(
-                        quick_scan_policy["routes"][0] if quick_scan_policy is not None else None
+                        provider_plan.policy["routes"][0]
+                        if provider_plan.policy is not None
+                        else None
                     ),
                     owner_session=owner_session,
-                    approved_session=approved_session,
+                    approved_session=evidence.approved_session,
                     result_proof=result_proof,
                 ),
                 self.logger,
@@ -3057,8 +2752,6 @@ class LLMRunner:
     @staticmethod
     def _paid_lifecycle_factory(ledger):
         """Bind the trusted transport lifecycle once at the composition entry."""
-        from functools import partial
-
         return partial(QuickScanWorkLifecycle, ledger)
 
     def _recover_shared_company_answers(
@@ -3075,253 +2768,19 @@ class LLMRunner:
         entity_id,
         output,
     ) -> int:
-        """Preserve paid answers without loading today's sending configuration.
-
-        The original SDK object carries only verified response/model metadata;
-        it has no credentials or network endpoint. All generation paths remain
-        forbidden by the original recovery-only owner. This path consumes
-        the original ledger's read port and cannot acquire its transactions.
-        """
-        from src.utils.quick_scan_owner_refresh_api import runtime_projection
-
-        snapshot = runtime_projection(session)
-        pairs = []
-        # A response_available owner row is not the only reason to consult the
-        # original Company Agent task. A durable send_intent/uncertain row
-        # must be matched back to its exact original route so the versioned
-        # Runtime port can inspect that task's pending intent before we pause.
-        recovery_route_work_ids = set(snapshot.recovery_work_item_ids)
-        unknown_route_work_ids = set()
-        route_attempts: list[tuple[str, dict[str, Any]]] = []
-        for question_id, entry in snapshot.entries.items():
-            work_id = entry.get("work_item_id")
-            if entry.get("kind") != "work" or not isinstance(work_id, str):
-                continue
-            attempts = ledger.list_attempts(work_id)
-            if work_id in snapshot.recovery_work_item_ids:
-                route_attempts.extend(
-                    (work_id, attempt)
-                    for attempt in attempts
-                    if attempt.get("phase") == "response_available"
-                )
-            if work_id not in snapshot.remaining_work_item_ids:
-                continue
-            if attempts and attempts[-1].get("phase") in {"send_intent", "uncertain"}:
-                unknown_route_work_ids.add(work_id)
-                route_attempts.append((work_id, attempts[-1]))
-        recovery_route_work_ids.update(unknown_route_work_ids)
-        if recovery_route_work_ids:
-            from src.providers.llm_client import LLMClient
-            from src.utils.quick_scan_shared_routes import run_ordered_company_scan
-
-            # Recovery route selection must use the frozen admission proof,
-            # not today's execution order (which deliberately exposes no route
-            # for unknown-only rows). WorkStore attempts are matched back to
-            # that proof before a credential-free Runtime task is opened.
-            ordered_targets = snapshot.ordered_route_targets
-            if ordered_targets is None:
-                legacy_route = snapshot.legacy_route_target or {}
-                approved_routes = [
-                    dict(
-                        id=legacy_route.get("route_id"),
-                        provider_config_ref=legacy_route.get("provider_config_ref"),
-                        model=legacy_route.get("model"),
-                        provider=legacy_route.get("provider"),
-                    )
-                ]
-            else:
-                approved_routes = [
-                    {**dict(target), "id": target.get("route_id")} for target in ordered_targets
-                ]
-            routes_by_binding = {
-                (route.get("id"), route.get("provider_config_ref"), route.get("model")): route
-                for route in approved_routes
-            }
-            used_bindings = set()
-            for work_id, attempt in route_attempts:
-                if work_id not in recovery_route_work_ids:
-                    continue
-                binding = (attempt["route_id"], attempt["provider"], attempt["model_requested"])
-                if binding not in routes_by_binding:
-                    raise ValueError("shared_recovery_original_route_unavailable")
-                used_bindings.add(binding)
-            for route in approved_routes:
-                binding = (
-                    route.get("id"),
-                    route.get("provider_config_ref"),
-                    route.get("model"),
-                )
-                if binding not in used_bindings:
-                    continue
-                response_vendors = set()
-                has_unknown_route = False
-                for work_id, attempt in route_attempts:
-                    if (
-                        work_id not in recovery_route_work_ids
-                        or (attempt["route_id"], attempt["provider"], attempt["model_requested"])
-                        != binding
-                    ):
-                        continue
-                    response = ledger.get_attempt_response(attempt["attempt_id"])
-                    if response is not None:
-                        response_vendors.add(response["receipt"]["provider"])
-                    elif work_id in unknown_route_work_ids:
-                        has_unknown_route = True
-                # Recovery-only clients carry no key/endpoint. When there is
-                # no safe response from which to read the resolved provider,
-                # the provider in the original admission proof is used only to
-                # bind the task DTO. Current route order/config is never read.
-                vendors = response_vendors or (
-                    {route.get("provider")} if has_unknown_route else set()
-                )
-                vendors.discard(None)
-                if len(vendors) != 1:
-                    if not vendors:
-                        continue
-                    raise ValueError("paid_recovery_original_response_vendor_required")
-                if route.get("provider") not in (None, next(iter(vendors))):
-                    raise ValueError("shared_recovery_original_route_unavailable")
-                pairs.append(
-                    (
-                        route,
-                        LLMClient(
-                            api_key="",
-                            model=cast(str, route["model"]),
-                            base_url="",
-                            provider_name=next(iter(vendors)),
-                        ),
-                    ),
-                )
-        # Materialize the frozen bootstrap data once. Runtime routing and
-        # classification use the bounded projection above.
-        registration = session.snapshot()
-        if pairs:
-            route = pairs[0][0]
-            lifecycle = lifecycle_factory(
-                entity_id=entity_id,
-                run_id=registration.record["inputs"]["run_id"],
-                scan_id=registration.record["inputs"]["scan_id"],
-                identity=identity,
-                transport_managed=True,
-                owner_refresh_session=session,
-                c06_authority=registration.bundle["authority"],
-                route_id=cast(str, route["id"]),
-                provider_name=cast(str, route["provider_config_ref"]),
-                model_requested=cast(str, route["model"]),
-                observation_context=registration.observation_context,
-                scope_by_question=dict(registration.scope_bindings),
-                generation_by_question={
-                    qid: session.existing_work(qid)["generation"]
-                    for qid, entry in snapshot.entries.items()
-                    if entry["kind"] == "work"
-                },
-            )
-            try:
-                run_ordered_company_scan(
-                    lifecycle, pairs, config=shared_config, questions=questions, recovery_only=True
-                )
-            except ValueError as error:
-                # The shared engine has already inspected the original pending
-                # intent through the public Runtime port. With no native safe
-                # receipt there is intentionally nothing to hydrate; preserve
-                # that outcome for the report below.
-                if (
-                    str(error) != "shared_company_original_saved_response_required"
-                    or not unknown_route_work_ids
-                ):
-                    raise
-            batch = QAEngine.hydrate_saved_questions(questions, lifecycle, allow_partial=True)
-        else:
-            from src.core.models import QABatchResult
-
-            batch = QABatchResult(total_questions=len(questions))
-        unavailable = [
-            result.question.question_id
-            for result in batch.results
-            if result.answer.status == "error"
-        ]
-        saved = [
-            result.question.question_id
-            for result in batch.results
-            if result.answer.status != "error"
-        ]
-        remaining = [q.question_id for q in questions if q.question_id not in saved]
-        QAEngine.output_results(
-            batch,
-            output,
-            quick_scan_context=dict(
-                entity_id=entity_id,
-                company_name=company,
-                provider_name=registration.proof["owner_policy"]["qa"]["provider_config_ref"],
-                requested_model=registration.plan["model"],
-                result_proof_port=result_proof,
-            ),
-            owner_refresh_session=session,
+        """Delegate the saved-result branch to its original-evidence capability."""
+        return recover_original_shared_company_answers(
+            session,
+            shared_config,
+            questions,
+            ledger=ledger,
+            result_proof=result_proof,
+            lifecycle_factory=lifecycle_factory,
+            identity=identity,
+            company=company,
+            entity_id=entity_id,
+            output=output,
         )
-        unknown_question_ids = []
-        unknown_intent_question_ids = []
-        unknown_dispatch_receipt_question_ids = []
-        never_sent_question_ids = []
-        recovery_ids = set(snapshot.recovery_work_item_ids)
-        remaining_ids = set(snapshot.remaining_work_item_ids)
-        for question_id, entry in snapshot.entries.items():
-            work_id = entry.get("work_item_id")
-            if entry.get("kind") != "work" or work_id not in remaining_ids:
-                continue
-            attempts = ledger.list_attempts(work_id)
-            if attempts and attempts[-1].get("phase") in {"send_intent", "uncertain"}:
-                unknown_question_ids.append(question_id)
-                attempt_id = attempts[-1]["attempt_id"]
-                transmission = ledger.get_attempt_transmission(attempt_id)
-                if transmission.get("send_intent_at") is None:
-                    raise ValueError("shared_recovery_unknown_send_intent_unavailable")
-                unknown_intent_question_ids.append(question_id)
-                receipt_record = ledger.get_subject_dispatch_receipt(attempt_id)
-                if receipt_record is not None:
-                    dispatch_request = receipt_record["receipt"]["dispatch_request"]
-                    if (
-                        dispatch_request.get("work_item_id") != work_id
-                        or dispatch_request.get("work_attempt_id") != attempt_id
-                        or dispatch_request.get("question_id") != question_id
-                    ):
-                        raise ValueError("shared_recovery_unknown_dispatch_receipt_mismatch")
-                    unknown_dispatch_receipt_question_ids.append(question_id)
-            elif not attempts or all(
-                attempt.get("phase") in {"prepared", "abandoned_unsent"}
-                and ledger.get_attempt_transmission(attempt["attempt_id"]).get("send_intent_at")
-                is None
-                for attempt in attempts
-            ):
-                never_sent_question_ids.append(question_id)
-        recovery_state = shared_recovery_report_state(
-            unknown_question_ids,
-            recovery_ids,
-            never_sent_question_ids,
-            remaining,
-        )
-        report = {
-            **session.dispatch_scope_report(batch),
-            **recovery_state,
-            "unknown_question_ids": unknown_question_ids,
-            "unknown_intent_question_ids": unknown_intent_question_ids,
-            "unknown_dispatch_receipt_question_ids": unknown_dispatch_receipt_question_ids,
-            "never_sent_question_ids": never_sent_question_ids,
-            "saved_question_ids": saved,
-            "checkpoint_unavailable_question_ids": unavailable,
-            "remaining_question_ids": remaining,
-            "original_question_count": len(questions),
-            "restored_question_count": len(saved),
-            "API_requests": 0,
-            "dispatch_started": False,
-        }
-        destination = Path(output)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(
-            destination.with_suffix(destination.suffix + ".scope.json"),
-            json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2) + "\n",
-        )
-        print(json.dumps(report, ensure_ascii=False, allow_nan=False))
-        return 0
 
     def _run_batch_mode(
         self,
