@@ -23,12 +23,12 @@ from tests.unit.test_quick_scan_work_store import (
 
 def _wait_for_writer(store, operation, during_wait):
     """Release a real competing writer only after the tested BEGIN was issued."""
-    original = store._connect
+    original = sqlite3.connect
     waiting = threading.Event()
     outcome = {}
 
-    def connect():
-        connection = original()
+    def connect(*args, **kwargs):
+        connection = original(*args, **kwargs)
         if threading.current_thread().name == "contending-writer":
             connection.set_trace_callback(
                 lambda sql: waiting.set() if sql.upper() == "BEGIN IMMEDIATE" else None
@@ -41,10 +41,11 @@ def _wait_for_writer(store, operation, during_wait):
         except BaseException as error:
             outcome["error"] = error
 
-    store._connect = connect
     thread = threading.Thread(target=run, name="contending-writer")
-    try:
-        with closing(original()) as blocker:
+    with pytest.MonkeyPatch.context() as patch:
+        # Observe the actual SQLite owner, regardless of the public adapter used.
+        patch.setattr(sqlite3, "connect", connect)
+        with closing(store._connect()) as blocker:
             blocker.execute("BEGIN IMMEDIATE")
             try:
                 thread.start()
@@ -55,8 +56,6 @@ def _wait_for_writer(store, operation, during_wait):
                 thread.join(20)
         assert not thread.is_alive()
         return outcome
-    finally:
-        store._connect = original
 
 
 @pytest.mark.parametrize("operation", ["prepare", "send", "outcome"])

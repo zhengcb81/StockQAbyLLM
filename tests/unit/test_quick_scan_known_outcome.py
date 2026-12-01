@@ -1423,3 +1423,53 @@ def test_owner_decision_revalidates_competing_native_commit(tmp_path, change):
         )
     assert immutable(store) == before
     assert store.get_quick_scan_budget_status("pack-policy") == monetary
+
+
+@pytest.mark.parametrize("with_checkpoint", [False, True])
+def test_native_terminal_proof_preserves_settled_pack_and_original_member_order(
+    tmp_path, with_checkpoint
+):
+    store, clock, members, pack, receipt, _, context = fixture(
+        tmp_path, response_status="completed"
+    )
+    checkpoint = (
+        save_synthetic_standard(store, members, pack, receipt, context) if with_checkpoint else None
+    )
+    by_work = {member["work_item_id"]: member["lease"] for member in members}
+    handles = []
+    bindings = {}
+    failures = {}
+    expected = []
+    for member in pack["members"]:
+        work_id = member["work_item_id"]
+        original = store.get_item(work_id)
+        question = original["question_id"]
+        if checkpoint is None or member["attempt_id"] != checkpoint["attempt_id"]:
+            reason = "invalid_question"
+            store.fail_received_without_answer(
+                work_id, by_work[work_id], member["attempt_id"], reason_code=reason
+            )
+            failures[question] = reason
+        expected.append(question)
+        handles.append({"claimed": True, "work_item_id": work_id, "lease": by_work[work_id]})
+        bindings[question] = (original["scope"], original["scope_id"], original["generation"])
+
+    ledger_before = store.path.read_bytes()
+    reopened = QuickScanWorkStore(store.path, clock=lambda: clock[0], create=False)
+    assert (
+        reopened.assert_question_pack_terminal_persistence(
+            handles,
+            failures,
+            entity_id=original["entity_id"],
+            expected_bindings=bindings,
+        )
+        == expected
+    )
+    if checkpoint is not None:
+        first_work_id = pack["members"][0]["work_item_id"]
+        assert (
+            reopened.get_answer_checkpoint(first_work_id)["checkpoint_id"]
+            == checkpoint["checkpoint_id"]
+        )
+        assert save_synthetic_standard(reopened, members, pack, receipt, context) == checkpoint
+    assert store.path.read_bytes() == ledger_before

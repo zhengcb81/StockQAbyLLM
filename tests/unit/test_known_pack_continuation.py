@@ -300,22 +300,22 @@ def fixture_with_owner(tmp_path, monkeypatch, mode):
     if mode == "no_hook":
         monkeypatch.setattr(lc, "assert_question_pack_terminal", None, raising=False)
     if mode in {"proof_DB_error", "conflicting_receipt"}:
-        import src.utils.quick_scan_question_pack_journal as journal
+        from src.storage import terminal_evidence_queries
 
-        original = journal.api_question_pack_journal_read_question_pack
+        original = terminal_evidence_queries.read_question_pack
 
         def read(connection, pack_id):
             row = connection.execute("SELECT 1 FROM work_item WHERE status='failed'").fetchone()
             if row and mode == "proof_DB_error":
-                raise RuntimeError("synthetic DB read failure")
+                # Exercise a native read error on the actual terminal proof snapshot.
+                connection.execute("SELECT 1 FROM injected_missing_proof_table")
             result = original(connection, pack_id)
             if row and mode == "conflicting_receipt":
                 result = {**result, "receipt_sha256": "0" * 64}
             return result
 
-        # Inject through the public journal operation consumed by WorkStore;
-        # patching the private implementation would miss its frozen export alias.
-        monkeypatch.setattr(journal, "api_question_pack_journal_read_question_pack", read)
+        # Faults are local to terminal proof, after initial dispatch and persistence.
+        monkeypatch.setattr(terminal_evidence_queries, "read_question_pack", read)
     return store, provider, lc, questions, session, policy, owner
 
 
