@@ -25,6 +25,13 @@ from src.config.quick_scan_search_policy import (
     assert_policy_frozen,
     execution_query_plans,
 )
+from src.core.quick_scan_mcp_protocol import (
+    APPROVED_SEARCH_TOOLS,
+    SUPPORTED_PROTOCOLS,
+    is_mcp_stage_ready,
+    validate_control_response,
+)
+from src.interfaces.json_fields import digest_external_json
 from src.providers.external_search_parsers import (
     DEFAULT_MAX_IN_MEMORY_BYTES,
     parse_route,
@@ -32,13 +39,6 @@ from src.providers.external_search_parsers import (
     unwrap_json_text,
 )
 from src.utils.http_client import http_client_manager
-from src.utils.quick_scan_external_journal import digest_external_json
-from src.utils.quick_scan_mcp_journal import (
-    APPROVED_SEARCH_TOOLS,
-    SUPPORTED_PROTOCOLS,
-    is_mcp_stage_ready,
-    validate_control_response,
-)
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import QuickScanSendAttempt
 

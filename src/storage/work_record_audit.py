@@ -9,6 +9,7 @@ from src.storage.delivery_outbox_repo import (
     decode_consumer_binding,
     read_delivery_record,
 )
+from src.storage.mcp_stage_repo import validate_tables as validate_mcp_tables
 from src.storage.owner_decision_history_repo import (
     validate_decision_records as validate_decision_tables,
 )
@@ -25,7 +26,6 @@ from src.utils import quick_scan_external_journal
 from src.utils.quick_scan_external_continuation import (
     validate_tables as validate_continuation_tables,
 )
-from src.utils.quick_scan_mcp_journal import validate_tables as validate_mcp_tables
 from src.utils.quick_scan_refresh_admission_journal import (
     validate_tables as validate_admission_tables,
 )
