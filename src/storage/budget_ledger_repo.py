@@ -19,6 +19,7 @@ from src.storage.budget_journal import (
     record_outcome,
     reserve_attempt,
 )
+from src.storage.prepaid_quota_repo import configure_entitlements
 from src.storage.work_schema_migrations import SchemaValidator
 
 
@@ -148,6 +149,20 @@ class BudgetLedgerRepository:
         normalized = budget_policy_projection(policy)
         with self.__transaction() as connection:
             return ensure_policy(connection, normalized, now=self.__now())
+
+    def configure_prepaid_search_quota(
+        self, policy: dict, *, routes: list[dict], search_policy_sha256: str
+    ) -> None:
+        """Commit the cash limits and the prepaid entitlement as one policy."""
+        normalized = budget_policy_projection(policy)
+        with self.__transaction() as connection:
+            registered_policy = ensure_policy(connection, normalized, now=self.__now())
+            configure_entitlements(
+                connection,
+                registered_policy,
+                routes=routes,
+                search_policy_sha256=search_policy_sha256,
+            )
 
     def reserve_budget_attempt(
         self,

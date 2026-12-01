@@ -21,6 +21,10 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional, Sequence, cast
 
+from src.config.quick_scan_search_policy import (
+    QUOTA_POLICY_SCHEMA_ID,
+    assert_policy_frozen,
+)
 from src.interfaces.model_resolution import (
     model_resolution_sha256,
     normalize_model_resolution,
@@ -288,9 +292,20 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         )
 
     def configure_prepaid_search_quota(self, budget_policy, search_policy):
-        from src.utils.quick_scan_prepaid_quota import configure
-
-        return configure(self, budget_policy, search_policy)
+        """Register prepaid quota for the admitted routes in the frozen search policy."""
+        assert_policy_frozen(search_policy)
+        routes = [
+            route
+            for route in search_policy.routes
+            if "prepaid_quota" in route and route["route_id"] in search_policy.admitted
+        ]
+        if not routes:
+            return
+        if search_policy.schema_id != QUOTA_POLICY_SCHEMA_ID:
+            raise ValueError("prepaid quota requires explicit policy 1.3")
+        self.__budget.configure_prepaid_search_quota(
+            budget_policy, routes=routes, search_policy_sha256=search_policy.policy_sha256
+        )
 
     def register_external_research_continuation(
         self, *, policy: dict, independent_task: dict, registration: dict

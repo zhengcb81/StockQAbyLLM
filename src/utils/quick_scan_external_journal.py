@@ -59,17 +59,17 @@ from src.storage.external_journal_reads import (
 from src.storage.external_request_repo import (
     build_external_request_context as read_external_request_context,
 )
+from src.storage.prepaid_quota_repo import (
+    projection,
+    record_tx,
+    reserve_tx,
+)
 from src.storage.uncertain_budget_repo import (
     normalize_independent_task,
 )
 from src.storage.work_schema_external import DDL_V9_ADDITIONS as DDL_V9_ADDITIONS
 from src.storage.work_schema_external import DDL_V10_ADDITIONS as DDL_V10_ADDITIONS
 from src.utils.quick_scan_external_read import build_external_question_context
-from src.utils.quick_scan_prepaid_quota import (
-    projection,
-    record_tx,
-    reserve_tx,
-)
 
 if TYPE_CHECKING:
     import sqlite3

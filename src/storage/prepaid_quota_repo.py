@@ -7,12 +7,9 @@ MCP protocol receipts can complete the separate quota component.
 
 from __future__ import annotations
 
-import json
+from decimal import Decimal
 
-from src.config.quick_scan_prepaid_values import SEARCH_MICROS as SEARCH_MICROS
-from src.config.quick_scan_prepaid_values import UNIT as UNIT
-from src.config.quick_scan_prepaid_values import validate_config as validate_config
-from src.core.quick_scan_external_match import external_usage_accounted as accounted
+from src.config.quick_scan_prepaid_values import SEARCH_MICROS, UNIT, validate_config
 from src.interfaces.json_fields import (
     canonical_external_json,
     digest_external_json,
@@ -22,76 +19,59 @@ from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError,
     BudgetPolicyConflict,
 )
-from src.storage.work_schema_external import DDL_V21_ADDITIONS as DDL_V21_ADDITIONS
 
 
-def configure(store, budget_policy, search_policy):
-    """Freeze opt-in 1.3 route plus entitlement in the existing native owner."""
-    from src.config.quick_scan_search_policy import assert_policy_frozen
-
-    assert_policy_frozen(search_policy)
-    routes = [
-        r
-        for r in search_policy.routes
-        if "prepaid_quota" in r and r["route_id"] in search_policy.admitted
-    ]
-    if not routes:
-        return
-    if search_policy.schema_id != "stockqa.quick_scan_search_policy/1.3.0":
-        raise ValueError("prepaid quota requires explicit policy 1.3")
-    normalized = store.configure_quick_scan_budget(budget_policy)
-    with store.transaction() as connection:
-        for route in routes:
-            config = route["prepaid_quota"]
-            encoded = validate_config(config)
-            identity = normalized["route_identity"].get(route["route_id"])
-            if (
-                route["kind"] != "zai_mcp_streamable"
-                or identity is None
-                or identity["quota_group"] != route["dispatch"]["quota_group"]
-                or identity["provider_config_ref"] != route["kind"]
-            ):
-                raise ValueError("quota route does not match native budget")
-            row = connection.execute(
-                "SELECT config_json FROM quick_scan_quota_account WHERE account_group=?",
-                (config["account_group"],),
-            ).fetchone()
-            if row is not None and row[0] != encoded:
-                raise BudgetPolicyConflict("prepaid account configuration changed")
-            credential = connection.execute(
-                "SELECT account_group FROM quick_scan_quota_account WHERE credential_env=?",
-                (route["credential_env"],),
-            ).fetchone()
-            if credential is not None and credential[0] != config["account_group"]:
-                raise BudgetPolicyConflict(
-                    "credential quota account cannot be renamed to reset usage"
-                )
-            connection.execute(
-                "INSERT OR IGNORE INTO quick_scan_quota_account VALUES (?,?,?,?)",
-                (
-                    config["account_group"],
-                    encoded,
-                    route["credential_env"],
-                    config["max_quota_micros"],
-                ),
-            )
-            values = (
-                normalized["policy_id"],
-                normalized["policy_version"],
-                route["route_id"],
-                identity["quota_group"],
+def configure_entitlements(connection, normalized, *, routes, search_policy_sha256):
+    """Bind admitted routes inside the native cash policy's writer transaction."""
+    for route in routes:
+        config = route["prepaid_quota"]
+        encoded = validate_config(config)
+        identity = normalized["route_identity"].get(route["route_id"])
+        if (
+            route["kind"] != "zai_mcp_streamable"
+            or identity is None
+            or identity["quota_group"] != route["dispatch"]["quota_group"]
+            or identity["provider_config_ref"] != route["kind"]
+        ):
+            raise ValueError("quota route does not match native budget")
+        row = connection.execute(
+            "SELECT config_json FROM quick_scan_quota_account WHERE account_group=?",
+            (config["account_group"],),
+        ).fetchone()
+        if row is not None and row[0] != encoded:
+            raise BudgetPolicyConflict("prepaid account configuration changed")
+        credential = connection.execute(
+            "SELECT account_group FROM quick_scan_quota_account WHERE credential_env=?",
+            (route["credential_env"],),
+        ).fetchone()
+        if credential is not None and credential[0] != config["account_group"]:
+            raise BudgetPolicyConflict("credential quota account cannot be renamed to reset usage")
+        connection.execute(
+            "INSERT OR IGNORE INTO quick_scan_quota_account VALUES (?,?,?,?)",
+            (
                 config["account_group"],
-                search_policy.policy_sha256,
-            )
-            before = connection.execute(
-                "SELECT * FROM quick_scan_quota_route WHERE policy_id=? AND policy_version=? AND route_id=? AND search_policy_sha256=?",
-                (*values[:3], values[5]),
-            ).fetchone()
-            if before is not None and tuple(before) != values:
-                raise BudgetPolicyConflict("prepaid route configuration changed")
-            connection.execute(
-                "INSERT OR IGNORE INTO quick_scan_quota_route VALUES (?,?,?,?,?,?)", values
-            )
+                encoded,
+                route["credential_env"],
+                config["max_quota_micros"],
+            ),
+        )
+        values = (
+            normalized["policy_id"],
+            normalized["policy_version"],
+            route["route_id"],
+            identity["quota_group"],
+            config["account_group"],
+            search_policy_sha256,
+        )
+        before = connection.execute(
+            "SELECT * FROM quick_scan_quota_route WHERE policy_id=? AND policy_version=? AND route_id=? AND search_policy_sha256=?",
+            (*values[:3], values[5]),
+        ).fetchone()
+        if before is not None and tuple(before) != values:
+            raise BudgetPolicyConflict("prepaid route configuration changed")
+        connection.execute(
+            "INSERT OR IGNORE INTO quick_scan_quota_route VALUES (?,?,?,?,?,?)", values
+        )
 
 
 def reserve_tx(connection, budget_id, context, category):
@@ -197,8 +177,6 @@ def projection(connection, budget_id):
     _validate_proof(connection, budget_id, row)
     settled = row["cash_budget_state"] == "settled"
     amount = row["actual_cost_micros"]
-    from decimal import Decimal
-
     return {
         "state": "quota_accounted_cash_settled" if settled else "quota_accounted_cash_reserved",
         "cash_actual": str(Decimal(amount) / Decimal(1000000)) if settled else None,

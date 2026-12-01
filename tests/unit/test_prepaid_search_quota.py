@@ -11,6 +11,7 @@ from src.config.quick_scan_search_policy import (
     execution_query_plans,
     load_search_policy,
 )
+from src.storage.sqlite_engine import open_owned_read_snapshot
 from src.utils.quick_scan_external_context import build_shared_external_budget_policy
 from src.utils.quick_scan_work_store import BudgetAdmissionError, QuickScanWorkStore
 from tests.unit.test_quick_scan_external_context import _coordinator_fixture
@@ -269,7 +270,7 @@ def test_concurrent_account_group_reservations_cannot_overspend(tmp_path, monkey
         for name in ("initialize", "initialized", "discovery"):
             _done(args, r, name)
         requests.append(r)
-    from src.utils.quick_scan_prepaid_quota import reserve_tx
+    from src.storage.prepaid_quota_repo import reserve_tx
     from src.utils.quick_scan_work_store import _budget_policy_projection
 
     normalized = _budget_policy_projection(req["policy"])
@@ -363,8 +364,25 @@ def test_account_alias_cannot_reset_existing_credential_quota(tmp_path, monkeypa
     path.write_text(json.dumps(raw))
     renamed = load_search_policy(path)
     shared = build_shared_external_budget_policy(args["model_policy"], renamed)
+    store = args["store"]
+    original = store.get_quick_scan_budget_status(shared["policy_id"])
+    shared["policy_version"] = original["policy_version"] + "-replacement"
+
     with pytest.raises(BudgetPolicyConflict, match="cannot be renamed"):
-        args["store"].configure_prepaid_search_quota(shared, renamed)
+        store.configure_prepaid_search_quota(shared, renamed)
+
+    with closing(open_owned_read_snapshot(store.path)) as connection:
+        persisted = connection.execute(
+            "SELECT policy_version FROM quick_scan_budget_policy WHERE policy_id=?",
+            (shared["policy_id"],),
+        ).fetchone()[0]
+    assert persisted == original["policy_version"]
+    assert (
+        QuickScanWorkStore(store.path, create=False).get_quick_scan_budget_status(
+            shared["policy_id"]
+        )
+        == original
+    )
 
 
 def test_unregistered_search_policy_cannot_bypass_frozen_quota_route(tmp_path, monkeypatch):
