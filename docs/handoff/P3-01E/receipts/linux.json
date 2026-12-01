@@ -1,14 +1,14 @@
 {
   "schema": "stockqa.installed_acceptance_receipt/1.0.0",
-  "started_at": "2026-12-01T21:54:23.859663Z",
-  "finished_at": "2026-12-01T21:55:27.298350Z",
+  "started_at": "2026-12-01T22:34:18.340960Z",
+  "finished_at": "2026-12-01T22:36:24.489652Z",
   "platform": {
     "system": "Linux",
     "release": "6.6.87.2-microsoft-standard-WSL2",
     "python": "3.12.3",
     "implementation": "CPython"
   },
-  "repo_root": "/tmp/p3-01e/run3/src",
+  "repo_root": "/tmp/p3-01e/run5/src",
   "source_sha": "7773f770ae84824d264aefe318e7fab34a84fc5b",
   "published_commands": {
     "docs-build": "mkdocs.__main__:build_command",
@@ -34,11 +34,11 @@
     "docs"
   ],
   "wheel": {
-    "path": "/tmp/p3-01e/run3/dist/stockqabyllm-0.1.0-py3-none-any.whl",
-    "sha256": "06976da5a61e13ac1dfa1f510ed52df4b135d259bbe2a767341d05611e5872d3"
+    "path": "/tmp/p3-01e/run5/dist/stockqabyllm-0.1.0-py3-none-any.whl",
+    "sha256": "a12776ad43e4cbc3e9b192c7726a3b49274d95c2a9fee8c6515a12a36f8848c0"
   },
-  "wheelhouse_dir": "/tmp/p3-01e/run3/wheelhouse",
-  "install_venv": "/tmp/p3-01e/run3/venv-install",
+  "wheelhouse_dir": "/tmp/p3-01e/run5/wheelhouse",
+  "install_venv": "/tmp/p3-01e/run5/venv-install",
   "command_cases": {
     "stockqa-basic": [
       "local_pipeline"
@@ -113,12 +113,12 @@
         {
           "name": "exit_zero",
           "ok": true,
-          "detail": "exit=0 stderr=e/run3/runs/001-stockqa-basic-local_pipeline/cwd/questions.txt\nINFO - 成功加载 2 个问题\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\nINFO - 开始批量处理 2 个问题\nINFO - [1/2] 处理成功\nINFO - [2/2] 处理成功\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run3/runs/001-stockqa-basic-local_pipeline/cwd/out/basic_result.json\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T21:54:48.142035+00:00'}\nINFO - ============================================================\nINFO - 基础模式运行成功完成\nINFO - ==============================================="
+          "detail": "exit=0 stderr=e/run5/runs/001-stockqa-basic-local_pipeline/cwd/questions.txt\nINFO - 成功加载 2 个问题\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\nINFO - 开始批量处理 2 个问题\nINFO - [1/2] 处理成功\nINFO - [2/2] 处理成功\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run5/runs/001-stockqa-basic-local_pipeline/cwd/out/basic_result.json\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T22:35:13.159604+00:00'}\nINFO - ============================================================\nINFO - 基础模式运行成功完成\nINFO - ==============================================="
         },
         {
           "name": "output_written",
           "ok": true,
-          "detail": "/tmp/p3-01e/run3/runs/001-stockqa-basic-local_pipeline/cwd/out/basic_result.json"
+          "detail": "/tmp/p3-01e/run5/runs/001-stockqa-basic-local_pipeline/cwd/out/basic_result.json"
         },
         {
           "name": "output_parses",
@@ -139,16 +139,16 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-basic",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-basic",
             "--config",
-            "/tmp/p3-01e/run3/runs/001-stockqa-basic-local_pipeline/cwd/questions.txt",
+            "/tmp/p3-01e/run5/runs/001-stockqa-basic-local_pipeline/cwd/questions.txt",
             "--output",
-            "/tmp/p3-01e/run3/runs/001-stockqa-basic-local_pipeline/cwd/out/basic_result.json"
+            "/tmp/p3-01e/run5/runs/001-stockqa-basic-local_pipeline/cwd/out/basic_result.json"
           ],
           "exit_code": 0,
-          "seconds": 1.4,
+          "seconds": 3.98,
           "stdout_tail": "\n======================================================================\n开始处理 2 个任务...\n======================================================================\n\n\r[1/2] 进度: 50.0% - 正在处理: 合成基础问题一：公司主营构成是什么？...\r[1/2] 进度: 50.0% - [OK] 完成: 合成基础问题一：公司主营构成是什么？...  \r[2/2] 进度: 100.0% - 正在处理: 合成基础问题二：公司最近一期营收规模？...\r[2/2] 进度: 100.0% - [OK] 完成: 合成基础问题二：公司最近一期营收规模？...  \n\n======================================================================\n批量处理完成，成功: 2/2\n======================================================================\n\n",
-          "stderr_tail": "INFO - ============================================================\nINFO - StockQAbyLLM 基础模式启动\nINFO - ============================================================\nINFO - 正在从配置文件加载问题: /tmp/p3-01e/run3/runs/001-stockqa-basic-local_pipeline/cwd/questions.txt\nINFO - 正在加载配置文件: /tmp/p3-01e/run3/runs/001-stockqa-basic-local_pipeline/cwd/questions.txt\nINFO - 成功加载 2 个问题\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\nINFO - 开始批量处理 2 个问题\nINFO - [1/2] 处理成功\nINFO - [2/2] 处理成功\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run3/runs/001-stockqa-basic-local_pipeline/cwd/out/basic_result.json\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T21:54:48.142035+00:00'}\nINFO - ============================================================\nINFO - 基础模式运行成功完成\nINFO - ============================================================\n"
+          "stderr_tail": "INFO - ============================================================\nINFO - StockQAbyLLM 基础模式启动\nINFO - ============================================================\nINFO - 正在从配置文件加载问题: /tmp/p3-01e/run5/runs/001-stockqa-basic-local_pipeline/cwd/questions.txt\nINFO - 正在加载配置文件: /tmp/p3-01e/run5/runs/001-stockqa-basic-local_pipeline/cwd/questions.txt\nINFO - 成功加载 2 个问题\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\nINFO - 开始批量处理 2 个问题\nINFO - [1/2] 处理成功\nINFO - [2/2] 处理成功\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run5/runs/001-stockqa-basic-local_pipeline/cwd/out/basic_result.json\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T22:35:13.159604+00:00'}\nINFO - ============================================================\nINFO - 基础模式运行成功完成\nINFO - ============================================================\n"
         }
       ]
     },
@@ -161,12 +161,12 @@
         {
           "name": "exit_zero",
           "ok": true,
-          "detail": "exit=0 stderr=正在加载配置文件: /tmp/p3-01e/run3/runs/002-stockqa-basic_mode/cwd/questions.txt\nINFO - 成功加载 2 个问题\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\nINFO - 开始批量处理 2 个问题\nINFO - [1/2] 处理成功\nINFO - [2/2] 处理成功\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run3/runs/002-stockqa-basic_mode/cwd/out/basic_result.json\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T21:54:49.558670+00:00'}\nINFO - ============================================================\nINFO - 基础模式运行成功完成\nINFO - ==============================================="
+          "detail": "exit=0 stderr=正在加载配置文件: /tmp/p3-01e/run5/runs/002-stockqa-basic_mode/cwd/questions.txt\nINFO - 成功加载 2 个问题\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\nINFO - 开始批量处理 2 个问题\nINFO - [1/2] 处理成功\nINFO - [2/2] 处理成功\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run5/runs/002-stockqa-basic_mode/cwd/out/basic_result.json\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T22:35:15.934603+00:00'}\nINFO - ============================================================\nINFO - 基础模式运行成功完成\nINFO - ==============================================="
         },
         {
           "name": "output_written",
           "ok": true,
-          "detail": "/tmp/p3-01e/run3/runs/002-stockqa-basic_mode/cwd/out/basic_result.json"
+          "detail": "/tmp/p3-01e/run5/runs/002-stockqa-basic_mode/cwd/out/basic_result.json"
         },
         {
           "name": "output_parses",
@@ -187,18 +187,18 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa",
             "--mode",
             "basic",
             "--config",
-            "/tmp/p3-01e/run3/runs/002-stockqa-basic_mode/cwd/questions.txt",
+            "/tmp/p3-01e/run5/runs/002-stockqa-basic_mode/cwd/questions.txt",
             "--output",
-            "/tmp/p3-01e/run3/runs/002-stockqa-basic_mode/cwd/out/basic_result.json"
+            "/tmp/p3-01e/run5/runs/002-stockqa-basic_mode/cwd/out/basic_result.json"
           ],
           "exit_code": 0,
-          "seconds": 1.41,
+          "seconds": 2.78,
           "stdout_tail": "\n======================================================================\n开始处理 2 个任务...\n======================================================================\n\n\r[1/2] 进度: 50.0% - 正在处理: 合成基础问题一：公司主营构成是什么？...\r[1/2] 进度: 50.0% - [OK] 完成: 合成基础问题一：公司主营构成是什么？...  \r[2/2] 进度: 100.0% - 正在处理: 合成基础问题二：公司最近一期营收规模？...\r[2/2] 进度: 100.0% - [OK] 完成: 合成基础问题二：公司最近一期营收规模？...  \n\n======================================================================\n批量处理完成，成功: 2/2\n======================================================================\n\n",
-          "stderr_tail": "INFO - ============================================================\nINFO - StockQAbyLLM 系统启动 - 模式: basic\nINFO - ============================================================\nINFO - ============================================================\nINFO - StockQAbyLLM 基础模式启动\nINFO - ============================================================\nINFO - 正在从配置文件加载问题: /tmp/p3-01e/run3/runs/002-stockqa-basic_mode/cwd/questions.txt\nINFO - 正在加载配置文件: /tmp/p3-01e/run3/runs/002-stockqa-basic_mode/cwd/questions.txt\nINFO - 成功加载 2 个问题\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\nINFO - 开始批量处理 2 个问题\nINFO - [1/2] 处理成功\nINFO - [2/2] 处理成功\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run3/runs/002-stockqa-basic_mode/cwd/out/basic_result.json\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T21:54:49.558670+00:00'}\nINFO - ============================================================\nINFO - 基础模式运行成功完成\nINFO - ============================================================\n"
+          "stderr_tail": "INFO - ============================================================\nINFO - StockQAbyLLM 系统启动 - 模式: basic\nINFO - ============================================================\nINFO - ============================================================\nINFO - StockQAbyLLM 基础模式启动\nINFO - ============================================================\nINFO - 正在从配置文件加载问题: /tmp/p3-01e/run5/runs/002-stockqa-basic_mode/cwd/questions.txt\nINFO - 正在加载配置文件: /tmp/p3-01e/run5/runs/002-stockqa-basic_mode/cwd/questions.txt\nINFO - 成功加载 2 个问题\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\nINFO - 开始批量处理 2 个问题\nINFO - [1/2] 处理成功\nINFO - [2/2] 处理成功\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run5/runs/002-stockqa-basic_mode/cwd/out/basic_result.json\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T22:35:15.934603+00:00'}\nINFO - ============================================================\nINFO - 基础模式运行成功完成\nINFO - ============================================================\n"
         }
       ]
     },
@@ -231,7 +231,7 @@
         {
           "name": "f4_run_attempt_saved",
           "ok": true,
-          "detail": "run=cli-run-e145c334dd604ef08f03da860a5ca741 attempt=cli-invocation-e145c334dd604ef08f03da860a5ca741"
+          "detail": "run=cli-run-32f70446c0ce4cb58136ed2743df7e39 attempt=cli-invocation-32f70446c0ce4cb58136ed2743df7e39"
         },
         {
           "name": "no_output_written",
@@ -252,18 +252,18 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa",
             "--mode",
             "basic",
             "--config",
-            "/tmp/p3-01e/run3/runs/003-stockqa-startup_failure_f4/cwd/missing-config.txt",
+            "/tmp/p3-01e/run5/runs/003-stockqa-startup_failure_f4/cwd/missing-config.txt",
             "--output",
-            "/tmp/p3-01e/run3/runs/003-stockqa-startup_failure_f4/cwd/out/never.json"
+            "/tmp/p3-01e/run5/runs/003-stockqa-startup_failure_f4/cwd/out/never.json"
           ],
           "exit_code": 1,
-          "seconds": 2.14,
+          "seconds": 3.42,
           "stdout_tail": "",
-          "stderr_tail": "INFO - ============================================================\nINFO - StockQAbyLLM 系统启动 - 模式: basic\nINFO - ============================================================\nINFO - ============================================================\nINFO - StockQAbyLLM 基础模式启动\nINFO - ============================================================\nINFO - 正在从配置文件加载问题: /tmp/p3-01e/run3/runs/003-stockqa-startup_failure_f4/cwd/missing-config.txt\nINFO - 正在加载配置文件: /tmp/p3-01e/run3/runs/003-stockqa-startup_failure_f4/cwd/missing-config.txt\nERROR - 配置文件不存在: /tmp/p3-01e/run3/runs/003-stockqa-startup_failure_f4/cwd/missing-config.txt\nERROR - 系统错误: ProjectFileNotFoundError\n\n错误: ProjectFileNotFoundError\n"
+          "stderr_tail": "INFO - ============================================================\nINFO - StockQAbyLLM 系统启动 - 模式: basic\nINFO - ============================================================\nINFO - ============================================================\nINFO - StockQAbyLLM 基础模式启动\nINFO - ============================================================\nINFO - 正在从配置文件加载问题: /tmp/p3-01e/run5/runs/003-stockqa-startup_failure_f4/cwd/missing-config.txt\nINFO - 正在加载配置文件: /tmp/p3-01e/run5/runs/003-stockqa-startup_failure_f4/cwd/missing-config.txt\nERROR - 配置文件不存在: /tmp/p3-01e/run5/runs/003-stockqa-startup_failure_f4/cwd/missing-config.txt\nERROR - 系统错误: ProjectFileNotFoundError\n\n错误: ProjectFileNotFoundError\n"
         }
       ]
     },
@@ -276,12 +276,12 @@
         {
           "name": "exit_zero",
           "ok": true,
-          "detail": "exit=0 stderr=roviders/llm_provider.py\", line 932, in _call_llm_api\n    content = self.client.send_request(prompt)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/p3-01e/run3/venv-install/lib/python3.12/site-packages/src/providers/llm_client.py\", line 1506, in send_request\n    content = cast(str, result[\"choices\"][0][\"message\"][\"content\"])\n                        ~~~~~~^^^^^^^^^^^\nTypeError: string indices must be integers, not 'str'\nERROR - 搜索失败（TypeError）\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run3/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json\nINFO - \nQuestion processi"
+          "detail": "exit=0 stderr=roviders/llm_provider.py\", line 932, in _call_llm_api\n    content = self.client.send_request(prompt)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/p3-01e/run5/venv-install/lib/python3.12/site-packages/src/providers/llm_client.py\", line 1506, in send_request\n    content = cast(str, result[\"choices\"][0][\"message\"][\"content\"])\n                        ~~~~~~^^^^^^^^^^^\nTypeError: string indices must be integers, not 'str'\nERROR - 搜索失败（TypeError）\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run5/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json\nINFO - \nQuestion processi"
         },
         {
           "name": "output_written",
           "ok": true,
-          "detail": "/tmp/p3-01e/run3/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json"
+          "detail": "/tmp/p3-01e/run5/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json"
         },
         {
           "name": "output_parses",
@@ -307,22 +307,22 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-llm",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-llm",
             "--company",
             "合成公司",
             "--provider",
             "openai",
             "--config",
-            "/tmp/p3-01e/run3/runs/004-stockqa-llm-llm_pipeline/cwd/config.json",
+            "/tmp/p3-01e/run5/runs/004-stockqa-llm-llm_pipeline/cwd/config.json",
             "--config-format",
             "json",
             "--output",
-            "/tmp/p3-01e/run3/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json"
+            "/tmp/p3-01e/run5/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json"
           ],
           "exit_code": 0,
-          "seconds": 1.57,
-          "stdout_tail": "\n======================================================================\n开始处理 2 个任务...\n======================================================================\n\n\r[1/2] 进度: 50.0% - 正在处理: 合成LLM问题一：公司主营构成是什么？...\r[1/2] 进度: 50.0% - [FAIL] 失败: 合成LLM问题一：公司主营构成是什么？...  \r[2/2] 进度: 100.0% - 正在处理: 合成LLM问题二：公司最近一期营收规模？...\r[2/2] 进度: 100.0% - [FAIL] 失败: 合成LLM问题二：公司最近一期营收规模？...  \n\n======================================================================\n批量处理完成，成功: 2/2\n======================================================================\n\n\n======================================================================\n合成公司 分析报告\n======================================================================\n\n──────────────────────────────────────────────────────────────────────\n[1/2] 合成LLM问题一：公司主营构成是什么？\n──────────────────────────────────────────────────────────────────────\nScore: —\n\n处理失败（TypeError）\n\n──────────────────────────────────────────────────────────────────────\n[2/2] 合成LLM问题二：公司最近一期营收规模？\n──────────────────────────────────────────────────────────────────────\nScore: —\n\n处理失败（TypeError）\n\n======================================================================\n分析完成统计\n======================================================================\n[OK] 处理问题数: 2\n[OK] 成功处理: 0\n[OK] 处理成功率: 100%\n[OK] 完整报告已保存到: /tmp/p3-01e/run3/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json\n",
-          "stderr_tail": "INFO - ======================================================================\nINFO - 公司分析 - 合成公司\nINFO - ======================================================================\nINFO - 正在加载JSON配置文件: /tmp/p3-01e/run3/runs/004-stockqa-llm-llm_pipeline/cwd/config.json\nINFO - 成功从JSON配置加载 2 个问题\nWARNING - 未找到 C06 权威文档：检查点将记录 durable block，稍后由 --seal-deliveries 补封（模型请求不增加）\nINFO - \n成功加载 2 个问题\nINFO - 配置文件: /tmp/p3-01e/run3/runs/004-stockqa-llm-llm_pipeline/cwd/config.json (json格式)\nINFO - 输出文件: /tmp/p3-01e/run3/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json\n\nINFO - 成功加载 LLM 配置文件: llm_apis.json\nWARNING - 从配置文件读取 API 密钥（建议使用环境变量）\nINFO - LLMProvider initialized (provider: openai, model: stub-legacy-model, api_key: ***\nINFO - QAEngine 初始化完成（搜索提供者: openai）\nINFO - 开始批量处理 2 个问题\nINFO - LLM处理问题: 合成LLM问题一：公司主营构成是什么？...\nINFO - 正在调用 openai API... (尝试 1/1)\nERROR - openai 调用发生内部编程错误（TypeError），停止重试\nTraceback (most recent call last):\n  File \"/tmp/p3-01e/run3/venv-install/lib/python3.12/site-packages/src/providers/llm_provider.py\", line 932, in _call_llm_api\n    content = self.client.send_request(prompt)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/p3-01e/run3/venv-install/lib/python3.12/site-packages/src/providers/llm_client.py\", line 1506, in send_request\n    content = cast(str, result[\"choices\"][0][\"message\"][\"content\"])\n                        ~~~~~~^^^^^^^^^^^\nTypeError: string indices must be integers, not 'str'\nERROR - 搜索失败（TypeError）\nINFO - LLM处理问题: 合成LLM问题二：公司最近一期营收规模？...\nINFO - 正在调用 openai API... (尝试 1/1)\nERROR - openai 调用发生内部编程错误（TypeError），停止重试\nTraceback (most recent call last):\n  File \"/tmp/p3-01e/run3/venv-install/lib/python3.12/site-packages/src/providers/llm_provider.py\", line 932, in _call_llm_api\n    content = self.client.send_request(prompt)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/p3-01e/run3/venv-install/lib/python3.12/site-packages/src/providers/llm_client.py\", line 1506, in send_request\n    content = cast(str, result[\"choices\"][0][\"message\"][\"content\"])\n                        ~~~~~~^^^^^^^^^^^\nTypeError: string indices must be integers, not 'str'\nERROR - 搜索失败（TypeError）\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run3/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json\nINFO - \nQuestion processing completed.\n"
+          "seconds": 3.56,
+          "stdout_tail": "\n======================================================================\n开始处理 2 个任务...\n======================================================================\n\n\r[1/2] 进度: 50.0% - 正在处理: 合成LLM问题一：公司主营构成是什么？...\r[1/2] 进度: 50.0% - [FAIL] 失败: 合成LLM问题一：公司主营构成是什么？...  \r[2/2] 进度: 100.0% - 正在处理: 合成LLM问题二：公司最近一期营收规模？...\r[2/2] 进度: 100.0% - [FAIL] 失败: 合成LLM问题二：公司最近一期营收规模？...  \n\n======================================================================\n批量处理完成，成功: 2/2\n======================================================================\n\n\n======================================================================\n合成公司 分析报告\n======================================================================\n\n──────────────────────────────────────────────────────────────────────\n[1/2] 合成LLM问题一：公司主营构成是什么？\n──────────────────────────────────────────────────────────────────────\nScore: —\n\n处理失败（TypeError）\n\n──────────────────────────────────────────────────────────────────────\n[2/2] 合成LLM问题二：公司最近一期营收规模？\n──────────────────────────────────────────────────────────────────────\nScore: —\n\n处理失败（TypeError）\n\n======================================================================\n分析完成统计\n======================================================================\n[OK] 处理问题数: 2\n[OK] 成功处理: 0\n[OK] 处理成功率: 100%\n[OK] 完整报告已保存到: /tmp/p3-01e/run5/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json\n",
+          "stderr_tail": "INFO - ======================================================================\nINFO - 公司分析 - 合成公司\nINFO - ======================================================================\nINFO - 正在加载JSON配置文件: /tmp/p3-01e/run5/runs/004-stockqa-llm-llm_pipeline/cwd/config.json\nINFO - 成功从JSON配置加载 2 个问题\nWARNING - 未找到 C06 权威文档：检查点将记录 durable block，稍后由 --seal-deliveries 补封（模型请求不增加）\nINFO - \n成功加载 2 个问题\nINFO - 配置文件: /tmp/p3-01e/run5/runs/004-stockqa-llm-llm_pipeline/cwd/config.json (json格式)\nINFO - 输出文件: /tmp/p3-01e/run5/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json\n\nINFO - 成功加载 LLM 配置文件: llm_apis.json\nWARNING - 从配置文件读取 API 密钥（建议使用环境变量）\nINFO - LLMProvider initialized (provider: openai, model: stub-legacy-model, api_key: ***\nINFO - QAEngine 初始化完成（搜索提供者: openai）\nINFO - 开始批量处理 2 个问题\nINFO - LLM处理问题: 合成LLM问题一：公司主营构成是什么？...\nINFO - 正在调用 openai API... (尝试 1/1)\nERROR - openai 调用发生内部编程错误（TypeError），停止重试\nTraceback (most recent call last):\n  File \"/tmp/p3-01e/run5/venv-install/lib/python3.12/site-packages/src/providers/llm_provider.py\", line 932, in _call_llm_api\n    content = self.client.send_request(prompt)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/p3-01e/run5/venv-install/lib/python3.12/site-packages/src/providers/llm_client.py\", line 1506, in send_request\n    content = cast(str, result[\"choices\"][0][\"message\"][\"content\"])\n                        ~~~~~~^^^^^^^^^^^\nTypeError: string indices must be integers, not 'str'\nERROR - 搜索失败（TypeError）\nINFO - LLM处理问题: 合成LLM问题二：公司最近一期营收规模？...\nINFO - 正在调用 openai API... (尝试 1/1)\nERROR - openai 调用发生内部编程错误（TypeError），停止重试\nTraceback (most recent call last):\n  File \"/tmp/p3-01e/run5/venv-install/lib/python3.12/site-packages/src/providers/llm_provider.py\", line 932, in _call_llm_api\n    content = self.client.send_request(prompt)\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/p3-01e/run5/venv-install/lib/python3.12/site-packages/src/providers/llm_client.py\", line 1506, in send_request\n    content = cast(str, result[\"choices\"][0][\"message\"][\"content\"])\n                        ~~~~~~^^^^^^^^^^^\nTypeError: string indices must be integers, not 'str'\nERROR - 搜索失败（TypeError）\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run5/runs/004-stockqa-llm-llm_pipeline/cwd/outputs/llm_analysis.json\nINFO - \nQuestion processing completed.\n"
         }
       ]
     },
@@ -335,7 +335,7 @@
         {
           "name": "exit_zero",
           "ok": true,
-          "detail": "exit=0 stderr=API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_0608e5069b3e47db86577bad46ecaaf1）→ pkg_f038042dc639e44e7d78e6b63287594dcc03921ed5f45b3cd6c9ff3f77abcb03\nINFO - Q10 检查点落定 → sealed（WORK_0608e5069b3e47db86577bad46ecaaf1）\nINFO - [30/31] 处理成功\nINFO - LLM处理问题: [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\"...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_d09aca7b8c104d0caa6f1d63caa00816）→ pkg_91a2b42ddb77c8b365bfcb87049f9f34ed456a90c1bd65a417b77f088e92656"
+          "detail": "exit=0 stderr=API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_501344bd66ef48b3862c4a77eabc2ecf）→ pkg_c153343bf54c7ee2076e91043624b8bc90887536a769ca06740b105c88487f71\nINFO - Q10 检查点落定 → sealed（WORK_501344bd66ef48b3862c4a77eabc2ecf）\nINFO - [30/31] 处理成功\nINFO - LLM处理问题: [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\"...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_3ade0a82619744ab82b8d57a87fd76d1）→ pkg_1f788e2f6e57677cb6e6a2e376f9e18053c606cd5a27c9219ccdb3c8f998470"
         },
         {
           "name": "plan_emitted",
@@ -350,12 +350,12 @@
         {
           "name": "output_written",
           "ok": true,
-          "detail": "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/result.json"
+          "detail": "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/result.json"
         },
         {
           "name": "ledger_created",
           "ok": true,
-          "detail": "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite"
+          "detail": "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite"
         },
         {
           "name": "work_items_count",
@@ -391,7 +391,7 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-with-llm",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-with-llm",
             "--company",
             "Fixture Corp",
             "--entity-id",
@@ -399,27 +399,28 @@
             "--provider",
             "openai",
             "--config",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/questions.json",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/questions.json",
             "--output",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/result.json",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/result.json",
             "--require-search",
             "--identity-snapshot",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/identity.json",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/identity.json",
             "--spend-authorization",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/spend_authorization.json",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/spend_authorization.json",
             "--question-manifest",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/manifest.json",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/manifest.json",
             "--security-scope-id",
             "SEC_CONTEXT_FIXTURE",
             "--c06-authority",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_c06_authority.json"
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_c06_authority.json"
           ],
           "exit_code": 0,
-          "seconds": 6.49,
-          "stdout_tail": "───────────\nScore: 8/10\n\n{\"question_id\": \"OPERATING_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"pe...\n\n──────────────────────────────────────────────────────────────────────\n[24/31] [OPERATING_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"OPERATING_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"pe...\n\n──────────────────────────────────────────────────────────────────────\n[25/31] [INDUSTRIAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"INDUSTRIAL_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"p...\n\n──────────────────────────────────────────────────────────────────────\n[26/31] [INDUSTRIAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"INDUSTRIAL_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"p...\n\n──────────────────────────────────────────────────────────────────────\n[27/31] [MATURE_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"MATURE_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"perio...\n\n──────────────────────────────────────────────────────────────────────\n[28/31] [MATURE_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"MATURE_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"perio...\n\n──────────────────────────────────────────────────────────────────────\n[29/31] [CYCLICAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"CYCLICAL_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"per...\n\n──────────────────────────────────────────────────────────────────────\n[30/31] [CYCLICAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"CYCLICAL_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"per...\n\n──────────────────────────────────────────────────────────────────────\n[31/31] [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\"...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"CROSS_BORDER_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", ...\n\n======================================================================\n分析完成统计\n======================================================================\n[OK] 处理问题数: 31\n[OK] 成功处理: 31\n[INFO] 未评分问题: 0\n[OK] 完整报告已保存到: /tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/result.json\n[OK] 平均评分: 8.0/10\n[OK] 评分分布: {8: 31}\n",
-          "stderr_tail": "led（WORK_3699e7be54aa491eaf47bac06e765d62）\nINFO - [21/31] 处理成功\nINFO - LLM处理问题: [IQS_24] 对象与口径={\"company\": \"Fixture Corp\", \"ticker...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_21c91ccc5ec343dea485ec78ec15f23d）→ pkg_5e687698767ff0f95d1bc0e6704aa56777de18e37db35ad588b3f64fdf1cc966\nINFO - Q10 检查点落定 → sealed（WORK_21c91ccc5ec343dea485ec78ec15f23d）\nINFO - [22/31] 处理成功\nINFO - LLM处理问题: [OPERATING_01] 对象与口径={\"company\": \"Fixture Corp\", \"...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_29a0fc788b5c47978bd973618eda2e57）→ pkg_2a0dd73d97078eeb0fce8225ea51266ec7f52dee2b658e6e80e88adb80628512\nINFO - Q10 检查点落定 → sealed（WORK_29a0fc788b5c47978bd973618eda2e57）\nINFO - [23/31] 处理成功\nINFO - LLM处理问题: [OPERATING_02] 对象与口径={\"company\": \"Fixture Corp\", \"...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_58415465452144e8adf27bbe5b07c535）→ pkg_da7303d232961f1960697ef28033496d2683ac5aacf804330722c47181de7218\nINFO - Q10 检查点落定 → sealed（WORK_58415465452144e8adf27bbe5b07c535）\nINFO - [24/31] 处理成功\nINFO - LLM处理问题: [INDUSTRIAL_01] 对象与口径={\"company\": \"Fixture Corp\", ...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_ff0f5d5ef1bb40acbd5d6695d3e87561）→ pkg_ce6aae3db3710204ae9fba72a6cb9874f0ee385995dfc5ec4e0d143b6774a453\nINFO - Q10 检查点落定 → sealed（WORK_ff0f5d5ef1bb40acbd5d6695d3e87561）\nINFO - [25/31] 处理成功\nINFO - LLM处理问题: [INDUSTRIAL_02] 对象与口径={\"company\": \"Fixture Corp\", ...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_5d0a6baae6fb42dcb3409c29f887fffa）→ pkg_1a5c49c7eb47d09881283d62f2c70179d295e012733554d970ba2d03448e4417\nINFO - Q10 检查点落定 → sealed（WORK_5d0a6baae6fb42dcb3409c29f887fffa）\nINFO - [26/31] 处理成功\nINFO - LLM处理问题: [MATURE_01] 对象与口径={\"company\": \"Fixture Corp\", \"tic...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_093c7857dce8490eb405681ec78efdc3）→ pkg_a7d7c9d5c70814c1435c3a17f8685061d58b7bf58d800b8c504f22ffaa16266e\nINFO - Q10 检查点落定 → sealed（WORK_093c7857dce8490eb405681ec78efdc3）\nINFO - [27/31] 处理成功\nINFO - LLM处理问题: [MATURE_02] 对象与口径={\"company\": \"Fixture Corp\", \"tic...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_2626d53ba7b94777b226ae336f9938ea）→ pkg_d05a94086b9c104e9e5dc631387e3ac89c8eac271ba87eda65d6a0d5a9f5e05f\nINFO - Q10 检查点落定 → sealed（WORK_2626d53ba7b94777b226ae336f9938ea）\nINFO - [28/31] 处理成功\nINFO - LLM处理问题: [CYCLICAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"t...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_49390c763f244a4f8b3d6f62db999a57）→ pkg_a411f020cdf02e9723f4d752817ddbba6bf5d127214faec545c9407ee70c8b37\nINFO - Q10 检查点落定 → sealed（WORK_49390c763f244a4f8b3d6f62db999a57）\nINFO - [29/31] 处理成功\nINFO - LLM处理问题: [CYCLICAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"t...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_0608e5069b3e47db86577bad46ecaaf1）→ pkg_f038042dc639e44e7d78e6b63287594dcc03921ed5f45b3cd6c9ff3f77abcb03\nINFO - Q10 检查点落定 → sealed（WORK_0608e5069b3e47db86577bad46ecaaf1）\nINFO - [30/31] 处理成功\nINFO - LLM处理问题: [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\"...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_d09aca7b8c104d0caa6f1d63caa00816）→ pkg_91a2b42ddb77c8b365bfcb87049f9f34ed456a90c1bd65a417b77f088e92656e\nINFO - Q10 检查点落定 → sealed（WORK_d09aca7b8c104d0caa6f1d63caa00816）\nINFO - [31/31] 处理成功\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/result.json\nINFO - \nQuestion processing completed.\n"
+          "seconds": 14.64,
+          "stdout_tail": "───────────\nScore: 8/10\n\n{\"question_id\": \"OPERATING_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"pe...\n\n──────────────────────────────────────────────────────────────────────\n[24/31] [OPERATING_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"OPERATING_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"pe...\n\n──────────────────────────────────────────────────────────────────────\n[25/31] [INDUSTRIAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"INDUSTRIAL_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"p...\n\n──────────────────────────────────────────────────────────────────────\n[26/31] [INDUSTRIAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"INDUSTRIAL_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"p...\n\n──────────────────────────────────────────────────────────────────────\n[27/31] [MATURE_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"MATURE_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"perio...\n\n──────────────────────────────────────────────────────────────────────\n[28/31] [MATURE_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"MATURE_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"perio...\n\n──────────────────────────────────────────────────────────────────────\n[29/31] [CYCLICAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"CYCLICAL_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"per...\n\n──────────────────────────────────────────────────────────────────────\n[30/31] [CYCLICAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"CYCLICAL_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"per...\n\n──────────────────────────────────────────────────────────────────────\n[31/31] [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\"...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\n{\"question_id\": \"CROSS_BORDER_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", ...\n\n======================================================================\n分析完成统计\n======================================================================\n[OK] 处理问题数: 31\n[OK] 成功处理: 31\n[INFO] 未评分问题: 0\n[OK] 完整报告已保存到: /tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/result.json\n[OK] 平均评分: 8.0/10\n[OK] 评分分布: {8: 31}\n",
+          "stderr_tail": "led（WORK_e9c5ec62cb6f40248a27b38f3ff8125f）\nINFO - [21/31] 处理成功\nINFO - LLM处理问题: [IQS_24] 对象与口径={\"company\": \"Fixture Corp\", \"ticker...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_80f23db923bb4096ad8f6e9811fedf57）→ pkg_e513865654e88a982b416436f5b6d4fa31f897c1e67c3513242f20ec8666346e\nINFO - Q10 检查点落定 → sealed（WORK_80f23db923bb4096ad8f6e9811fedf57）\nINFO - [22/31] 处理成功\nINFO - LLM处理问题: [OPERATING_01] 对象与口径={\"company\": \"Fixture Corp\", \"...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_3110d82a593d48699c8d16b76bacab09）→ pkg_60355087e193c22769aea0ff9cb5f1ee98a14434ff239a73e430a7ffc969a596\nINFO - Q10 检查点落定 → sealed（WORK_3110d82a593d48699c8d16b76bacab09）\nINFO - [23/31] 处理成功\nINFO - LLM处理问题: [OPERATING_02] 对象与口径={\"company\": \"Fixture Corp\", \"...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_7356266146f34ff8bb25f086a1d7badc）→ pkg_1b77d6fa9eb939edf91c606defdd43c383113e0ac8342fc9c1653c1f4ae70366\nINFO - Q10 检查点落定 → sealed（WORK_7356266146f34ff8bb25f086a1d7badc）\nINFO - [24/31] 处理成功\nINFO - LLM处理问题: [INDUSTRIAL_01] 对象与口径={\"company\": \"Fixture Corp\", ...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_890269acd43c4b4ab5b43ef7ce4058ab）→ pkg_e7d62a59ee96727a9e56375d747d652a347a27b3d166e2805503127389cac5d7\nINFO - Q10 检查点落定 → sealed（WORK_890269acd43c4b4ab5b43ef7ce4058ab）\nINFO - [25/31] 处理成功\nINFO - LLM处理问题: [INDUSTRIAL_02] 对象与口径={\"company\": \"Fixture Corp\", ...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_1d65ad036f8b4b5abaa1b9c82191808a）→ pkg_6006abdfd8a56826d0750f72c2225e486568b3d73eff8343d938bd411556cdcb\nINFO - Q10 检查点落定 → sealed（WORK_1d65ad036f8b4b5abaa1b9c82191808a）\nINFO - [26/31] 处理成功\nINFO - LLM处理问题: [MATURE_01] 对象与口径={\"company\": \"Fixture Corp\", \"tic...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_9d5237a50a204e7a9f24543cd1f9f5e9）→ pkg_78e5ea4723450c8e8456cbd5867e6fbb4efc57b3af6df49e9b1b7f01f339afaa\nINFO - Q10 检查点落定 → sealed（WORK_9d5237a50a204e7a9f24543cd1f9f5e9）\nINFO - [27/31] 处理成功\nINFO - LLM处理问题: [MATURE_02] 对象与口径={\"company\": \"Fixture Corp\", \"tic...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_fd7df5c185f24fcd9053fa1a7e1fc792）→ pkg_61effe20c5383f1a85456c7cc24058d1c120934e24a6f9b7ade18ec8338e2848\nINFO - Q10 检查点落定 → sealed（WORK_fd7df5c185f24fcd9053fa1a7e1fc792）\nINFO - [28/31] 处理成功\nINFO - LLM处理问题: [CYCLICAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"t...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_921e78b6c95b43e2b78efe3cfb177f2f）→ pkg_1012d3ddddc5e6ee862f18628677ff063eb12bce6f339bc39f98e4f18b020127\nINFO - Q10 检查点落定 → sealed（WORK_921e78b6c95b43e2b78efe3cfb177f2f）\nINFO - [29/31] 处理成功\nINFO - LLM处理问题: [CYCLICAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"t...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_501344bd66ef48b3862c4a77eabc2ecf）→ pkg_c153343bf54c7ee2076e91043624b8bc90887536a769ca06740b105c88487f71\nINFO - Q10 检查点落定 → sealed（WORK_501344bd66ef48b3862c4a77eabc2ecf）\nINFO - [30/31] 处理成功\nINFO - LLM处理问题: [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\"...\nINFO - 正在调用 openai API... (尝试 1/1)\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\nINFO - LLM答案生成完成 (状态: scored)\nINFO - C06 完整包已封存（WORK_3ade0a82619744ab82b8d57a87fd76d1）→ pkg_1f788e2f6e57677cb6e6a2e376f9e18053c606cd5a27c9219ccdb3c8f9984701\nINFO - Q10 检查点落定 → sealed（WORK_3ade0a82619744ab82b8d57a87fd76d1）\nINFO - [31/31] 处理成功\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/result.json\nINFO - \nQuestion processing completed.\n"
         }
-      ]
+      ],
+      "ledger_sha256": "8e204faa44ca19bf502cb3d94040fcb39ac9783cae2af4cbb0febd131eef48cb"
     },
     {
       "command": "stockqa-with-llm",
@@ -471,7 +472,7 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-with-llm",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-with-llm",
             "--company",
             "Fixture Corp",
             "--entity-id",
@@ -479,25 +480,25 @@
             "--provider",
             "openai",
             "--config",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/questions.json",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/questions.json",
             "--output",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/result.json",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/result.json",
             "--require-search",
             "--identity-snapshot",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/identity.json",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/identity.json",
             "--spend-authorization",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/spend_authorization.json",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/spend_authorization.json",
             "--question-manifest",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/manifest.json",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/manifest.json",
             "--security-scope-id",
             "SEC_CONTEXT_FIXTURE",
             "--c06-authority",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_c06_authority.json"
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_c06_authority.json"
           ],
           "exit_code": 0,
-          "seconds": 1.99,
-          "stdout_tail": "──────────────────────────────────────\n[19/31] [IQS_21] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIXTUR...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[20/31] [IQS_22] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIXTUR...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[21/31] [IQS_23] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIXTUR...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[22/31] [IQS_24] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIXTUR...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[23/31] [OPERATING_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[24/31] [OPERATING_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[25/31] [INDUSTRIAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[26/31] [INDUSTRIAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[27/31] [MATURE_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[28/31] [MATURE_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[29/31] [CYCLICAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[30/31] [CYCLICAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[31/31] [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\"...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n======================================================================\n分析完成统计\n======================================================================\n[OK] 处理问题数: 31\n[OK] 成功处理: 31\n[INFO] 未评分问题: 0\n[OK] 完整报告已保存到: /tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/result.json\n[OK] 平均评分: 8.0/10\n[OK] 评分分布: {8: 31}\n",
-          "stderr_tail": "INFO - ======================================================================\nINFO - 公司分析 - Fixture Corp\nINFO - ======================================================================\nINFO - 正在加载JSON配置文件: /tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/questions.json\nINFO - 成功从JSON配置加载 31 个问题\nINFO - 冻结问卷已校验（31 题，manifest a7e80a5bcaf2cb24）\nINFO - C06 权威文档已加载（4f24bde8202e82b7）\nINFO - \n成功加载 31 个问题\nINFO - 配置文件: /tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/questions.json (json格式)\nINFO - 输出文件: /tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/result.json\n\nINFO - 成功加载 LLM 配置文件: llm_apis.json\nINFO - 成功加载 LLM 配置文件: llm_apis.json\nWARNING - 从配置文件读取 API 密钥（建议使用环境变量）\nINFO - LLMProvider initialized (provider: openai, model: actual-fixture-model, api_key: ***\nINFO - QAEngine 初始化完成（搜索提供者: openai）\nINFO - 开始批量处理 31 个问题\nINFO - Q07 水合已存检查点（IQS_01）\nINFO - Q07 水合已存检查点（IQS_02）\nINFO - Q07 水合已存检查点（IQS_04）\nINFO - Q07 水合已存检查点（IQS_05）\nINFO - Q07 水合已存检查点（IQS_06）\nINFO - Q07 水合已存检查点（IQS_07）\nINFO - Q07 水合已存检查点（IQS_08）\nINFO - Q07 水合已存检查点（IQS_09）\nINFO - Q07 水合已存检查点（IQS_10）\nINFO - Q07 水合已存检查点（IQS_12）\nINFO - Q07 水合已存检查点（IQS_13）\nINFO - Q07 水合已存检查点（IQS_14）\nINFO - Q07 水合已存检查点（IQS_15）\nINFO - Q07 水合已存检查点（IQS_16）\nINFO - Q07 水合已存检查点（IQS_17）\nINFO - Q07 水合已存检查点（IQS_18）\nINFO - Q07 水合已存检查点（IQS_19）\nINFO - Q07 水合已存检查点（IQS_20）\nINFO - Q07 水合已存检查点（IQS_21）\nINFO - Q07 水合已存检查点（IQS_22）\nINFO - Q07 水合已存检查点（IQS_23）\nINFO - Q07 水合已存检查点（IQS_24）\nINFO - Q07 水合已存检查点（OPERATING_01）\nINFO - Q07 水合已存检查点（OPERATING_02）\nINFO - Q07 水合已存检查点（INDUSTRIAL_01）\nINFO - Q07 水合已存检查点（INDUSTRIAL_02）\nINFO - Q07 水合已存检查点（MATURE_01）\nINFO - Q07 水合已存检查点（MATURE_02）\nINFO - Q07 水合已存检查点（CYCLICAL_01）\nINFO - Q07 水合已存检查点（CYCLICAL_02）\nINFO - Q07 水合已存检查点（CROSS_BORDER_01）\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/result.json\nINFO - \nQuestion processing completed.\n"
+          "seconds": 3.45,
+          "stdout_tail": "──────────────────────────────────────\n[19/31] [IQS_21] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIXTUR...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[20/31] [IQS_22] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIXTUR...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[21/31] [IQS_23] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIXTUR...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[22/31] [IQS_24] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIXTUR...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[23/31] [OPERATING_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[24/31] [OPERATING_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[25/31] [INDUSTRIAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[26/31] [INDUSTRIAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[27/31] [MATURE_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[28/31] [MATURE_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[29/31] [CYCLICAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[30/31] [CYCLICAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n──────────────────────────────────────────────────────────────────────\n[31/31] [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\"...\n──────────────────────────────────────────────────────────────────────\nScore: 8/10\n\nSynthetic standard answer; not a real company conclusion.\n\n======================================================================\n分析完成统计\n======================================================================\n[OK] 处理问题数: 31\n[OK] 成功处理: 31\n[INFO] 未评分问题: 0\n[OK] 完整报告已保存到: /tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/result.json\n[OK] 平均评分: 8.0/10\n[OK] 评分分布: {8: 31}\n",
+          "stderr_tail": "INFO - ======================================================================\nINFO - 公司分析 - Fixture Corp\nINFO - ======================================================================\nINFO - 正在加载JSON配置文件: /tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/questions.json\nINFO - 成功从JSON配置加载 31 个问题\nINFO - 冻结问卷已校验（31 题，manifest a7e80a5bcaf2cb24）\nINFO - C06 权威文档已加载（4f24bde8202e82b7）\nINFO - \n成功加载 31 个问题\nINFO - 配置文件: /tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/questions.json (json格式)\nINFO - 输出文件: /tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/result.json\n\nINFO - 成功加载 LLM 配置文件: llm_apis.json\nINFO - 成功加载 LLM 配置文件: llm_apis.json\nWARNING - 从配置文件读取 API 密钥（建议使用环境变量）\nINFO - LLMProvider initialized (provider: openai, model: actual-fixture-model, api_key: ***\nINFO - QAEngine 初始化完成（搜索提供者: openai）\nINFO - 开始批量处理 31 个问题\nINFO - Q07 水合已存检查点（IQS_01）\nINFO - Q07 水合已存检查点（IQS_02）\nINFO - Q07 水合已存检查点（IQS_04）\nINFO - Q07 水合已存检查点（IQS_05）\nINFO - Q07 水合已存检查点（IQS_06）\nINFO - Q07 水合已存检查点（IQS_07）\nINFO - Q07 水合已存检查点（IQS_08）\nINFO - Q07 水合已存检查点（IQS_09）\nINFO - Q07 水合已存检查点（IQS_10）\nINFO - Q07 水合已存检查点（IQS_12）\nINFO - Q07 水合已存检查点（IQS_13）\nINFO - Q07 水合已存检查点（IQS_14）\nINFO - Q07 水合已存检查点（IQS_15）\nINFO - Q07 水合已存检查点（IQS_16）\nINFO - Q07 水合已存检查点（IQS_17）\nINFO - Q07 水合已存检查点（IQS_18）\nINFO - Q07 水合已存检查点（IQS_19）\nINFO - Q07 水合已存检查点（IQS_20）\nINFO - Q07 水合已存检查点（IQS_21）\nINFO - Q07 水合已存检查点（IQS_22）\nINFO - Q07 水合已存检查点（IQS_23）\nINFO - Q07 水合已存检查点（IQS_24）\nINFO - Q07 水合已存检查点（OPERATING_01）\nINFO - Q07 水合已存检查点（OPERATING_02）\nINFO - Q07 水合已存检查点（INDUSTRIAL_01）\nINFO - Q07 水合已存检查点（INDUSTRIAL_02）\nINFO - Q07 水合已存检查点（MATURE_01）\nINFO - Q07 水合已存检查点（MATURE_02）\nINFO - Q07 水合已存检查点（CYCLICAL_01）\nINFO - Q07 水合已存检查点（CYCLICAL_02）\nINFO - Q07 水合已存检查点（CROSS_BORDER_01）\nINFO - [OK] 结果已保存到: /tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/result.json\nINFO - \nQuestion processing completed.\n"
         }
       ]
     },
@@ -541,14 +542,14 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-with-llm",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-with-llm",
             "--seal-deliveries",
             "--c06-authority",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_c06_authority.json"
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_c06_authority.json"
           ],
           "exit_code": 0,
-          "seconds": 2.21,
-          "stdout_tail": "id\": \"pkg_cbb254ae4ac8fc8ab819fdce6010b3dfa6d858c0df62e17e4a1471a2119b11b2\", \"state\": \"ready\", \"work_item_id\": \"WORK_8cab05dfec2a42d6aa0e6e4442f75417\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_1e4703bc60e62cdfecfc6508f4d773eecaada4bb76b5599e61504a469dc4c888\", \"state\": \"ready\", \"work_item_id\": \"WORK_394bc747d3cc4d6580f9ca91a583b54e\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_df6807dda7693a024e2cdebd8c36539f3bbc11941d6deedca50c22bc2fca1800\", \"state\": \"ready\", \"work_item_id\": \"WORK_705f88fcce6741adb2035305ef652314\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_ee90ec4c6ed3139a01bb3daea2bb0839fc50baa5a631d698037a192e3d932aa7\", \"state\": \"ready\", \"work_item_id\": \"WORK_37eea67d802248ff85b9aad205c7f7b3\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_7ff0f61304c7077ef31215339ed8f326329f80dc841ae11e4fa6d96f73b7e279\", \"state\": \"ready\", \"work_item_id\": \"WORK_2e7ee5166cfc45cf953f2b17edb786c0\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_115effe416eba40263bbf9f487d6327fbd63a16795bd3940a25cb33748c4cdab\", \"state\": \"ready\", \"work_item_id\": \"WORK_729d9fb0094047dabecbef9ee195743a\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_43c49656d5ef99ebccdd52879e2195fd7da498a1a0036662bf3552078b6685d8\", \"state\": \"ready\", \"work_item_id\": \"WORK_655d2f8b319444918050cf6f3e12e2a4\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_9a7a4ba63fba3112a42169b05bc78b178248de20c52efdf2e5230c219af110b1\", \"state\": \"ready\", \"work_item_id\": \"WORK_c8557dd0457c40feb90ea8e6bf267193\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_ab7093a7e8a37490243deaaae40ac3f69e96befc9490982ab85b0e4eb34374c2\", \"state\": \"ready\", \"work_item_id\": \"WORK_3699e7be54aa491eaf47bac06e765d62\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_5e687698767ff0f95d1bc0e6704aa56777de18e37db35ad588b3f64fdf1cc966\", \"state\": \"ready\", \"work_item_id\": \"WORK_21c91ccc5ec343dea485ec78ec15f23d\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_2a0dd73d97078eeb0fce8225ea51266ec7f52dee2b658e6e80e88adb80628512\", \"state\": \"ready\", \"work_item_id\": \"WORK_29a0fc788b5c47978bd973618eda2e57\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_da7303d232961f1960697ef28033496d2683ac5aacf804330722c47181de7218\", \"state\": \"ready\", \"work_item_id\": \"WORK_58415465452144e8adf27bbe5b07c535\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_ce6aae3db3710204ae9fba72a6cb9874f0ee385995dfc5ec4e0d143b6774a453\", \"state\": \"ready\", \"work_item_id\": \"WORK_ff0f5d5ef1bb40acbd5d6695d3e87561\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_1a5c49c7eb47d09881283d62f2c70179d295e012733554d970ba2d03448e4417\", \"state\": \"ready\", \"work_item_id\": \"WORK_5d0a6baae6fb42dcb3409c29f887fffa\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_a7d7c9d5c70814c1435c3a17f8685061d58b7bf58d800b8c504f22ffaa16266e\", \"state\": \"ready\", \"work_item_id\": \"WORK_093c7857dce8490eb405681ec78efdc3\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_d05a94086b9c104e9e5dc631387e3ac89c8eac271ba87eda65d6a0d5a9f5e05f\", \"state\": \"ready\", \"work_item_id\": \"WORK_2626d53ba7b94777b226ae336f9938ea\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_a411f020cdf02e9723f4d752817ddbba6bf5d127214faec545c9407ee70c8b37\", \"state\": \"ready\", \"work_item_id\": \"WORK_49390c763f244a4f8b3d6f62db999a57\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_f038042dc639e44e7d78e6b63287594dcc03921ed5f45b3cd6c9ff3f77abcb03\", \"state\": \"ready\", \"work_item_id\": \"WORK_0608e5069b3e47db86577bad46ecaaf1\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_91a2b42ddb77c8b365bfcb87049f9f34ed456a90c1bd65a417b77f088e92656e\", \"state\": \"ready\", \"work_item_id\": \"WORK_d09aca7b8c104d0caa6f1d63caa00816\"}], \"authority_sha256\": \"4f24bde8202e82b7665ab394ba5ed6e1cddfe8d9b35d6c6033bff2da371d1f18\", \"blocked\": [], \"candidate_count\": 31, \"diagnostic_counts\": {\"already_sealed\": 31, \"blocked\": 0, \"untouched\": 0}, \"diagnostics_truncated\": false, \"model_calls\": 0, \"newly_sealed_count\": 0, \"processed_count\": 31, \"schema\": \"stockqa.seal_deliveries/1.0.0\", \"sealed\": [], \"store\": \"quick_scan_work.sqlite\", \"untouched\": []}\n",
+          "seconds": 3.97,
+          "stdout_tail": "id\": \"pkg_e077eda93b7bc4d5310708cc294c3226a3c6e0b5248c10c41f3e6568b5a83508\", \"state\": \"ready\", \"work_item_id\": \"WORK_704e664dd8504a76a223ac0c7dd2676f\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_982423e32e15ddd3b4eafd315130f3690e38dcce364b1d10f3bda19df6c6d9b5\", \"state\": \"ready\", \"work_item_id\": \"WORK_8f12076d54004c9381a507201a9e5021\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_c7ba7cfdeea9f3d8796109da9a26578daad7e166b562f8337b6d1e195ef6e3f1\", \"state\": \"ready\", \"work_item_id\": \"WORK_4f56cc7c14b74532a4d1f51f172993bb\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_ca862f572397a5612c385d7f321f789a56edefdb0a1dece3be806c76dabcf51c\", \"state\": \"ready\", \"work_item_id\": \"WORK_25207365ebcf4c4091457af1b02f0ad4\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_b14c456bba4ba623d3fbcac4c083cd45c64c5a801e98ac6735f7eb8d6288c81a\", \"state\": \"ready\", \"work_item_id\": \"WORK_297267a726fe49f0af7cc19181f60ef1\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_c85d97b3e953ee3422941cf9a71c0e37b10d2ca94b4300af098923f28d19c91b\", \"state\": \"ready\", \"work_item_id\": \"WORK_cec9c61e03ed4f1e897e35705f2f9b87\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_7d1519c567707ab1719a383a9fc2c74d02cd2d83f9fffe6e5e8e0263f41eb446\", \"state\": \"ready\", \"work_item_id\": \"WORK_5386af416308432a8266ada0d36577fb\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_4f42ddccf6e92037eb93f0de2094f919f2e285b0e6eb3783ad4016f9dbd3f88e\", \"state\": \"ready\", \"work_item_id\": \"WORK_3e4aaad1b0b54412bfc72223f9a062b8\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_34799bcb97960911ba4378e0724c3f0534e7931bb0660007bdf4c2ed272262ab\", \"state\": \"ready\", \"work_item_id\": \"WORK_e9c5ec62cb6f40248a27b38f3ff8125f\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_e513865654e88a982b416436f5b6d4fa31f897c1e67c3513242f20ec8666346e\", \"state\": \"ready\", \"work_item_id\": \"WORK_80f23db923bb4096ad8f6e9811fedf57\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_60355087e193c22769aea0ff9cb5f1ee98a14434ff239a73e430a7ffc969a596\", \"state\": \"ready\", \"work_item_id\": \"WORK_3110d82a593d48699c8d16b76bacab09\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_1b77d6fa9eb939edf91c606defdd43c383113e0ac8342fc9c1653c1f4ae70366\", \"state\": \"ready\", \"work_item_id\": \"WORK_7356266146f34ff8bb25f086a1d7badc\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_e7d62a59ee96727a9e56375d747d652a347a27b3d166e2805503127389cac5d7\", \"state\": \"ready\", \"work_item_id\": \"WORK_890269acd43c4b4ab5b43ef7ce4058ab\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_6006abdfd8a56826d0750f72c2225e486568b3d73eff8343d938bd411556cdcb\", \"state\": \"ready\", \"work_item_id\": \"WORK_1d65ad036f8b4b5abaa1b9c82191808a\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_78e5ea4723450c8e8456cbd5867e6fbb4efc57b3af6df49e9b1b7f01f339afaa\", \"state\": \"ready\", \"work_item_id\": \"WORK_9d5237a50a204e7a9f24543cd1f9f5e9\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_61effe20c5383f1a85456c7cc24058d1c120934e24a6f9b7ade18ec8338e2848\", \"state\": \"ready\", \"work_item_id\": \"WORK_fd7df5c185f24fcd9053fa1a7e1fc792\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_1012d3ddddc5e6ee862f18628677ff063eb12bce6f339bc39f98e4f18b020127\", \"state\": \"ready\", \"work_item_id\": \"WORK_921e78b6c95b43e2b78efe3cfb177f2f\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_c153343bf54c7ee2076e91043624b8bc90887536a769ca06740b105c88487f71\", \"state\": \"ready\", \"work_item_id\": \"WORK_501344bd66ef48b3862c4a77eabc2ecf\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_1f788e2f6e57677cb6e6a2e376f9e18053c606cd5a27c9219ccdb3c8f9984701\", \"state\": \"ready\", \"work_item_id\": \"WORK_3ade0a82619744ab82b8d57a87fd76d1\"}], \"authority_sha256\": \"4f24bde8202e82b7665ab394ba5ed6e1cddfe8d9b35d6c6033bff2da371d1f18\", \"blocked\": [], \"candidate_count\": 31, \"diagnostic_counts\": {\"already_sealed\": 31, \"blocked\": 0, \"untouched\": 0}, \"diagnostics_truncated\": false, \"model_calls\": 0, \"newly_sealed_count\": 0, \"processed_count\": 31, \"schema\": \"stockqa.seal_deliveries/1.0.0\", \"sealed\": [], \"store\": \"quick_scan_work.sqlite\", \"untouched\": []}\n",
           "stderr_tail": "INFO - 成功加载 LLM 配置文件: llm_apis.json\n"
         }
       ]
@@ -572,7 +573,7 @@
         {
           "name": "exit_zero",
           "ok": true,
-          "detail": "exit=0 stderr= stdout=12d\", \"model_requested\": \"fixture-model\", \"model_resolved\": \"fixture-model\", \"model_revision\": null, \"prompt_sha256\": \"0c5e2b1a1f3d790a522860aad25f780a8e768176ed7723b0fcc4804f5095c299\", \"provider\": \"openai\", \"request_id\": \"req-200\", \"search_receipt_id\": \"search-1\", \"search_status\": \"executed\", \"started_at\": \"2026-10-10T22:09:15.859165Z\"}, \"delivery_state\": \"ready\", \"financial_accuracy_proven\": false}}, \"financial_accuracy_proven\": false, \"screening_audited\": false, \"API_requests\": 0, \"database_writes\": 0, \"inspection_sha256\": \"fd72a472926144e1f42e3a60e5e59bdbdbc4554c78e82"
+          "detail": "exit=0 stderr= stdout=12d\", \"model_requested\": \"fixture-model\", \"model_resolved\": \"fixture-model\", \"model_revision\": null, \"prompt_sha256\": \"0c5e2b1a1f3d790a522860aad25f780a8e768176ed7723b0fcc4804f5095c299\", \"provider\": \"openai\", \"request_id\": \"req-200\", \"search_receipt_id\": \"search-1\", \"search_status\": \"executed\", \"started_at\": \"2026-10-10T22:09:15.859165Z\"}, \"delivery_state\": \"ready\", \"financial_accuracy_proven\": false}}, \"financial_accuracy_proven\": false, \"screening_audited\": false, \"API_requests\": 0, \"database_writes\": 0, \"inspection_sha256\": \"dfc59b3abaf4a89c79d22975f9918658406feb5f162bc"
         },
         {
           "name": "original_verified",
@@ -603,44 +604,45 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/python",
+            "/tmp/p3-01e/run5/venv-install/bin/python",
             "-B",
             "-c",
             "import sys; from src.utils.quick_scan_work_store import QuickScanWorkStore; QuickScanWorkStore(sys.argv[1]); print('migrated')",
-            "/tmp/p3-01e/run3/runs/008-stockqa-execution-inspect-settled_projection/c06_execution.sqlite"
+            "/tmp/p3-01e/run5/runs/008-stockqa-execution-inspect-settled_projection/c06_execution.sqlite"
           ],
           "exit_code": 0,
-          "seconds": 1.12,
+          "seconds": 1.91,
           "stdout_tail": "migrated\n",
           "stderr_tail": ""
         },
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-execution-inspect",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-execution-inspect",
             "--ledger",
-            "/tmp/p3-01e/run3/runs/008-stockqa-execution-inspect-settled_projection/c06_execution.sqlite",
+            "/tmp/p3-01e/run5/runs/008-stockqa-execution-inspect-settled_projection/c06_execution.sqlite",
             "--request",
-            "/tmp/p3-01e/run3/runs/008-stockqa-execution-inspect-settled_projection/cwd/inspect-request.json"
+            "/tmp/p3-01e/run5/runs/008-stockqa-execution-inspect-settled_projection/cwd/inspect-request.json"
           ],
           "exit_code": 0,
-          "seconds": 1.23,
-          "stdout_tail": "{\"protocol\": \"stockqa.execution_inspection/1.0.0\", \"owner_store_id\": \"qsobs_6826fc1614a8c536\", \"request_sha256\": \"a30300ed42cf235f9cfd9ad91482e64cc4c6af198d3bd861680c53baf2c97df2\", \"ledger_ref_sha256\": \"1473bb7e3c12191be97b74a95b49e8be3a63427d529303b18b0150df945e38d3\", \"read_at\": \"2026-12-01T21:55:06.349989Z\", \"source_consistency\": \"one_native_read_transaction\", \"observations\": {\"obs_08759d4498ec1064788e43a9da0a6c0b13e4b774e5a60a95918ecc8e27cc11ae\": {\"status\": \"verified\", \"maximum_check_level\": \"execution_verified\", \"work_item_id\": \"WORK_fdf3d1827ec24c34822117c0331b5fd6\", \"observation_id\": \"obs_08759d4498ec1064788e43a9da0a6c0b13e4b774e5a60a95918ecc8e27cc11ae\", \"payload_sha256\": \"1f63ffae514c25807afb374a302b0cb1556569c0beac20685cd4a990e70c9444\", \"subject_ref\": {\"analysis_subject_id\": \"ASJ_11111111-1111-4111-8111-111111111111\", \"analysis_subject_revision\": 1, \"entity_id\": \"ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001\", \"listing_id\": null, \"perimeter_sha256\": \"42b2c8411d22b2ac87cd0f3a5fef9fbc34f310103f28ef459c6d5c8752a17e15\", \"primary_issuer_id\": \"ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001\", \"scope\": \"entity\", \"scope_id\": \"ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001\", \"security_id\": null, \"segment_id\": null}, \"field_id\": \"score.iqs_01\", \"question_id\": \"IQS_01\", \"checkpoint_id\": \"CHECKPOINT_4cc10ba3210b47f28582644d952cd033\", \"checkpoint_payload_sha256\": \"66461bee395310afc4489780659cfbba08beb1fec82d099d34202046cb977596\", \"work_attempt_id\": \"ATTEMPT_bd7f27db46894095b4dc95b474bd70ab\", \"response_sha256\": \"2e1149fc2a3f01131352d22c432e5e4a3557f325d639811d3faa90909c4a57e2\", \"execution_receipt_sha256\": \"4c3b2b4e943f36ddc6e34b62a4af0f1c0fd1bfbe8775569ccdd8f1f90c0fc613\", \"package_sha256\": \"e8bd5ec44f1cd73dad73a445a56a246332a93be357bd689531c57d332691c4cd\", \"package_bytes_sha256\": \"120a25bf8b9422cd44ab3342fd2822b4658685503bff7988e8f5e9bfcca5a665\", \"dispatch_receipt_id\": \"sdr_8c6f8c34469a967188425b3bc3fad591525f95cf95a4780fff62b56655950c08\", \"dispatch_receipt_sha256\": \"32714e22b0d94b2dff1464398cde65eb66979fd48fd2c6f4a867ec05b7d1374a\", \"dispatch_manifest_sha256\": \"68b9aea21566e273e46008b9306016fc1e5f22a862cefa1cff92270317f75f02\", \"dispatch_identity_snapshot_sha256\": \"1d1fdd5b6f86e5ebd3520b84cf51ebf8fbefef8a5365de64d7aa3b4ed0c4b289\", \"frozen_question_work_fingerprint\": \"6f014129707a6ce1a6ed0cd25c08079867ccaa0cc677d5eea3d7845215afd3d2\", \"actual_work_prompt_sha256\": \"f5049cc584e0da5dae91d0e44a1396c5b4bfb0f3ef900d050ffe45c9920bb142\", \"observed_at\": \"2026-10-10T22:09:22.502483Z\", \"execution\": {\"answered_at\": \"2026-10-10T22:09:22.502483Z\", \"attempt_id\": \"a8fc4f76-8103-4d5f-87ab-0d4cea38f12d\", \"model_requested\": \"fixture-model\", \"model_resolved\": \"fixture-model\", \"model_revision\": null, \"prompt_sha256\": \"0c5e2b1a1f3d790a522860aad25f780a8e768176ed7723b0fcc4804f5095c299\", \"provider\": \"openai\", \"request_id\": \"req-200\", \"search_receipt_id\": \"search-1\", \"search_status\": \"executed\", \"started_at\": \"2026-10-10T22:09:15.859165Z\"}, \"delivery_state\": \"ready\", \"financial_accuracy_proven\": false}}, \"financial_accuracy_proven\": false, \"screening_audited\": false, \"API_requests\": 0, \"database_writes\": 0, \"inspection_sha256\": \"fd72a472926144e1f42e3a60e5e59bdbdbc4554c78e827046de309ea17e40ae7\"}\n",
+          "seconds": 2.07,
+          "stdout_tail": "{\"protocol\": \"stockqa.execution_inspection/1.0.0\", \"owner_store_id\": \"qsobs_6826fc1614a8c536\", \"request_sha256\": \"a30300ed42cf235f9cfd9ad91482e64cc4c6af198d3bd861680c53baf2c97df2\", \"ledger_ref_sha256\": \"69bbc1752cd7e38b02e4c0a5e84577fe88be580902e4fe911604644c5bcc2855\", \"read_at\": \"2026-12-01T22:35:51.280801Z\", \"source_consistency\": \"one_native_read_transaction\", \"observations\": {\"obs_08759d4498ec1064788e43a9da0a6c0b13e4b774e5a60a95918ecc8e27cc11ae\": {\"status\": \"verified\", \"maximum_check_level\": \"execution_verified\", \"work_item_id\": \"WORK_fdf3d1827ec24c34822117c0331b5fd6\", \"observation_id\": \"obs_08759d4498ec1064788e43a9da0a6c0b13e4b774e5a60a95918ecc8e27cc11ae\", \"payload_sha256\": \"1f63ffae514c25807afb374a302b0cb1556569c0beac20685cd4a990e70c9444\", \"subject_ref\": {\"analysis_subject_id\": \"ASJ_11111111-1111-4111-8111-111111111111\", \"analysis_subject_revision\": 1, \"entity_id\": \"ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001\", \"listing_id\": null, \"perimeter_sha256\": \"42b2c8411d22b2ac87cd0f3a5fef9fbc34f310103f28ef459c6d5c8752a17e15\", \"primary_issuer_id\": \"ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001\", \"scope\": \"entity\", \"scope_id\": \"ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001\", \"security_id\": null, \"segment_id\": null}, \"field_id\": \"score.iqs_01\", \"question_id\": \"IQS_01\", \"checkpoint_id\": \"CHECKPOINT_4cc10ba3210b47f28582644d952cd033\", \"checkpoint_payload_sha256\": \"66461bee395310afc4489780659cfbba08beb1fec82d099d34202046cb977596\", \"work_attempt_id\": \"ATTEMPT_bd7f27db46894095b4dc95b474bd70ab\", \"response_sha256\": \"2e1149fc2a3f01131352d22c432e5e4a3557f325d639811d3faa90909c4a57e2\", \"execution_receipt_sha256\": \"4c3b2b4e943f36ddc6e34b62a4af0f1c0fd1bfbe8775569ccdd8f1f90c0fc613\", \"package_sha256\": \"e8bd5ec44f1cd73dad73a445a56a246332a93be357bd689531c57d332691c4cd\", \"package_bytes_sha256\": \"120a25bf8b9422cd44ab3342fd2822b4658685503bff7988e8f5e9bfcca5a665\", \"dispatch_receipt_id\": \"sdr_8c6f8c34469a967188425b3bc3fad591525f95cf95a4780fff62b56655950c08\", \"dispatch_receipt_sha256\": \"32714e22b0d94b2dff1464398cde65eb66979fd48fd2c6f4a867ec05b7d1374a\", \"dispatch_manifest_sha256\": \"68b9aea21566e273e46008b9306016fc1e5f22a862cefa1cff92270317f75f02\", \"dispatch_identity_snapshot_sha256\": \"1d1fdd5b6f86e5ebd3520b84cf51ebf8fbefef8a5365de64d7aa3b4ed0c4b289\", \"frozen_question_work_fingerprint\": \"6f014129707a6ce1a6ed0cd25c08079867ccaa0cc677d5eea3d7845215afd3d2\", \"actual_work_prompt_sha256\": \"f5049cc584e0da5dae91d0e44a1396c5b4bfb0f3ef900d050ffe45c9920bb142\", \"observed_at\": \"2026-10-10T22:09:22.502483Z\", \"execution\": {\"answered_at\": \"2026-10-10T22:09:22.502483Z\", \"attempt_id\": \"a8fc4f76-8103-4d5f-87ab-0d4cea38f12d\", \"model_requested\": \"fixture-model\", \"model_resolved\": \"fixture-model\", \"model_revision\": null, \"prompt_sha256\": \"0c5e2b1a1f3d790a522860aad25f780a8e768176ed7723b0fcc4804f5095c299\", \"provider\": \"openai\", \"request_id\": \"req-200\", \"search_receipt_id\": \"search-1\", \"search_status\": \"executed\", \"started_at\": \"2026-10-10T22:09:15.859165Z\"}, \"delivery_state\": \"ready\", \"financial_accuracy_proven\": false}}, \"financial_accuracy_proven\": false, \"screening_audited\": false, \"API_requests\": 0, \"database_writes\": 0, \"inspection_sha256\": \"dfc59b3abaf4a89c79d22975f9918658406feb5f162bcd1b2390be4a4f0bb477\"}\n",
           "stderr_tail": ""
         },
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-execution-inspect",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-execution-inspect",
             "--ledger",
-            "/tmp/p3-01e/run3/runs/008-stockqa-execution-inspect-settled_projection/c06_execution.sqlite",
+            "/tmp/p3-01e/run5/runs/008-stockqa-execution-inspect-settled_projection/c06_execution.sqlite",
             "--request",
-            "/tmp/p3-01e/run3/runs/008-stockqa-execution-inspect-settled_projection/cwd/lookup-request.json"
+            "/tmp/p3-01e/run5/runs/008-stockqa-execution-inspect-settled_projection/cwd/lookup-request.json"
           ],
           "exit_code": 0,
-          "seconds": 1.31,
+          "seconds": 1.96,
           "stdout_tail": "{\"protocol\": \"stockqa.external_search_receipt_lookup/1.0.0\", \"status\": \"ok\", \"receipts\": [{\"operation_id\": \"synthetic-acceptance-operation-1\", \"found\": false}], \"API_requests\": 0, \"database_writes\": 0}\n",
           "stderr_tail": ""
         }
-      ]
+      ],
+      "frozen_ledger_sha256": "eca4742370401c6b0aaf318400205c33ec40593134d21a27bd37a7a0309fd49f"
     },
     {
       "command": "stockqa-execution-inspect",
@@ -677,14 +679,14 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-execution-inspect",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-execution-inspect",
             "--ledger",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite",
             "--request",
-            "/tmp/p3-01e/run3/runs/009-stockqa-execution-inspect-invalid_request_rejected/cwd/bad-request.json"
+            "/tmp/p3-01e/run5/runs/009-stockqa-execution-inspect-invalid_request_rejected/cwd/bad-request.json"
           ],
           "exit_code": 2,
-          "seconds": 1.06,
+          "seconds": 1.97,
           "stdout_tail": "{\"protocol\": \"stockqa.execution_inspection/1.0.0\", \"status\": \"rejected\", \"error_code\": \"execution_inspection_request_invalid\", \"API_requests\": 0, \"database_writes\": 0, \"financial_accuracy_proven\": false, \"screening_audited\": false}\n",
           "stderr_tail": ""
         }
@@ -720,12 +722,12 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-continuation-bank",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-continuation-bank",
             "--ledger",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite"
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite"
           ],
           "exit_code": 2,
-          "seconds": 1.14,
+          "seconds": 2.01,
           "stdout_tail": "{\"protocol\": \"iqs.original_work_bank_bindings/1.0.0\", \"status\": \"rejected\", \"error_code\": \"existing_work_binding_unavailable\", \"API_requests\": 0, \"database_writes\": 0}\n",
           "stderr_tail": ""
         }
@@ -740,7 +742,7 @@
         {
           "name": "exit_zero",
           "ok": true,
-          "detail": "exit=0 stdout=CLICAL_01\", \"work_item_id\": \"WORK_49390c763f244a4f8b3d6f62db999a57\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CYCLICAL_02\", \"work_item_id\": \"WORK_0608e5069b3e47db86577bad46ecaaf1\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CROSS_BORDER_01\", \"work_item_id\": \"WORK_d09aca7b8c104d0caa6f1d63caa00816\", \"status\": \"result_ready\", \"generation\": 1}], \"consumers\": []}}\n"
+          "detail": "exit=0 stdout=CLICAL_01\", \"work_item_id\": \"WORK_921e78b6c95b43e2b78efe3cfb177f2f\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CYCLICAL_02\", \"work_item_id\": \"WORK_501344bd66ef48b3862c4a77eabc2ecf\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CROSS_BORDER_01\", \"work_item_id\": \"WORK_3ade0a82619744ab82b8d57a87fd76d1\", \"status\": \"result_ready\", \"generation\": 1}], \"consumers\": []}}\n"
         },
         {
           "name": "scope_projection",
@@ -761,13 +763,13 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-delivery-scope",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-delivery-scope",
             "--ledger",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite"
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite"
           ],
           "exit_code": 0,
-          "seconds": 1.12,
-          "stdout_tail": "\"status\": \"not_exportable\", \"reason\": \"missing\"}, {\"question_id\": \"IQS_24\", \"work_item_id\": null, \"status\": \"not_exportable\", \"reason\": \"missing\"}], \"work_items\": [{\"question_id\": \"IQS_22\", \"work_item_id\": null, \"status\": \"missing\"}, {\"question_id\": \"IQS_23\", \"work_item_id\": null, \"status\": \"missing\"}, {\"question_id\": \"IQS_24\", \"work_item_id\": null, \"status\": \"missing\"}, {\"question_id\": \"IQS_01\", \"work_item_id\": \"WORK_bd1f126212d040c68d52183f655e0012\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_02\", \"work_item_id\": \"WORK_ff95543e4d384dfd808c0f63ce149eeb\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_04\", \"work_item_id\": \"WORK_8f9affcb4aa04c05846b7cf60ea763cd\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_05\", \"work_item_id\": \"WORK_13ecaab14977417991bf1aa4417491dc\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_06\", \"work_item_id\": \"WORK_089ad028e167406abc5855363e078328\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_07\", \"work_item_id\": \"WORK_82cef75a7faa4f89bed786758c814c49\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_08\", \"work_item_id\": \"WORK_598794ba56e54b14afa1c5916f93a719\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_09\", \"work_item_id\": \"WORK_c4cd209cb8d244b08376beb1f71b91db\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_10\", \"work_item_id\": \"WORK_552b208549be4b9d8f0c7ecac875feec\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_12\", \"work_item_id\": \"WORK_30c62395ab2247c58d7d84a39b6c639a\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_13\", \"work_item_id\": \"WORK_773c61ca3fc3409ba2f01e51c3e05eb3\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_14\", \"work_item_id\": \"WORK_9ba91bc53ca1490aa17c90d9cb3beabf\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_15\", \"work_item_id\": \"WORK_8cab05dfec2a42d6aa0e6e4442f75417\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_16\", \"work_item_id\": \"WORK_394bc747d3cc4d6580f9ca91a583b54e\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_17\", \"work_item_id\": \"WORK_705f88fcce6741adb2035305ef652314\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_18\", \"work_item_id\": \"WORK_37eea67d802248ff85b9aad205c7f7b3\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_19\", \"work_item_id\": \"WORK_2e7ee5166cfc45cf953f2b17edb786c0\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_20\", \"work_item_id\": \"WORK_729d9fb0094047dabecbef9ee195743a\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_21\", \"work_item_id\": \"WORK_655d2f8b319444918050cf6f3e12e2a4\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"OPERATING_01\", \"work_item_id\": \"WORK_29a0fc788b5c47978bd973618eda2e57\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"OPERATING_02\", \"work_item_id\": \"WORK_58415465452144e8adf27bbe5b07c535\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"INDUSTRIAL_01\", \"work_item_id\": \"WORK_ff0f5d5ef1bb40acbd5d6695d3e87561\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"INDUSTRIAL_02\", \"work_item_id\": \"WORK_5d0a6baae6fb42dcb3409c29f887fffa\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"MATURE_01\", \"work_item_id\": \"WORK_093c7857dce8490eb405681ec78efdc3\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"MATURE_02\", \"work_item_id\": \"WORK_2626d53ba7b94777b226ae336f9938ea\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CYCLICAL_01\", \"work_item_id\": \"WORK_49390c763f244a4f8b3d6f62db999a57\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CYCLICAL_02\", \"work_item_id\": \"WORK_0608e5069b3e47db86577bad46ecaaf1\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CROSS_BORDER_01\", \"work_item_id\": \"WORK_d09aca7b8c104d0caa6f1d63caa00816\", \"status\": \"result_ready\", \"generation\": 1}], \"consumers\": []}}\n",
+          "seconds": 2.2,
+          "stdout_tail": "\"status\": \"not_exportable\", \"reason\": \"missing\"}, {\"question_id\": \"IQS_24\", \"work_item_id\": null, \"status\": \"not_exportable\", \"reason\": \"missing\"}], \"work_items\": [{\"question_id\": \"IQS_22\", \"work_item_id\": null, \"status\": \"missing\"}, {\"question_id\": \"IQS_23\", \"work_item_id\": null, \"status\": \"missing\"}, {\"question_id\": \"IQS_24\", \"work_item_id\": null, \"status\": \"missing\"}, {\"question_id\": \"IQS_01\", \"work_item_id\": \"WORK_6050ef0341e9423b8004f2d5e5a66343\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_02\", \"work_item_id\": \"WORK_50cc1166e6b54206bed80e95775cc6f1\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_04\", \"work_item_id\": \"WORK_864be52dae04418087f8bff553e0037b\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_05\", \"work_item_id\": \"WORK_fb3878c0e2ac4b92a82af327bfb0f5c2\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_06\", \"work_item_id\": \"WORK_da8f681acece477283e48ffea7a5044a\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_07\", \"work_item_id\": \"WORK_209d9403fe9e45b68909dc6d62a52af2\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_08\", \"work_item_id\": \"WORK_2bf290865fdd43f2b5585a1bd184f3a7\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_09\", \"work_item_id\": \"WORK_0ea540b4ac9a4991a1c6b3ed4d5f78cc\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_10\", \"work_item_id\": \"WORK_391555b00ef04c5cb446ea57788decaf\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_12\", \"work_item_id\": \"WORK_1cd985b2492f46a08d335f7eafc0df12\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_13\", \"work_item_id\": \"WORK_fd3d017f72c44e94b830a126b09fceb7\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_14\", \"work_item_id\": \"WORK_28d8055e1c3b4c87b15190273e872dd1\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_15\", \"work_item_id\": \"WORK_704e664dd8504a76a223ac0c7dd2676f\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_16\", \"work_item_id\": \"WORK_8f12076d54004c9381a507201a9e5021\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_17\", \"work_item_id\": \"WORK_4f56cc7c14b74532a4d1f51f172993bb\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_18\", \"work_item_id\": \"WORK_25207365ebcf4c4091457af1b02f0ad4\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_19\", \"work_item_id\": \"WORK_297267a726fe49f0af7cc19181f60ef1\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_20\", \"work_item_id\": \"WORK_cec9c61e03ed4f1e897e35705f2f9b87\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_21\", \"work_item_id\": \"WORK_5386af416308432a8266ada0d36577fb\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"OPERATING_01\", \"work_item_id\": \"WORK_3110d82a593d48699c8d16b76bacab09\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"OPERATING_02\", \"work_item_id\": \"WORK_7356266146f34ff8bb25f086a1d7badc\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"INDUSTRIAL_01\", \"work_item_id\": \"WORK_890269acd43c4b4ab5b43ef7ce4058ab\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"INDUSTRIAL_02\", \"work_item_id\": \"WORK_1d65ad036f8b4b5abaa1b9c82191808a\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"MATURE_01\", \"work_item_id\": \"WORK_9d5237a50a204e7a9f24543cd1f9f5e9\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"MATURE_02\", \"work_item_id\": \"WORK_fd7df5c185f24fcd9053fa1a7e1fc792\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CYCLICAL_01\", \"work_item_id\": \"WORK_921e78b6c95b43e2b78efe3cfb177f2f\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CYCLICAL_02\", \"work_item_id\": \"WORK_501344bd66ef48b3862c4a77eabc2ecf\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CROSS_BORDER_01\", \"work_item_id\": \"WORK_3ade0a82619744ab82b8d57a87fd76d1\", \"status\": \"result_ready\", \"generation\": 1}], \"consumers\": []}}\n",
           "stderr_tail": ""
         }
       ]
@@ -786,7 +788,7 @@
         {
           "name": "exit_zero",
           "ok": true,
-          "detail": "exit=0 stdout= \"30306db12dadc0ebd5edd90bc2af959f2809bcf1b0f14692f0d8dfd395d4007d\"}, {\"work_item_id\": \"WORK_0608e5069b3e47db86577bad46ecaaf1\", \"binding_sha256\": \"ca59ad1fedd2b8b65b09b82b83c6def82d69dea8a35cc6946b89e1c13d77752f\"}, {\"work_item_id\": \"WORK_d09aca7b8c104d0caa6f1d63caa00816\", \"binding_sha256\": \"f60ae3e79f38d469a6ac0e483b66adf3fbd491ce019e4cdb380add5cd79d80d5\"}], \"API_requests\": 0, \"network_calls\": 0}\n"
+          "detail": "exit=0 stdout= \"5db5b63ff367b7bb7e580d95f05a92e7cebfd240b761b94a502213b96701bf5b\"}, {\"work_item_id\": \"WORK_501344bd66ef48b3862c4a77eabc2ecf\", \"binding_sha256\": \"f8ea75ae3235209b13aa9d3495543325d300160ba95b22e824a6166634b389cc\"}, {\"work_item_id\": \"WORK_3ade0a82619744ab82b8d57a87fd76d1\", \"binding_sha256\": \"39d3b8a4556c9e0a69f8b8259a86cd73fc8e6a3993d38adcd56329a18f65dba9\"}], \"API_requests\": 0, \"network_calls\": 0}\n"
         },
         {
           "name": "bind_status",
@@ -807,13 +809,13 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-delivery-control",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-delivery-control",
             "--ledger",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite"
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite"
           ],
           "exit_code": 0,
-          "seconds": 1.51,
-          "stdout_tail": "573e1f9caf2f93fc5fb14cccbe52d6c1dc1b5beac\"}, {\"work_item_id\": \"WORK_089ad028e167406abc5855363e078328\", \"binding_sha256\": \"d5cda1f906825dfc618c5ed8380ac95dbe6200fd5734678bcc9b32689df72395\"}, {\"work_item_id\": \"WORK_82cef75a7faa4f89bed786758c814c49\", \"binding_sha256\": \"d828474d1d17918b5d17c3238990487edcad272dddbdbc3ff98f7ca95a743d3a\"}, {\"work_item_id\": \"WORK_598794ba56e54b14afa1c5916f93a719\", \"binding_sha256\": \"4a40ee8756c9783b7cbfb363c24ff4c37563865c66a8e1a6fbab1ee0ae7e84a6\"}, {\"work_item_id\": \"WORK_c4cd209cb8d244b08376beb1f71b91db\", \"binding_sha256\": \"6d6f2bc773f35dd3e3336784413b9c3cab6877e2211f82cc2dbbf2f24cf54605\"}, {\"work_item_id\": \"WORK_552b208549be4b9d8f0c7ecac875feec\", \"binding_sha256\": \"11a916ae172e847e12909f57d48cc82ce1f538688596317bbfdc703723b47ab2\"}, {\"work_item_id\": \"WORK_30c62395ab2247c58d7d84a39b6c639a\", \"binding_sha256\": \"eb6f038a402f05f9639413bc0ae31ed9f36a9a68004b973b03e7a45b5bbce21c\"}, {\"work_item_id\": \"WORK_773c61ca3fc3409ba2f01e51c3e05eb3\", \"binding_sha256\": \"451bfd52ae55c6252edccabf7a5fcfb40fad37a7889ec943e4dc19259611b76c\"}, {\"work_item_id\": \"WORK_9ba91bc53ca1490aa17c90d9cb3beabf\", \"binding_sha256\": \"a508bc668026d7b7da02218786a9d68f98bb7bd66e062b1160829d66588c8070\"}, {\"work_item_id\": \"WORK_8cab05dfec2a42d6aa0e6e4442f75417\", \"binding_sha256\": \"4a1a1a095fb7b437bec631e3ce42aede88a734330882517ffb8e6af30b846c1f\"}, {\"work_item_id\": \"WORK_394bc747d3cc4d6580f9ca91a583b54e\", \"binding_sha256\": \"76e0a38ca6fd45269f25cf36f1c7493caae404663753a230b8fd68fc08ca62f5\"}, {\"work_item_id\": \"WORK_705f88fcce6741adb2035305ef652314\", \"binding_sha256\": \"a5de05bb4c0e8fb391e0422d6adb0065ae81e88922c05bbd9b8c274a59038066\"}, {\"work_item_id\": \"WORK_37eea67d802248ff85b9aad205c7f7b3\", \"binding_sha256\": \"09f38939122a3efc3c23f4e56d7ef80b7382d9413c3f9d291176a0d07dd9f16e\"}, {\"work_item_id\": \"WORK_2e7ee5166cfc45cf953f2b17edb786c0\", \"binding_sha256\": \"b60a6ce16d2a08b4641ab19ca1dea5b54ac0f62eac3de9a2f8b2bbd0851ed05a\"}, {\"work_item_id\": \"WORK_729d9fb0094047dabecbef9ee195743a\", \"binding_sha256\": \"ac216a2aee7532a0611112344ef65ce1a2ddccb9b80cb3ec294dba3cf0594f57\"}, {\"work_item_id\": \"WORK_655d2f8b319444918050cf6f3e12e2a4\", \"binding_sha256\": \"6dd755520261b399cb77d780b3e72034dc322c97c48f737d8c2c4738f14a5379\"}, {\"work_item_id\": \"WORK_c8557dd0457c40feb90ea8e6bf267193\", \"binding_sha256\": \"a1e0e2c02578ca65d147ecff66281ae5a951a86cf879c0773ea045fa8ef1de61\"}, {\"work_item_id\": \"WORK_3699e7be54aa491eaf47bac06e765d62\", \"binding_sha256\": \"451b81f1996ed63bbebf9a3dfb57a71949d27af0a2d15bd2f95dcde84093bc04\"}, {\"work_item_id\": \"WORK_21c91ccc5ec343dea485ec78ec15f23d\", \"binding_sha256\": \"cea67faba387e4d40ea423831286b4f55479ecd0ec66848903dd3e7bda2962cb\"}, {\"work_item_id\": \"WORK_29a0fc788b5c47978bd973618eda2e57\", \"binding_sha256\": \"ea7747be97740a974c58aefa72187599eedf20cbc777d7662295c52b8c95594e\"}, {\"work_item_id\": \"WORK_58415465452144e8adf27bbe5b07c535\", \"binding_sha256\": \"a76f4b52897e22fe2a53aa91fb02a60b2e267f5cb81d5c28f0331d12d1711639\"}, {\"work_item_id\": \"WORK_ff0f5d5ef1bb40acbd5d6695d3e87561\", \"binding_sha256\": \"aacad7d73c58bbe23cb34bf46765a3de56af1f5b79fbd159a3873ed840c5bc29\"}, {\"work_item_id\": \"WORK_5d0a6baae6fb42dcb3409c29f887fffa\", \"binding_sha256\": \"d568bd26f8e13fa71f36f397f6ec1013df5b379d35bb734513ca1fe65ce54ebc\"}, {\"work_item_id\": \"WORK_093c7857dce8490eb405681ec78efdc3\", \"binding_sha256\": \"e514c84213ce7590fb933ba5df04c5e52def40219d9e2740d2c6205f76b723ef\"}, {\"work_item_id\": \"WORK_2626d53ba7b94777b226ae336f9938ea\", \"binding_sha256\": \"55e0f84ffa419fa2733ada59ffc8c45f0a23333e54793c494f4633abe189089f\"}, {\"work_item_id\": \"WORK_49390c763f244a4f8b3d6f62db999a57\", \"binding_sha256\": \"30306db12dadc0ebd5edd90bc2af959f2809bcf1b0f14692f0d8dfd395d4007d\"}, {\"work_item_id\": \"WORK_0608e5069b3e47db86577bad46ecaaf1\", \"binding_sha256\": \"ca59ad1fedd2b8b65b09b82b83c6def82d69dea8a35cc6946b89e1c13d77752f\"}, {\"work_item_id\": \"WORK_d09aca7b8c104d0caa6f1d63caa00816\", \"binding_sha256\": \"f60ae3e79f38d469a6ac0e483b66adf3fbd491ce019e4cdb380add5cd79d80d5\"}], \"API_requests\": 0, \"network_calls\": 0}\n",
+          "seconds": 2.9,
+          "stdout_tail": "b30410c29e393577093779ef07bb9410fb0297b25\"}, {\"work_item_id\": \"WORK_da8f681acece477283e48ffea7a5044a\", \"binding_sha256\": \"40b9f4f3b39bc62a267cd32f9c5cf0bef1c96e5cbab7711072bd73988d4f2b98\"}, {\"work_item_id\": \"WORK_209d9403fe9e45b68909dc6d62a52af2\", \"binding_sha256\": \"d99effe4d93ab1573574b0260bc031ec695a6c897a439ba00fb73cef6c97a271\"}, {\"work_item_id\": \"WORK_2bf290865fdd43f2b5585a1bd184f3a7\", \"binding_sha256\": \"bdfa2123fd928e3bd0500628a8d8d10a6498c984438b602bfc6c637e7573346f\"}, {\"work_item_id\": \"WORK_0ea540b4ac9a4991a1c6b3ed4d5f78cc\", \"binding_sha256\": \"65b21bf06a8d28fff215f4ad9df31ebcfc6acf729d17a13bc78c3313f4496666\"}, {\"work_item_id\": \"WORK_391555b00ef04c5cb446ea57788decaf\", \"binding_sha256\": \"7590cc8af18934e88e416a08fbe85d431af528e4fe1f1c2db5ed196b040fca4f\"}, {\"work_item_id\": \"WORK_1cd985b2492f46a08d335f7eafc0df12\", \"binding_sha256\": \"3272ac3f77c03208219c478a4bc4cacb1d58ad1e12baab46c066e46010e5af72\"}, {\"work_item_id\": \"WORK_fd3d017f72c44e94b830a126b09fceb7\", \"binding_sha256\": \"be10461d64243a351002244d3265a29f9728b5437a4309e7c0cf35398d8c43f8\"}, {\"work_item_id\": \"WORK_28d8055e1c3b4c87b15190273e872dd1\", \"binding_sha256\": \"ecf64690715adf0f141d26efe7e6cf9048c0621b216540f27d74a6696e766056\"}, {\"work_item_id\": \"WORK_704e664dd8504a76a223ac0c7dd2676f\", \"binding_sha256\": \"0ad175ccd784eed5e916c1d4404e2525dd33059564e5f08c2dc64f3c7049feb7\"}, {\"work_item_id\": \"WORK_8f12076d54004c9381a507201a9e5021\", \"binding_sha256\": \"9e149a253c3f336c89e22ccc3adc723fcc7702db74506566ee4426075ee1a72a\"}, {\"work_item_id\": \"WORK_4f56cc7c14b74532a4d1f51f172993bb\", \"binding_sha256\": \"758cabb94ffd16a295c244f421a9e7dc03625b6a24f9588948e1f1da22b2c33f\"}, {\"work_item_id\": \"WORK_25207365ebcf4c4091457af1b02f0ad4\", \"binding_sha256\": \"a107a54e330dfbaaa18c3d71cab21bb26b1b73fc2b7dd4c3cd085211d694c2c4\"}, {\"work_item_id\": \"WORK_297267a726fe49f0af7cc19181f60ef1\", \"binding_sha256\": \"655a1fffa46b0bec09c9fe6d04f71323f4677697732d1abfb18961365896f8d0\"}, {\"work_item_id\": \"WORK_cec9c61e03ed4f1e897e35705f2f9b87\", \"binding_sha256\": \"f67f21c8b2607b5e0e0c4ba28d0beeb90a0c52157f653b007a31c14db70470d4\"}, {\"work_item_id\": \"WORK_5386af416308432a8266ada0d36577fb\", \"binding_sha256\": \"8d6e9c682e51234017231aedfb488c0d27221e75fded17d924000b82af62ecf4\"}, {\"work_item_id\": \"WORK_3e4aaad1b0b54412bfc72223f9a062b8\", \"binding_sha256\": \"f6ba2a865be655218de41dd2197684cc40a1412dcf37607b3311baf80e683a87\"}, {\"work_item_id\": \"WORK_e9c5ec62cb6f40248a27b38f3ff8125f\", \"binding_sha256\": \"a996e1576e5aa32309681896e38a34a8dcb32097f43b03900d656a08bfe61173\"}, {\"work_item_id\": \"WORK_80f23db923bb4096ad8f6e9811fedf57\", \"binding_sha256\": \"839546efe7e530a63d5a9285137e7a44a747893ee581fcd1fc11b1055ba15ae8\"}, {\"work_item_id\": \"WORK_3110d82a593d48699c8d16b76bacab09\", \"binding_sha256\": \"1d53bcc46368f04eecd519a460e51b93d2bc5ac417fe8d38f70273bdfd96346e\"}, {\"work_item_id\": \"WORK_7356266146f34ff8bb25f086a1d7badc\", \"binding_sha256\": \"f7524ee0f063b6dbca9c6f88eafeb52652c91cc7bc95f16b97a3a7c2235a46b7\"}, {\"work_item_id\": \"WORK_890269acd43c4b4ab5b43ef7ce4058ab\", \"binding_sha256\": \"7cfe236313d0b1d42a6425eaae0c428e0aa035d917a0b6190703b74367f9971e\"}, {\"work_item_id\": \"WORK_1d65ad036f8b4b5abaa1b9c82191808a\", \"binding_sha256\": \"b442f1059058c26f8c71a10fa906e6d955b3f25f9816ef90d25c6a4c29cb5f32\"}, {\"work_item_id\": \"WORK_9d5237a50a204e7a9f24543cd1f9f5e9\", \"binding_sha256\": \"41a415073149169c8ceeb6c15c93c59e583c6408edce62340ecb791f8c6a7e4a\"}, {\"work_item_id\": \"WORK_fd7df5c185f24fcd9053fa1a7e1fc792\", \"binding_sha256\": \"da0647643617c5679d31cb1e6670fe4054dccf1145990884953d31a5708a6898\"}, {\"work_item_id\": \"WORK_921e78b6c95b43e2b78efe3cfb177f2f\", \"binding_sha256\": \"5db5b63ff367b7bb7e580d95f05a92e7cebfd240b761b94a502213b96701bf5b\"}, {\"work_item_id\": \"WORK_501344bd66ef48b3862c4a77eabc2ecf\", \"binding_sha256\": \"f8ea75ae3235209b13aa9d3495543325d300160ba95b22e824a6166634b389cc\"}, {\"work_item_id\": \"WORK_3ade0a82619744ab82b8d57a87fd76d1\", \"binding_sha256\": \"39d3b8a4556c9e0a69f8b8259a86cd73fc8e6a3993d38adcd56329a18f65dba9\"}], \"API_requests\": 0, \"network_calls\": 0}\n",
           "stderr_tail": ""
         }
       ]
@@ -827,7 +829,7 @@
         {
           "name": "exit_zero",
           "ok": true,
-          "detail": "exit=0 stdout=e\": \"delivered\"}, {\"work_item_id\": \"WORK_0608e5069b3e47db86577bad46ecaaf1\", \"observation_id\": \"obs_0420d94f61a6fa0beffdd539c8e829ed82b29503ba3a0efe057c21985e7c4615\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_d09aca7b8c104d0caa6f1d63caa00816\", \"observation_id\": \"obs_a316f563c5c2422033a34fa525b5f2aa69657658b6079ea0eb5d43bdae7e5487\", \"state\": \"delivered\"}], \"API_requests\": 0, \"network_calls\": 0}\n"
+          "detail": "exit=0 stdout=e\": \"delivered\"}, {\"work_item_id\": \"WORK_501344bd66ef48b3862c4a77eabc2ecf\", \"observation_id\": \"obs_de1af1880abb702eb2adb8cb239d159d3750c3f6472a0f8d4fd71365389c7148\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_3ade0a82619744ab82b8d57a87fd76d1\", \"observation_id\": \"obs_feea10edc26b17f12a4da7bed24f385f05d4671a8d9546ca387b228f1593395e\", \"state\": \"delivered\"}], \"API_requests\": 0, \"network_calls\": 0}\n"
         },
         {
           "name": "ack_status",
@@ -858,15 +860,49 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-delivery-control",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-delivery-control",
             "--ledger",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite"
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite"
           ],
           "exit_code": 0,
-          "seconds": 1.65,
-          "stdout_tail": "6\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_552b208549be4b9d8f0c7ecac875feec\", \"observation_id\": \"obs_1fee10008cf9b0fe87d15f36401000ab183274d3a383faec9d281491ff2e9912\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_30c62395ab2247c58d7d84a39b6c639a\", \"observation_id\": \"obs_c2d5c7b602d9e7c6d65ab49e9d46c00f06180ac2a1ecdc105ee9460558693b29\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_773c61ca3fc3409ba2f01e51c3e05eb3\", \"observation_id\": \"obs_27e3241c55f45739640d83300d14e918922c1d4e8a6026f54ea058a540351aea\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_9ba91bc53ca1490aa17c90d9cb3beabf\", \"observation_id\": \"obs_50bb4af73d9705e43bca40c188b58b02f70954e8f1607c1012d31175a4fc848a\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_8cab05dfec2a42d6aa0e6e4442f75417\", \"observation_id\": \"obs_c1346394707767ce3b07ee1374b977e391e3c1b7c9299c535838e475f96a16c0\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_394bc747d3cc4d6580f9ca91a583b54e\", \"observation_id\": \"obs_cfafde2ac5e54148d1a3cc05c3384af6d207038d83c406f910d981936a09cbbd\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_705f88fcce6741adb2035305ef652314\", \"observation_id\": \"obs_9e8f3ae82f8b6a6306271fef6abbd7e3d766438e77fa76c5f5913bc5656c5e56\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_37eea67d802248ff85b9aad205c7f7b3\", \"observation_id\": \"obs_5094192e6266bac848e89090f7ab6eb8f1734728887732f3b498fc2e4ac17f6a\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_2e7ee5166cfc45cf953f2b17edb786c0\", \"observation_id\": \"obs_2d14a4081ac6535c5710fd7c5f6a591814a47324c3712ce53609b84fd4aa5b0a\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_729d9fb0094047dabecbef9ee195743a\", \"observation_id\": \"obs_5d98f0cad549f516a889854db974027d264bdd44995dbaa9c9b5815a4353a9ff\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_655d2f8b319444918050cf6f3e12e2a4\", \"observation_id\": \"obs_f7055da58300e23a957fd8c9dfc4140eb9fc2a8d5a017a70427b47e6c06b47ac\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_c8557dd0457c40feb90ea8e6bf267193\", \"observation_id\": \"obs_4b261a7d274c233a9de86bd453c213372d15af2cbe24c6845cdfc4f3d4cd74c6\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_3699e7be54aa491eaf47bac06e765d62\", \"observation_id\": \"obs_6816824becb487853f691c5cc0a9896f24ecba1e08fadbad9651ee79520f6074\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_21c91ccc5ec343dea485ec78ec15f23d\", \"observation_id\": \"obs_0803691d661fee59b1b17539eca1d48ff98b1c11fc48d734608376673943ded3\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_29a0fc788b5c47978bd973618eda2e57\", \"observation_id\": \"obs_b412382eccb410e2aabf71f6e6f4506fa2aeed67dcda7edb28c81d22f184e0b0\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_58415465452144e8adf27bbe5b07c535\", \"observation_id\": \"obs_ef4c300db9d33c2ad3302bef243ebb79afdabb81a9a3962698f69d9dc4e7d077\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_ff0f5d5ef1bb40acbd5d6695d3e87561\", \"observation_id\": \"obs_173f4c8f1c9a436940a7a36e731d69c3aa2ca7ca9787a7290d475053c15d1acf\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_5d0a6baae6fb42dcb3409c29f887fffa\", \"observation_id\": \"obs_6a3747b1bbe44c1184c1b374dba312f846566ee12de01fba3b403d3dacd46866\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_093c7857dce8490eb405681ec78efdc3\", \"observation_id\": \"obs_7b5812e9b4b3fead51d1bb9132cd82d1b732c3735f650a9f40e2907c6374c12a\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_2626d53ba7b94777b226ae336f9938ea\", \"observation_id\": \"obs_70d2c68a2234b4e4c586406e494a5ab16a0df625501756aefed16e21b5308e54\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_49390c763f244a4f8b3d6f62db999a57\", \"observation_id\": \"obs_c6ad01ece74178120723fb3768a81c52687fadf6c85a20b4e1fb6a7c2276e710\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_0608e5069b3e47db86577bad46ecaaf1\", \"observation_id\": \"obs_0420d94f61a6fa0beffdd539c8e829ed82b29503ba3a0efe057c21985e7c4615\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_d09aca7b8c104d0caa6f1d63caa00816\", \"observation_id\": \"obs_a316f563c5c2422033a34fa525b5f2aa69657658b6079ea0eb5d43bdae7e5487\", \"state\": \"delivered\"}], \"API_requests\": 0, \"network_calls\": 0}\n",
+          "seconds": 3.11,
+          "stdout_tail": "5\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_391555b00ef04c5cb446ea57788decaf\", \"observation_id\": \"obs_39a6553f89c6bab1cdc238f0038856c0999d5e152021f22ce83e6d3a882b690e\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_1cd985b2492f46a08d335f7eafc0df12\", \"observation_id\": \"obs_d8d7816466453a1a5efad58da51786a48ffe8da529d48a686fd0626af4296f1d\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_fd3d017f72c44e94b830a126b09fceb7\", \"observation_id\": \"obs_9ba37dbb62cbdbfb00da45be7fefee53c6b3db53a9ff6fb25da84fe8750315d6\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_28d8055e1c3b4c87b15190273e872dd1\", \"observation_id\": \"obs_97d16f24035ea7a97be11c30269560973ac2014ea064811e43bdb4c5905f0a88\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_704e664dd8504a76a223ac0c7dd2676f\", \"observation_id\": \"obs_d9480f4db0c8e578255e8d0472c6b13b8ea48d0bf90401d43f3d4eda83fba835\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_8f12076d54004c9381a507201a9e5021\", \"observation_id\": \"obs_878f3a37bb070a85ab79ab7d43fa18813ccbf629717ee006da50ef0bfab78935\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_4f56cc7c14b74532a4d1f51f172993bb\", \"observation_id\": \"obs_9baa2bd88dd6644135975f1dee1b0e179964c370e7ad2035c464cbe425637442\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_25207365ebcf4c4091457af1b02f0ad4\", \"observation_id\": \"obs_17d88f68c55535f1df2939ae85ed68d2ef78799e4426c6e6a7762e6fa19ef69a\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_297267a726fe49f0af7cc19181f60ef1\", \"observation_id\": \"obs_1f66cd36479afa75876244c5b008a598d56d48fb73f313578f53b57ce63615df\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_cec9c61e03ed4f1e897e35705f2f9b87\", \"observation_id\": \"obs_ca4aef12d2db44e7fd9ec9b4fb89fd1013a917857e4425173ac150d2fa440eb4\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_5386af416308432a8266ada0d36577fb\", \"observation_id\": \"obs_27d09df4c8027469356fe7679d3c6a60deaf9ca219fe21f272c20e1dd65c201e\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_3e4aaad1b0b54412bfc72223f9a062b8\", \"observation_id\": \"obs_9d150544c5a8ab3451a494022e0808a0ddce4280b7c2a7c2f2c795dc2c24a18b\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_e9c5ec62cb6f40248a27b38f3ff8125f\", \"observation_id\": \"obs_3dcf126a3a500181754067b582d13d83042ac40e57f0371080560c4158edb8fe\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_80f23db923bb4096ad8f6e9811fedf57\", \"observation_id\": \"obs_54b628997f2e55f7c7c82e93ee91b5918c67624e5a72066ed34f767f04f349e0\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_3110d82a593d48699c8d16b76bacab09\", \"observation_id\": \"obs_fb3bbeb4f91d7905f31b149a5aa2c72f028563d9f2a0fbcf505b3458df7e55d2\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_7356266146f34ff8bb25f086a1d7badc\", \"observation_id\": \"obs_e02eb2043a1214f0a0aa0eae06727ae64ee32c81b4cad2d0ad2a995458cd1d71\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_890269acd43c4b4ab5b43ef7ce4058ab\", \"observation_id\": \"obs_6db17650926ead8409463bb8af8eee4b9da6634ae3ea99332f62a16b19abf7d3\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_1d65ad036f8b4b5abaa1b9c82191808a\", \"observation_id\": \"obs_f54da61d909f0dcf9b0af86fbe6c4a055e74638f68739b4983a58ebacae32dc9\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_9d5237a50a204e7a9f24543cd1f9f5e9\", \"observation_id\": \"obs_c5de08aaafba74622af22eefb504fc0d35b0a97e4a40fa4c8f76b4503c2252da\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_fd7df5c185f24fcd9053fa1a7e1fc792\", \"observation_id\": \"obs_7c3c35c7c9741a9c5e99e9ac976a2a2596be87826866d1e5fe214aa719e4b28a\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_921e78b6c95b43e2b78efe3cfb177f2f\", \"observation_id\": \"obs_0eedef9462a27e38d6a054236263c748f45be9a467cd3379abb44bdf1c324710\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_501344bd66ef48b3862c4a77eabc2ecf\", \"observation_id\": \"obs_de1af1880abb702eb2adb8cb239d159d3750c3f6472a0f8d4fd71365389c7148\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_3ade0a82619744ab82b8d57a87fd76d1\", \"observation_id\": \"obs_feea10edc26b17f12a4da7bed24f385f05d4671a8d9546ca387b228f1593395e\", \"state\": \"delivered\"}], \"API_requests\": 0, \"network_calls\": 0}\n",
           "stderr_tail": ""
         }
+      ],
+      "ledger_sha256_after_ack": "a603c6c8d2d0421a1bbb3126163da978bab6ec4ad96ff96284c974f9bd0ccbe8",
+      "ack_observation_ids": [
+        "obs_0eedef9462a27e38d6a054236263c748f45be9a467cd3379abb44bdf1c324710",
+        "obs_17d88f68c55535f1df2939ae85ed68d2ef78799e4426c6e6a7762e6fa19ef69a",
+        "obs_1f66cd36479afa75876244c5b008a598d56d48fb73f313578f53b57ce63615df",
+        "obs_27d09df4c8027469356fe7679d3c6a60deaf9ca219fe21f272c20e1dd65c201e",
+        "obs_2f4a491ebf931e213811d3a5e03cb2ec31d060c9c967a1b2ac1ffb0a7a5d1974",
+        "obs_39a6553f89c6bab1cdc238f0038856c0999d5e152021f22ce83e6d3a882b690e",
+        "obs_3c8a0c1406e27bf8ef750e359727c33215f3991ad19a5e08b4c830298c1a322b",
+        "obs_3dcf126a3a500181754067b582d13d83042ac40e57f0371080560c4158edb8fe",
+        "obs_464c0553b44e75f232a873eb7e1c8f4e95d9ca63824bfbff7eb6a73330403e55",
+        "obs_54b628997f2e55f7c7c82e93ee91b5918c67624e5a72066ed34f767f04f349e0",
+        "obs_670c478809c150e665437492cdef2f831aebab95bdb3d5e6837338ba8d86d039",
+        "obs_6db17650926ead8409463bb8af8eee4b9da6634ae3ea99332f62a16b19abf7d3",
+        "obs_7c3c35c7c9741a9c5e99e9ac976a2a2596be87826866d1e5fe214aa719e4b28a",
+        "obs_878f3a37bb070a85ab79ab7d43fa18813ccbf629717ee006da50ef0bfab78935",
+        "obs_9077ca4ad274b4c94b441e313a7fcec93314a39a718a845a3a30eb483a43c70f",
+        "obs_97d16f24035ea7a97be11c30269560973ac2014ea064811e43bdb4c5905f0a88",
+        "obs_9ba37dbb62cbdbfb00da45be7fefee53c6b3db53a9ff6fb25da84fe8750315d6",
+        "obs_9baa2bd88dd6644135975f1dee1b0e179964c370e7ad2035c464cbe425637442",
+        "obs_9d150544c5a8ab3451a494022e0808a0ddce4280b7c2a7c2f2c795dc2c24a18b",
+        "obs_c5de08aaafba74622af22eefb504fc0d35b0a97e4a40fa4c8f76b4503c2252da",
+        "obs_ca4aef12d2db44e7fd9ec9b4fb89fd1013a917857e4425173ac150d2fa440eb4",
+        "obs_cce3b128f26b0e747796ba434f34fc0a44082844afb4b6b241e9ce446382272f",
+        "obs_d4799fe6e887ba5cc25574dcd23c2b265d9c393a8a3f3c338e6a3362937f5da5",
+        "obs_d8d7816466453a1a5efad58da51786a48ffe8da529d48a686fd0626af4296f1d",
+        "obs_d9480f4db0c8e578255e8d0472c6b13b8ea48d0bf90401d43f3d4eda83fba835",
+        "obs_de1af1880abb702eb2adb8cb239d159d3750c3f6472a0f8d4fd71365389c7148",
+        "obs_e02eb2043a1214f0a0aa0eae06727ae64ee32c81b4cad2d0ad2a995458cd1d71",
+        "obs_f3f9a10c3e4e87a9448cc92f235b6f8a77ae78c5649a290c30e5520a743b770a",
+        "obs_f54da61d909f0dcf9b0af86fbe6c4a055e74638f68739b4983a58ebacae32dc9",
+        "obs_fb3bbeb4f91d7905f31b149a5aa2c72f028563d9f2a0fbcf505b3458df7e55d2",
+        "obs_feea10edc26b17f12a4da7bed24f385f05d4671a8d9546ca387b228f1593395e"
       ]
     },
     {
@@ -899,12 +935,12 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-model-policy",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-model-policy",
             "--config",
-            "/tmp/p3-01e/run3/runs/014-stockqa-model-policy-policy_read/cwd/llm_apis.json"
+            "/tmp/p3-01e/run5/runs/014-stockqa-model-policy-policy_read/cwd/llm_apis.json"
           ],
           "exit_code": 0,
-          "seconds": 0.09,
+          "seconds": 0.12,
           "stdout_tail": "{\"protocol\": \"stockqa.model_policy_response/1.0.0\", \"operation\": \"read\", \"policy\": null, \"revision_sha256\": \"abd2115b491feff4dee3f4fac30499e6014e424ef2dea862c1ed9e0df7a81589\", \"provider_config_refs\": [\"openai\"], \"provider_choices\": [{\"provider_config_ref\": \"openai\", \"model\": \"stub-model-policy\", \"enabled\": true}], \"provider_metadata_available\": true, \"effective\": \"next_run\", \"API_requests\": 0, \"network_calls\": 0}\n",
           "stderr_tail": ""
         }
@@ -940,12 +976,12 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-registered-permissions",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-registered-permissions",
             "--config",
-            "/tmp/p3-01e/run3/runs/015-stockqa-registered-permissions-unregistered_confirmation/admission-config.json"
+            "/tmp/p3-01e/run5/runs/015-stockqa-registered-permissions-unregistered_confirmation/admission-config.json"
           ],
           "exit_code": 2,
-          "seconds": 1.41,
+          "seconds": 2.3,
           "stdout_tail": "{\"protocol\": \"stockqa.registered_permissions_response/1.0.0\", \"error_code\": \"refresh_execution_registered_action_required\", \"API_requests\": 0, \"network_calls\": 0}\n",
           "stderr_tail": ""
         }
@@ -960,7 +996,7 @@
         {
           "name": "exit_zero",
           "ok": true,
-          "detail": "exit=0 stdout=thority.json\", \"owner_config\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/owner-config.json\", \"questions\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/questions.json\"}], \"API_requests\": 0}\n"
+          "detail": "exit=0 stdout=thority.json\", \"owner_config\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/owner-config.json\", \"questions\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/questions.json\"}], \"API_requests\": 0}\n"
         },
         {
           "name": "locations_projected",
@@ -981,14 +1017,14 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-refresh-admission",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-refresh-admission",
             "--config",
-            "/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/admission-config.json",
+            "/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/admission-config.json",
             "--input-locations"
           ],
           "exit_code": 0,
-          "seconds": 1.29,
-          "stdout_tail": "{\"locations\": [{\"manifest\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0/manifest.json\", \"identity_snapshot\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0/identity.json\", \"c06_authority\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0/authority.json\", \"owner_config\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0/owner-config.json\", \"questions\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0/questions.json\"}, {\"manifest\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/manifest.json\", \"identity_snapshot\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/identity.json\", \"c06_authority\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/authority.json\", \"owner_config\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/owner-config.json\", \"questions\": \"/tmp/p3-01e/run3/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/questions.json\"}], \"API_requests\": 0}\n",
+          "seconds": 1.96,
+          "stdout_tail": "{\"locations\": [{\"manifest\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0/manifest.json\", \"identity_snapshot\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0/identity.json\", \"c06_authority\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0/authority.json\", \"owner_config\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0/owner-config.json\", \"questions\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0/questions.json\"}, {\"manifest\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/manifest.json\", \"identity_snapshot\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/identity.json\", \"c06_authority\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/authority.json\", \"owner_config\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/owner-config.json\", \"questions\": \"/tmp/p3-01e/run5/runs/016-stockqa-refresh-admission-input_locations/inputs/subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde/questions.json\"}], \"API_requests\": 0}\n",
           "stderr_tail": ""
         }
       ]
@@ -1028,14 +1064,14 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-refresh-admission",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-refresh-admission",
             "--config",
-            "/tmp/p3-01e/run3/runs/017-stockqa-refresh-admission-confirm_without_owner/admission-config.json",
+            "/tmp/p3-01e/run5/runs/017-stockqa-refresh-admission-confirm_without_owner/admission-config.json",
             "--confirmation-id",
             "rc1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
           ],
           "exit_code": 2,
-          "seconds": 1.46,
+          "seconds": 2.32,
           "stdout_tail": "{\"protocol\": \"stockqa.refresh_admission/1.0.0\", \"status\": \"rejected\", \"reason\": \"refresh_admission_native_or_producer_rejected\", \"handoff_status\": \"rejected\", \"permission_authenticated\": false, \"registered_with_executor\": false, \"dispatch_started\": false, \"API_requests\": 0}\n",
           "stderr_tail": ""
         }
@@ -1071,16 +1107,16 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-refresh-inspect",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-refresh-inspect",
             "--ledger",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite",
             "--policy",
-            "/tmp/p3-01e/run3/runs/018-stockqa-refresh-inspect-policy_route_inspection/budget-policy.json",
+            "/tmp/p3-01e/run5/runs/018-stockqa-refresh-inspect-policy_route_inspection/budget-policy.json",
             "--request",
-            "/tmp/p3-01e/run3/runs/018-stockqa-refresh-inspect-policy_route_inspection/cwd/refresh-request.json"
+            "/tmp/p3-01e/run5/runs/018-stockqa-refresh-inspect-policy_route_inspection/cwd/refresh-request.json"
           ],
           "exit_code": 2,
-          "seconds": 1.35,
+          "seconds": 1.99,
           "stdout_tail": "{\"protocol\": \"stockqa.refresh_inspection/1.0.0\", \"status\": \"rejected\", \"error_code\": \"refresh_executor_inspection_rejected\", \"API_requests\": 0, \"reservation_created\": false}\n",
           "stderr_tail": ""
         }
@@ -1095,7 +1131,7 @@
         {
           "name": "exit_zero",
           "ok": true,
-          "detail": "exit=0 stdout=\"stockqa.owner_control_projection/1.0.0\", \"entity_id\": \"ENT_CONTEXT_FIXTURE\", \"rows\": {\"IQS_01\": {\"work_item_id\": \"WORK_bd1f126212d040c68d52183f655e0012\", \"generation\": 1, \"status\": \"delivered\"}, \"IQS_02\": {\"work_item_id\": \"WORK_ff95543e4d384dfd808c0f63ce149eeb\", \"generation\": 1, \"status\": \"delivered\"}}, \"authority\": \"original_journal_read_not_permission\", \"API_requests\": 0, \"database_writes\": 0}\n"
+          "detail": "exit=0 stdout=\"stockqa.owner_control_projection/1.0.0\", \"entity_id\": \"ENT_CONTEXT_FIXTURE\", \"rows\": {\"IQS_01\": {\"work_item_id\": \"WORK_6050ef0341e9423b8004f2d5e5a66343\", \"generation\": 1, \"status\": \"delivered\"}, \"IQS_02\": {\"work_item_id\": \"WORK_50cc1166e6b54206bed80e95775cc6f1\", \"generation\": 1, \"status\": \"delivered\"}}, \"authority\": \"original_journal_read_not_permission\", \"API_requests\": 0, \"database_writes\": 0}\n"
         },
         {
           "name": "projection_rows",
@@ -1116,17 +1152,17 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-work-decision-inspect",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-work-decision-inspect",
             "--ledger",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite",
             "--policy",
-            "/tmp/p3-01e/run3/runs/019-stockqa-work-decision-inspect-owner_controls_projection/budget-policy.json",
+            "/tmp/p3-01e/run5/runs/019-stockqa-work-decision-inspect-owner_controls_projection/budget-policy.json",
             "--owner-controls",
-            "/tmp/p3-01e/run3/runs/019-stockqa-work-decision-inspect-owner_controls_projection/cwd/owner-controls.json"
+            "/tmp/p3-01e/run5/runs/019-stockqa-work-decision-inspect-owner_controls_projection/cwd/owner-controls.json"
           ],
           "exit_code": 0,
-          "seconds": 1.49,
-          "stdout_tail": "{\"protocol\": \"stockqa.owner_control_projection/1.0.0\", \"entity_id\": \"ENT_CONTEXT_FIXTURE\", \"rows\": {\"IQS_01\": {\"work_item_id\": \"WORK_bd1f126212d040c68d52183f655e0012\", \"generation\": 1, \"status\": \"delivered\"}, \"IQS_02\": {\"work_item_id\": \"WORK_ff95543e4d384dfd808c0f63ce149eeb\", \"generation\": 1, \"status\": \"delivered\"}}, \"authority\": \"original_journal_read_not_permission\", \"API_requests\": 0, \"database_writes\": 0}\n",
+          "seconds": 1.94,
+          "stdout_tail": "{\"protocol\": \"stockqa.owner_control_projection/1.0.0\", \"entity_id\": \"ENT_CONTEXT_FIXTURE\", \"rows\": {\"IQS_01\": {\"work_item_id\": \"WORK_6050ef0341e9423b8004f2d5e5a66343\", \"generation\": 1, \"status\": \"delivered\"}, \"IQS_02\": {\"work_item_id\": \"WORK_50cc1166e6b54206bed80e95775cc6f1\", \"generation\": 1, \"status\": \"delivered\"}}, \"authority\": \"original_journal_read_not_permission\", \"API_requests\": 0, \"database_writes\": 0}\n",
           "stderr_tail": ""
         }
       ]
@@ -1166,16 +1202,16 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-work-decision-inspect",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-work-decision-inspect",
             "--ledger",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite",
             "--policy",
-            "/tmp/p3-01e/run3/runs/020-stockqa-work-decision-inspect-invalid_intent_rejected/budget-policy.json",
+            "/tmp/p3-01e/run5/runs/020-stockqa-work-decision-inspect-invalid_intent_rejected/budget-policy.json",
             "--intent",
-            "/tmp/p3-01e/run3/runs/020-stockqa-work-decision-inspect-invalid_intent_rejected/cwd/bad-intent.json"
+            "/tmp/p3-01e/run5/runs/020-stockqa-work-decision-inspect-invalid_intent_rejected/cwd/bad-intent.json"
           ],
           "exit_code": 2,
-          "seconds": 1.19,
+          "seconds": 2.0,
           "stdout_tail": "{\"protocol\": \"stockqa.work_decision_inspection/1.0.0\", \"status\": \"rejected\", \"error_code\": \"owner_work_read_inspection_rejected\", \"API_requests\": 0, \"database_writes\": 0}\n",
           "stderr_tail": ""
         }
@@ -1216,26 +1252,26 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-work-decision-apply",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-work-decision-apply",
             "--ledger",
-            "/tmp/p3-01e/run3/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite",
+            "/tmp/p3-01e/run5/runs/005-stockqa-with-llm-c06_cold/cwd/quick_scan_work.sqlite",
             "--policy",
-            "/tmp/p3-01e/run3/runs/021-stockqa-work-decision-apply-rejected_without_owner/budget-policy.json",
+            "/tmp/p3-01e/run5/runs/021-stockqa-work-decision-apply-rejected_without_owner/budget-policy.json",
             "--owner-code-root",
-            "/tmp/p3-01e/run3/runs/021-stockqa-work-decision-apply-rejected_without_owner/sw-code",
+            "/tmp/p3-01e/run5/runs/021-stockqa-work-decision-apply-rejected_without_owner/sw-code",
             "--owner-workspace",
-            "/tmp/p3-01e/run3/runs/021-stockqa-work-decision-apply-rejected_without_owner/sw-workspace",
+            "/tmp/p3-01e/run5/runs/021-stockqa-work-decision-apply-rejected_without_owner/sw-workspace",
             "--iqs-code-root",
-            "/tmp/p3-01e/run3/runs/021-stockqa-work-decision-apply-rejected_without_owner/iqs-code",
+            "/tmp/p3-01e/run5/runs/021-stockqa-work-decision-apply-rejected_without_owner/iqs-code",
             "--iqs-release-root",
-            "/tmp/p3-01e/run3/runs/021-stockqa-work-decision-apply-rejected_without_owner/iqs-release",
+            "/tmp/p3-01e/run5/runs/021-stockqa-work-decision-apply-rejected_without_owner/iqs-release",
             "--consumer-id",
             "invest-quick-scan",
             "--confirmation-id",
             "rc2_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
           ],
           "exit_code": 2,
-          "seconds": 1.27,
+          "seconds": 2.46,
           "stdout_tail": "{\"protocol\": \"stockqa.work_decision_apply/1.0.0\", \"status\": \"rejected\", \"error_code\": \"owner_work_apply_rejected\", \"API_requests\": 0, \"dispatch_started\": false}\n",
           "stderr_tail": ""
         }
@@ -1306,20 +1342,20 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-feedback-owner",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-feedback-owner",
             "--observation-dir",
-            "/tmp/p3-01e/run3/runs/003-stockqa-startup_failure_f4/feedback",
+            "/tmp/p3-01e/run5/runs/003-stockqa-startup_failure_f4/feedback",
             "--log-dir",
-            "/tmp/p3-01e/run3/runs/003-stockqa-startup_failure_f4/cwd/logs",
+            "/tmp/p3-01e/run5/runs/003-stockqa-startup_failure_f4/cwd/logs",
             "--run-id",
-            "cli-run-e145c334dd604ef08f03da860a5ca741",
+            "cli-run-32f70446c0ce4cb58136ed2743df7e39",
             "--attempt-id",
-            "cli-invocation-e145c334dd604ef08f03da860a5ca741",
+            "cli-invocation-32f70446c0ce4cb58136ed2743df7e39",
             "runtime-history"
           ],
           "exit_code": 0,
-          "seconds": 0.08,
-          "stdout_tail": "{\"schema\": \"stockqa.runtime_history/1\", \"run_id\": \"cli-run-e145c334dd604ef08f03da860a5ca741\", \"attempt_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"status\": \"available\", \"invocation_status\": \"failed\", \"cost_state\": \"unknown\", \"phases\": [{\"attempt_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"entry\": \"main.py\", \"invocation_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"0cd443322d8273e65cdf055cecc22bd1630b00301887a1b1bdb61042f5c073e3\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"recorded_at\": \"2026-12-01T21:54:51.616113+00:00\", \"references\": {}, \"run_id\": \"cli-run-e145c334dd604ef08f03da860a5ca741\", \"schema\": \"stockqa.runtime_phase/1\", \"stage\": \"cli.started\", \"version\": \"unversioned\"}, {\"attempt_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"entry\": \"main.py\", \"exit_code\": 1, \"invocation_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"recorded_at\": \"2026-12-01T21:54:51.642769+00:00\", \"references\": {}, \"run_id\": \"cli-run-e145c334dd604ef08f03da860a5ca741\", \"schema\": \"stockqa.runtime_phase/1\", \"stage\": \"cli.exited\", \"version\": \"unversioned\"}], \"failures\": [{\"cost_state\": \"unknown\", \"diagnostic\": {\"chain\": [{\"frames\": [{\"file\": \"basic_runner.py\", \"function\": \"run\", \"line\": 66}, {\"file\": \"config_manager.py\", \"function\": \"load_questions\", \"line\": 42}], \"module\": \"src.core.exceptions\", \"parent\": null, \"relation\": \"raised\", \"type\": \"ProjectFileNotFoundError\"}], \"entry\": \"main.py\", \"error_type\": \"ProjectFileNotFoundError\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"0cd443322d8273e65cdf055cecc22bd1630b00301887a1b1bdb61042f5c073e3\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"references\": {\"attempt_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"invocation_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"run_id\": \"cli-run-e145c334dd604ef08f03da860a5ca741\"}, \"root_type\": \"ProjectFileNotFoundError\", \"stage\": \"basic.run\"}, \"job_status\": \"failed\", \"observation\": {\"actual\": \"execution_failed\", \"attempt_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"check_id\": \"execution-outcome\", \"details_ref\": \"stockqa-failure-diagnostic/1/1253f9df69e044e9ab2718eca1dec3a7#e5ae5a2a55d6c69d195335040274bb819de6d4f1f3e783eb385ee98820d3fc93\", \"disposition\": \"deviation\", \"evidence_ref\": \"stockqa-invocation/1/1253f9df69e044e9ab2718eca1dec3a7\", \"expected\": \"completed\", \"issue_key\": \"stockqa-execution-failed\", \"origin_owner\": \"stockqa\", \"owner\": \"stockqa\", \"run_id\": \"cli-run-e145c334dd604ef08f03da860a5ca741\", \"schema_version\": \"feedback-observation/1\", \"step_id\": \"basic.run/invocation/1253f9df69e044e9ab2718eca1dec3a7\", \"version\": \"unversioned\"}, \"recorded_at\": \"2026-12-01T21:54:51.623441+00:00\"}]}\n",
+          "seconds": 0.11,
+          "stdout_tail": "{\"schema\": \"stockqa.runtime_history/1\", \"run_id\": \"cli-run-32f70446c0ce4cb58136ed2743df7e39\", \"attempt_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"status\": \"available\", \"invocation_status\": \"failed\", \"cost_state\": \"unknown\", \"phases\": [{\"attempt_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"entry\": \"main.py\", \"invocation_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"f7111104ae61c278643402d0de4c81f7d86eddab53589a48863c3851bfe87ce7\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"recorded_at\": \"2026-12-01T22:35:19.295459+00:00\", \"references\": {}, \"run_id\": \"cli-run-32f70446c0ce4cb58136ed2743df7e39\", \"schema\": \"stockqa.runtime_phase/1\", \"stage\": \"cli.started\", \"version\": \"unversioned\"}, {\"attempt_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"entry\": \"main.py\", \"exit_code\": 1, \"invocation_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"recorded_at\": \"2026-12-01T22:35:19.334898+00:00\", \"references\": {}, \"run_id\": \"cli-run-32f70446c0ce4cb58136ed2743df7e39\", \"schema\": \"stockqa.runtime_phase/1\", \"stage\": \"cli.exited\", \"version\": \"unversioned\"}], \"failures\": [{\"cost_state\": \"unknown\", \"diagnostic\": {\"chain\": [{\"frames\": [{\"file\": \"basic_runner.py\", \"function\": \"run\", \"line\": 66}, {\"file\": \"config_manager.py\", \"function\": \"load_questions\", \"line\": 42}], \"module\": \"src.core.exceptions\", \"parent\": null, \"relation\": \"raised\", \"type\": \"ProjectFileNotFoundError\"}], \"entry\": \"main.py\", \"error_type\": \"ProjectFileNotFoundError\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"f7111104ae61c278643402d0de4c81f7d86eddab53589a48863c3851bfe87ce7\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"references\": {\"attempt_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"invocation_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"run_id\": \"cli-run-32f70446c0ce4cb58136ed2743df7e39\"}, \"root_type\": \"ProjectFileNotFoundError\", \"stage\": \"basic.run\"}, \"job_status\": \"failed\", \"observation\": {\"actual\": \"execution_failed\", \"attempt_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"check_id\": \"execution-outcome\", \"details_ref\": \"stockqa-failure-diagnostic/1/7e70a503264d49e3986a66fe98c85317#fe709b4dcd1ece66c3c2a422d4a388caf0ebd288fbfbfce3178846815aa7ac86\", \"disposition\": \"deviation\", \"evidence_ref\": \"stockqa-invocation/1/7e70a503264d49e3986a66fe98c85317\", \"expected\": \"completed\", \"issue_key\": \"stockqa-execution-failed\", \"origin_owner\": \"stockqa\", \"owner\": \"stockqa\", \"run_id\": \"cli-run-32f70446c0ce4cb58136ed2743df7e39\", \"schema_version\": \"feedback-observation/1\", \"step_id\": \"basic.run/invocation/7e70a503264d49e3986a66fe98c85317\", \"version\": \"unversioned\"}, \"recorded_at\": \"2026-12-01T22:35:19.307820+00:00\"}]}\n",
           "stderr_tail": ""
         }
       ]
@@ -1343,7 +1379,7 @@
         {
           "name": "triage_carries_original_evidence",
           "ok": true,
-          "detail": "stockqa-invocation/1/1253f9df69e044e9ab2718eca1dec3a7"
+          "detail": "stockqa-invocation/1/7e70a503264d49e3986a66fe98c85317"
         },
         {
           "name": "triage_original_diagnostic",
@@ -1374,29 +1410,29 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-feedback-owner",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-feedback-owner",
             "--observation-dir",
-            "/tmp/p3-01e/run3/runs/003-stockqa-startup_failure_f4/feedback",
+            "/tmp/p3-01e/run5/runs/003-stockqa-startup_failure_f4/feedback",
             "--state",
-            "/tmp/p3-01e/run3/runs/023-stockqa-feedback-owner-triage_and_get_action/feedback-state.sqlite",
+            "/tmp/p3-01e/run5/runs/023-stockqa-feedback-owner-triage_and_get_action/feedback-state.sqlite",
             "triage"
           ],
           "exit_code": 0,
-          "seconds": 0.1,
-          "stdout_tail": "{\"result\": {\"decision\": \"needs_evidence\", \"issue_ref\": \"stockqa-invocation/1/1253f9df69e044e9ab2718eca1dec3a7\", \"evidence_ref\": \"stockqa-invocation/1/1253f9df69e044e9ab2718eca1dec3a7\", \"diagnostic\": {\"chain\": [{\"frames\": [{\"file\": \"basic_runner.py\", \"function\": \"run\", \"line\": 66}, {\"file\": \"config_manager.py\", \"function\": \"load_questions\", \"line\": 42}], \"module\": \"src.core.exceptions\", \"parent\": null, \"relation\": \"raised\", \"type\": \"ProjectFileNotFoundError\"}], \"entry\": \"main.py\", \"error_type\": \"ProjectFileNotFoundError\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"0cd443322d8273e65cdf055cecc22bd1630b00301887a1b1bdb61042f5c073e3\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"references\": {\"attempt_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"invocation_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"run_id\": \"cli-run-e145c334dd604ef08f03da860a5ca741\"}, \"root_type\": \"ProjectFileNotFoundError\", \"stage\": \"basic.run\"}}}\n",
+          "seconds": 0.13,
+          "stdout_tail": "{\"result\": {\"decision\": \"needs_evidence\", \"issue_ref\": \"stockqa-invocation/1/7e70a503264d49e3986a66fe98c85317\", \"evidence_ref\": \"stockqa-invocation/1/7e70a503264d49e3986a66fe98c85317\", \"diagnostic\": {\"chain\": [{\"frames\": [{\"file\": \"basic_runner.py\", \"function\": \"run\", \"line\": 66}, {\"file\": \"config_manager.py\", \"function\": \"load_questions\", \"line\": 42}], \"module\": \"src.core.exceptions\", \"parent\": null, \"relation\": \"raised\", \"type\": \"ProjectFileNotFoundError\"}], \"entry\": \"main.py\", \"error_type\": \"ProjectFileNotFoundError\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"f7111104ae61c278643402d0de4c81f7d86eddab53589a48863c3851bfe87ce7\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"references\": {\"attempt_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"invocation_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"run_id\": \"cli-run-32f70446c0ce4cb58136ed2743df7e39\"}, \"root_type\": \"ProjectFileNotFoundError\", \"stage\": \"basic.run\"}}}\n",
           "stderr_tail": ""
         },
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/stockqa-feedback-owner",
+            "/tmp/p3-01e/run5/venv-install/bin/stockqa-feedback-owner",
             "--state",
-            "/tmp/p3-01e/run3/runs/023-stockqa-feedback-owner-triage_and_get_action/feedback-state.sqlite",
+            "/tmp/p3-01e/run5/runs/023-stockqa-feedback-owner-triage_and_get_action/feedback-state.sqlite",
             "get-action",
-            "26bb8a3d9de32798f740a86f33a6ce3785e465a6c127147fb05256968d625a15"
+            "a2110fb434a14db6e2f4c98d70b9f9d0c385808d49da8733fda23cca6198758f"
           ],
           "exit_code": 0,
-          "seconds": 0.08,
-          "stdout_tail": "{\"receipt\": {\"request\": {\"action_id\": \"26bb8a3d9de32798f740a86f33a6ce3785e465a6c127147fb05256968d625a15\", \"kind\": \"triage\", \"method\": \"submit\", \"owner\": \"stockqa\", \"payload\": {\"observation\": {\"actual\": \"execution_failed\", \"attempt_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"check_id\": \"execution-outcome\", \"details_ref\": \"stockqa-failure-diagnostic/1/1253f9df69e044e9ab2718eca1dec3a7#e5ae5a2a55d6c69d195335040274bb819de6d4f1f3e783eb385ee98820d3fc93\", \"disposition\": \"deviation\", \"evidence_ref\": \"stockqa-invocation/1/1253f9df69e044e9ab2718eca1dec3a7\", \"expected\": \"completed\", \"issue_key\": \"stockqa-execution-failed\", \"origin_owner\": \"stockqa\", \"owner\": \"stockqa\", \"run_id\": \"cli-run-e145c334dd604ef08f03da860a5ca741\", \"schema_version\": \"feedback-observation/1\", \"step_id\": \"basic.run/invocation/1253f9df69e044e9ab2718eca1dec3a7\", \"version\": \"unversioned\"}}, \"request_digest\": \"67ed90f4eefa7a51db620c95ecc2631e0e420c86c81cce32e2976751b517ba64\", \"schema_version\": \"feedback-action/1\"}, \"result\": {\"decision\": \"needs_evidence\", \"diagnostic\": {\"chain\": [{\"frames\": [{\"file\": \"basic_runner.py\", \"function\": \"run\", \"line\": 66}, {\"file\": \"config_manager.py\", \"function\": \"load_questions\", \"line\": 42}], \"module\": \"src.core.exceptions\", \"parent\": null, \"relation\": \"raised\", \"type\": \"ProjectFileNotFoundError\"}], \"entry\": \"main.py\", \"error_type\": \"ProjectFileNotFoundError\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"0cd443322d8273e65cdf055cecc22bd1630b00301887a1b1bdb61042f5c073e3\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"references\": {\"attempt_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"invocation_id\": \"cli-invocation-e145c334dd604ef08f03da860a5ca741\", \"run_id\": \"cli-run-e145c334dd604ef08f03da860a5ca741\"}, \"root_type\": \"ProjectFileNotFoundError\", \"stage\": \"basic.run\"}, \"evidence_ref\": \"stockqa-invocation/1/1253f9df69e044e9ab2718eca1dec3a7\", \"issue_ref\": \"stockqa-invocation/1/1253f9df69e044e9ab2718eca1dec3a7\"}}}\n",
+          "seconds": 0.11,
+          "stdout_tail": "{\"receipt\": {\"request\": {\"action_id\": \"a2110fb434a14db6e2f4c98d70b9f9d0c385808d49da8733fda23cca6198758f\", \"kind\": \"triage\", \"method\": \"submit\", \"owner\": \"stockqa\", \"payload\": {\"observation\": {\"actual\": \"execution_failed\", \"attempt_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"check_id\": \"execution-outcome\", \"details_ref\": \"stockqa-failure-diagnostic/1/7e70a503264d49e3986a66fe98c85317#fe709b4dcd1ece66c3c2a422d4a388caf0ebd288fbfbfce3178846815aa7ac86\", \"disposition\": \"deviation\", \"evidence_ref\": \"stockqa-invocation/1/7e70a503264d49e3986a66fe98c85317\", \"expected\": \"completed\", \"issue_key\": \"stockqa-execution-failed\", \"origin_owner\": \"stockqa\", \"owner\": \"stockqa\", \"run_id\": \"cli-run-32f70446c0ce4cb58136ed2743df7e39\", \"schema_version\": \"feedback-observation/1\", \"step_id\": \"basic.run/invocation/7e70a503264d49e3986a66fe98c85317\", \"version\": \"unversioned\"}}, \"request_digest\": \"44a8fc1070689bc256e67e27e78d1133d6d1e6394531440a6042b124bf4b0d37\", \"schema_version\": \"feedback-action/1\"}, \"result\": {\"decision\": \"needs_evidence\", \"diagnostic\": {\"chain\": [{\"frames\": [{\"file\": \"basic_runner.py\", \"function\": \"run\", \"line\": 66}, {\"file\": \"config_manager.py\", \"function\": \"load_questions\", \"line\": 42}], \"module\": \"src.core.exceptions\", \"parent\": null, \"relation\": \"raised\", \"type\": \"ProjectFileNotFoundError\"}], \"entry\": \"main.py\", \"error_type\": \"ProjectFileNotFoundError\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"f7111104ae61c278643402d0de4c81f7d86eddab53589a48863c3851bfe87ce7\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"references\": {\"attempt_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"invocation_id\": \"cli-invocation-32f70446c0ce4cb58136ed2743df7e39\", \"run_id\": \"cli-run-32f70446c0ce4cb58136ed2743df7e39\"}, \"root_type\": \"ProjectFileNotFoundError\", \"stage\": \"basic.run\"}, \"evidence_ref\": \"stockqa-invocation/1/7e70a503264d49e3986a66fe98c85317\", \"issue_ref\": \"stockqa-invocation/1/7e70a503264d49e3986a66fe98c85317\"}}}\n",
           "stderr_tail": ""
         }
       ]
@@ -1410,12 +1446,12 @@
         {
           "name": "exit_zero",
           "ok": true,
-          "detail": "exit=0 stderr=INFO    -  Cleaning site directory\nINFO    -  Building documentation to directory: /tmp/p3-01e/run3/runs/024-docs-build-real_site_build/cwd/site\nINFO    -  Documentation built in 0.06 seconds\n"
+          "detail": "exit=0 stderr=INFO    -  Cleaning site directory\nINFO    -  Building documentation to directory: /tmp/p3-01e/run5/runs/024-docs-build-real_site_build/cwd/site\nINFO    -  Documentation built in 0.09 seconds\n"
         },
         {
           "name": "site_built",
           "ok": true,
-          "detail": "/tmp/p3-01e/run3/runs/024-docs-build-real_site_build/cwd/site/index.html"
+          "detail": "/tmp/p3-01e/run5/runs/024-docs-build-real_site_build/cwd/site/index.html"
         },
         {
           "name": "guard_installed",
@@ -1431,12 +1467,12 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/docs-build"
+            "/tmp/p3-01e/run5/venv-install/bin/docs-build"
           ],
           "exit_code": 0,
-          "seconds": 0.31,
+          "seconds": 0.45,
           "stdout_tail": "",
-          "stderr_tail": "INFO    -  Cleaning site directory\nINFO    -  Building documentation to directory: /tmp/p3-01e/run3/runs/024-docs-build-real_site_build/cwd/site\nINFO    -  Documentation built in 0.06 seconds\n"
+          "stderr_tail": "INFO    -  Cleaning site directory\nINFO    -  Building documentation to directory: /tmp/p3-01e/run5/runs/024-docs-build-real_site_build/cwd/site\nINFO    -  Documentation built in 0.09 seconds\n"
         }
       ]
     },
@@ -1477,7 +1513,7 @@
         {
           "name": "installed_exit_contract",
           "ok": true,
-          "detail": "exit=1 output='=================\\nStockQAbyLLM - Security Scan\\n============================================================\\n\\nError: /tmp/p3-01e/run3/venv-install/lib/python3.12/site-packages/pyproject.toml not found\\n'"
+          "detail": "exit=1 output='=================\\nStockQAbyLLM - Security Scan\\n============================================================\\n\\nError: /tmp/p3-01e/run5/venv-install/lib/python3.12/site-packages/pyproject.toml not found\\n'"
         },
         {
           "name": "guard_installed",
@@ -1493,11 +1529,11 @@
       "runs": [
         {
           "argv": [
-            "/tmp/p3-01e/run3/venv-install/bin/security-scan"
+            "/tmp/p3-01e/run5/venv-install/bin/security-scan"
           ],
           "exit_code": 1,
-          "seconds": 0.04,
-          "stdout_tail": "============================================================\nStockQAbyLLM - Security Scan\n============================================================\n\nError: /tmp/p3-01e/run3/venv-install/lib/python3.12/site-packages/pyproject.toml not found\n",
+          "seconds": 0.06,
+          "stdout_tail": "============================================================\nStockQAbyLLM - Security Scan\n============================================================\n\nError: /tmp/p3-01e/run5/venv-install/lib/python3.12/site-packages/pyproject.toml not found\n",
           "stderr_tail": ""
         }
       ]
@@ -1508,19 +1544,19 @@
       "id": "PROD-security-scan-installed-path",
       "severity": "P2",
       "description": "security-scan resolves pyproject.toml relative to the installed package instead of the caller's project, so an installed run can never find it.",
-      "evidence": "============================================================\nStockQAbyLLM - Security Scan\n============================================================\n\nError: /tmp/p3-01e/run3/venv-install/lib/python3.12/site-packages/pyproject.toml not found\n"
+      "evidence": "============================================================\nStockQAbyLLM - Security Scan\n============================================================\n\nError: /tmp/p3-01e/run5/venv-install/lib/python3.12/site-packages/pyproject.toml not found\n"
     }
   ],
   "notes": [],
   "phase_outputs": {
     "source": {
       "sha": "7773f770ae84824d264aefe318e7fab34a84fc5b",
-      "dir": "/tmp/p3-01e/run3/src",
+      "dir": "/tmp/p3-01e/run5/src",
       "reused": true
     },
     "build": {
       "wheel": "stockqabyllm-0.1.0-py3-none-any.whl",
-      "sha256": "06976da5a61e13ac1dfa1f510ed52df4b135d259bbe2a767341d05611e5872d3",
+      "sha256": "a12776ad43e4cbc3e9b192c7726a3b49274d95c2a9fee8c6515a12a36f8848c0",
       "entry_points": "[console_scripts]\ndocs-build = mkdocs.__main__:build_command\ndocs-serve = mkdocs.__main__:serve_command\nsecurity-scan = scripts.security_scan:main\nstockqa = src.cli.entrypoints:stockqa\nstockqa-basic = src.cli.entrypoints:stockqa_basic\nstockqa-continuation-bank = src.utils.quick_scan_continuation_bank_cli:main\nstockqa-delivery-control = src.utils.quick_scan_delivery_control_cli:main\nstockqa-delivery-scope = src.utils.quick_scan_delivery_scope_cli:main\nstockqa-execution-inspect = src.utils.quick_scan_execution_inspect_cli:main\nstockqa-feedback-owner = src.utils.quick_scan_feedback_owner:main\nstockqa-llm = src.cli.entrypoints:stockqa_llm\nstockqa-model-policy = src.utils.quick_scan_model_policy_cli:main\nstockqa-refresh-admission = src.utils.quick_scan_refresh_admission_cli:main\nstockqa-refresh-inspect = src.utils.quick_scan_refresh_inspect_cli:main\nstockqa-registered-permissions = src.utils.quick_scan_registered_permissions_cli:main\nstockqa-with-llm = src.cli.entrypoints:stockqa_with_llm\nstockqa-work-decision-apply = src.utils.quick_scan_work_decision_apply_cli:main\nstockqa-work-decision-inspect = src.utils.quick_scan_work_decision_inspect_cli:main\n",
       "file_count": 230,
       "packaging_defects": []
@@ -1537,7 +1573,7 @@
         "mkdocstrings-python==2.0.9",
         "pymdown-extensions==12.1"
       ],
-      "dir": "/tmp/p3-01e/run3/wheelhouse",
+      "dir": "/tmp/p3-01e/run5/wheelhouse",
       "files": {
         "aiohappyeyeballs-2.7.1-py3-none-any.whl": "9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472",
         "aiohttp-3.14.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl": "20f085697d7e911f1f73c43ed03fafbed1e7121797e2eb5428efa80398060584",
@@ -1593,7 +1629,7 @@
         "rfc3987_syntax-1.1.0-py3-none-any.whl": "6c3d97604e4c5ce9f714898e05401a0445a641cfa276432b0a648c80856f6a3f",
         "rpds_py-2026.9.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "addeda51556dac7c1a2f14cda62db8b621cd12afba3091d03a96c72932387eab",
         "six-1.17.0-py2.py3-none-any.whl": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
-        "stockqabyllm-0.1.0-py3-none-any.whl": "06976da5a61e13ac1dfa1f510ed52df4b135d259bbe2a767341d05611e5872d3",
+        "stockqabyllm-0.1.0-py3-none-any.whl": "a12776ad43e4cbc3e9b192c7726a3b49274d95c2a9fee8c6515a12a36f8848c0",
         "typing_extensions-4.16.0-py3-none-any.whl": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
         "tzdata-2026.6-py2.py3-none-any.whl": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
         "uri_template-1.3.0-py3-none-any.whl": "a44a133ea12d44a0c0f06d7d42a52d71282e77e2f937d8abd5655b8d56fc1363",
@@ -1627,7 +1663,8 @@
         "mkdocstrings[python]==1.0.6; extra == \"docs\"",
         "mkdocstrings-python==2.0.9; extra == \"docs\"",
         "pymdown-extensions==12.1; extra == \"docs\""
-      ]
+      ],
+      "metadata_contract_verified": true
     },
     "install": {
       "spec": "StockQAbyLLM[docs]==0.1.0"
@@ -1720,8 +1757,8 @@
         "stockqa-work-decision-inspect"
       ],
       "record_hashes_verified": true,
-      "import_probe": "/tmp/p3-01e/run3/venv-install/lib/python3.12/site-packages/src/cli/entrypoints.py",
-      "site_dir": "/tmp/p3-01e/run3/venv-install/lib/python3.12/site-packages"
+      "import_probe": "/tmp/p3-01e/run5/venv-install/lib/python3.12/site-packages/src/cli/entrypoints.py",
+      "site_dir": "/tmp/p3-01e/run5/venv-install/lib/python3.12/site-packages"
     },
     "cases": {
       "coverage": {

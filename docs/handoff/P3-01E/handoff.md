@@ -17,9 +17,10 @@
 
 ## 实际执行结果
 
-- **Windows 11（Python 3.13.9）**：源码隔离 → 独立构建 wheel `aadc091570b1…` → wheelhouse 62 个依赖 → `--no-index` 安装 `[docs]` extra 共 63 发行版 → 全部溯源自本次安装、RECORD 全量重哈希通过、版本绑定 0.1.0 → 26 用例（18 命令全量真实业务行为）全部通过。
-- **Linux（WSL2 Ubuntu，Python 3.12.3）**：同一源码 SHA 的隔离源码树 → 同一流程 → wheel `06976da5a61e…` → 63 发行版验真 → 26 用例全部通过。
-- 测试目录恢复：两平台的验收临时目录（`C:/Temp/s6a/acc-final3-win`、`/tmp/p3-01e/run3`）由 `--keep` 保留供复查，回执 `restored_dirs` 如实记录；未加 `--keep` 的运行会自动清理。
+- **Windows 11（Python 3.13.9）**：源码隔离（`--source-sha 7773f770…` 钉住卡面基线）→ 独立构建 wheel `3a07057d31e4…` → wheelhouse 62 个依赖 → `--no-index` 安装 `[docs]` extra 共 63 发行版 → 全部溯源自本次安装、wheel 元数据与 pyproject 契约逐一断言、RECORD 全量重哈希通过、版本绑定 0.1.0 → 26 用例（18 命令全量真实业务行为）全部通过。
+- **Linux（WSL2 Ubuntu，Python 3.12.3）**：同一基线 SHA 的隔离源码树 → 同一流程 → wheel `a12776ad43e4…` → 63 发行版验真 → 26 用例全部通过。
+- 测试目录恢复：两平台的验收临时目录（`C:/Temp/s6a/acc-final5-win`、`/tmp/p3-01e/run5`）由 `--keep` 保留供复查，回执 `restored_dirs` 如实记录；未加 `--keep` 的运行会自动清理。
+- 共享文件按既有交接惯例最小增补（先例：QA-C06-02 lane 与 B01-b pilot lanes）：`.gitignore` 追加本卡 handoff 机器回执的 3 条反排除；`.secrets.baseline` 登记本卡 3 个含 SHA-256 哈希的 JSON（136 条，全部为内容哈希非凭据）。pyproject、CI 配置、src/ 与其他在途测试零改动。
 - 全程零真实供应商、零生产目录：子进程 audit hook 拒绝并记录所有非回环网络事件（docs-serve 仅允许 127.0.0.1:8000），LLM HTTP 边界以进程内合成 stub 替换并记录发送，费用状态按原行为如实记录（启动失败=unknown，CLI 本地阶段=not_applicable）。
 
 ## 命令清单与结果（18/18）
@@ -54,5 +55,5 @@
 
 ## 本卡边界（未触碰）
 
-- 工作树、运行源码、打包清单（pyproject）、CI 配置、其他在途测试：未修改任何既有文件（仅新增上述交付物）。
+- 工作树、运行源码（src/）、打包清单（pyproject）、CI 配置、其他在途测试：零修改。新增交付物之外仅按既有 handoff 惯例增补 `.gitignore` 反排除与 `.secrets.baseline` 登记（见上文）。
 - 三组件 owner 运行时相关的完整 apply/admit 成功路径（P3-01D/IQS 域）、外部 operation 注册的 found=true 投影、15-of-15 日志覆盖全矩阵：按 M10 表保持其既有 owner 契约，本卡未重叠。

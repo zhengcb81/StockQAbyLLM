@@ -241,11 +241,20 @@ if STUB_MODE in {"c06", "legacy"}:
 # Driver
 # --------------------------------------------------------------------------
 class Driver:
-    def __init__(self, repo_root: Path, out_dir: Path, *, keep: bool, extras: list[str]):
+    def __init__(
+        self,
+        repo_root: Path,
+        out_dir: Path,
+        *,
+        keep: bool,
+        extras: list[str],
+        source_sha: str | None = None,
+    ):
         self.repo_root = repo_root.resolve()
         self.out_dir = out_dir.resolve()
         self.keep = keep
         self.extras = extras
+        self.source_sha_override = source_sha
         self.started = now_iso()
         self.phases_done: dict[str, object] = {}
         self.cases: list[dict] = []
@@ -374,7 +383,13 @@ class Driver:
             log(f"source reused at {self.src_dir} (SHA {self.source_sha[:12]})")
             return
         self.published_commands = read_published_commands(self.repo_root)
-        head = git(self.repo_root, ["rev-parse", "HEAD"]).strip()
+        if self.source_sha_override is not None:
+            head = self.source_sha_override
+            if re.fullmatch(r"[0-9a-f]{40,64}", head) is None:
+                raise RuntimeError(f"--source-sha is not a full commit SHA: {head}")
+            git(self.repo_root, ["cat-file", "-e", f"{head}^{{commit}}"])
+        else:
+            head = git(self.repo_root, ["rev-parse", "HEAD"]).strip()
         archive = self.out_dir / "source.tar"
         git(self.repo_root, ["archive", "--format=tar", "--output", str(archive), head])
         src_dir = self.out_dir / "src"
@@ -502,18 +517,23 @@ class Driver:
         shutil.copy2(self.wheel_path, wheelhouse / self.wheel_path.name)
         manifest = {p.name: sha256_file(p) for p in sorted(wheelhouse.glob("*")) if p.is_file()}
         self.wheelhouse = wheelhouse
-        # The wheel's own Requires-Dist must agree with the pyproject contract.
+        # The wheel's own metadata must agree with the pyproject contract:
+        # name, version, every base dependency, and every selected extra.
         metadata = wheel_metadata(self.wheel_path)
         declared_wheel_deps = [
             line.split(":", 1)[1].strip()
             for line in metadata.splitlines()
             if line.startswith("Requires-Dist:")
         ]
+        metadata_errors = wheel_metadata_contract_errors(metadata, self.repo_root, self.extras)
+        if metadata_errors:
+            raise RuntimeError(f"wheel metadata contract mismatch: {metadata_errors}")
         self.phases_done["wheelhouse"] = {
             "requirements": spec_lines,
             "dir": str(wheelhouse),
             "files": manifest,
             "wheel_requires_dist": declared_wheel_deps,
+            "metadata_contract_verified": True,
         }
         log(f"wheelhouse resolved {len(manifest)} distributions (offline install source)")
 
@@ -1389,6 +1409,8 @@ def case_c06_cold(driver, entry, root, cwd, owned, fixtures, shared):
             json.dumps(sorted({row[2] for row in rows})),
         )
         shared["ledger"] = files["ledger"]
+        # Preserve the real ledger's identity for the handoff receipt.
+        entry["ledger_sha256"] = sha256_file(files["ledger"])
     sends = owned / "http-stub-sends.jsonl"
     if driver.check(entry, "stub_sends", sends.is_file(), "send ledger"):
         ids = {
@@ -1599,6 +1621,7 @@ def case_execution_inspect(driver, entry, root, cwd, owned, shared):
         isinstance(request["observations"][0]["subject_ref"], dict),
         "frozen pre-dispatch receipt carries the original subject_ref",
     )
+    entry["frozen_ledger_sha256"] = frozen["ledger_sha256"]
     request_file = cwd / "inspect-request.json"
     request_file.write_text(json.dumps(request, ensure_ascii=False), encoding="utf-8")
     env = driver.child_env(owned, stub=None)
@@ -1889,6 +1912,8 @@ def case_delivery_control_ack(driver, entry, root, cwd, owned, shared):
             json.dumps(sorted({row[2] for row in after})),
         )
         shared["ledger_after_ack"] = ledger_hash(ledger)
+        entry["ledger_sha256_after_ack"] = sha256_file(ledger)
+        entry["ack_observation_ids"] = sorted(shared["delivery_mapping"])
     return env
 
 
@@ -2742,6 +2767,54 @@ def wheel_metadata(wheel_path: Path) -> str:
         return archive.read(f"{prefix}/METADATA").decode("utf-8")
 
 
+def wheel_metadata_contract_errors(metadata: str, repo_root: Path, extras: list[str]) -> list[str]:
+    """Compare the wheel METADATA against pyproject's published contract."""
+    import tomllib
+
+    data = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+    errors = []
+    name = next(
+        (
+            line.split(":", 1)[1].strip()
+            for line in metadata.splitlines()
+            if line.startswith("Name:")
+        ),
+        None,
+    )
+    version = next(
+        (
+            line.split(":", 1)[1].strip()
+            for line in metadata.splitlines()
+            if line.startswith("Version:")
+        ),
+        None,
+    )
+    if name != data["project"]["name"]:
+        errors.append(f"name {name!r} != pyproject {data['project']['name']!r}")
+    if version != str(data["project"]["version"]):
+        errors.append(f"version {version!r} != pyproject {str(data['project']['version'])!r}")
+    lines = [line.strip() for line in metadata.splitlines() if line.startswith("Requires-Dist:")]
+    declared = [line.split(":", 1)[1].strip() for line in lines]
+    base = list(data["project"].get("dependencies", []))
+    unconditional = [dep for dep in declared if "extra ==" not in dep]
+    if sorted(unconditional) != sorted(base):
+        errors.append(
+            f"base dependencies differ: pyproject={sorted(base)} wheel={sorted(unconditional)}"
+        )
+    extra_requires = data["project"].get("optional-dependencies", {})
+    for extra in extras:
+        expected = extra_requires.get(extra, [])
+        marked = {
+            dep.split(";")[0].strip(): dep.split(";", 1)[1].strip() if ";" in dep else ""
+            for dep in declared
+            if f'extra == "{extra}"' in dep
+        }
+        for dep in expected:
+            if marked.get(dep) != f'extra == "{extra}"':
+                errors.append(f"extra {extra} dependency {dep!r} missing or mis-marked")
+    return errors
+
+
 # --------------------------------------------------------------------------
 # Entry
 # --------------------------------------------------------------------------
@@ -2761,6 +2834,10 @@ def main() -> int:
         choices=["all", "source", "build", "wheelhouse", "install", "verify", "cases"],
         help="run only these phases (repeatable; default: all)",
     )
+    parser.add_argument(
+        "--source-sha",
+        help="pin the archived source to this full commit SHA instead of HEAD",
+    )
     args = parser.parse_args()
     out_dir = args.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -2769,6 +2846,7 @@ def main() -> int:
         out_dir,
         keep=args.keep,
         extras=[name.strip() for name in args.extras.split(",") if name.strip()],
+        source_sha=args.source_sha,
     )
     phases = args.phase or ["all"]
     if "all" in phases:

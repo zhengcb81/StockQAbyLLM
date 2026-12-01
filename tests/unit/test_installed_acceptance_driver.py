@@ -129,3 +129,34 @@ def test_case_plan_covers_every_published_command():
     commands = driver.read_published_commands(REPO_ROOT)
     for name in commands:
         assert f'"{name}"' in source, f"no case registered for {name}"
+
+
+def test_wheel_metadata_contract_checker_accepts_a_faithful_metadata_document():
+    import zipfile
+
+    wheel_path = sorted((REPO_ROOT / "..").glob("*/dist/*.whl"))
+    metadata = None
+    for candidate in wheel_path:
+        with zipfile.ZipFile(candidate) as archive:
+            names = archive.namelist()
+            prefix = next((n.split("/")[0] for n in names if ".dist-info/METADATA" in n), None)
+            if prefix:
+                metadata = archive.read(f"{prefix}/METADATA").decode("utf-8")
+                break
+    if metadata is None:
+        pytest.skip("no built wheel available; run the acceptance driver first")
+    assert driver.wheel_metadata_contract_errors(metadata, REPO_ROOT, ["docs", "dev"]) == []
+
+
+def test_wheel_metadata_contract_checker_rejects_a_drifted_contract():
+    requires, extras = driver.read_dependency_contract(REPO_ROOT)
+    drifted_base = ["httpx>=0.25.0", "requests>=2.31.0"]  # missing aiohttp/jsonschema
+    drifted = ["Name: FakePackage\n", "Version: 9.9.9\n"]
+    drifted += [f"Requires-Dist: {dep}\n" for dep in drifted_base]
+    document = "".join(drifted)
+    errors = driver.wheel_metadata_contract_errors(document, REPO_ROOT, ["docs"])
+    assert any("name" in error for error in errors)
+    assert any("version" in error for error in errors)
+    assert any("base dependencies differ" in error for error in errors)
+    assert any("extra docs dependency" in error for error in errors)
+    assert extras  # the contract reader supplies the expected extra sets

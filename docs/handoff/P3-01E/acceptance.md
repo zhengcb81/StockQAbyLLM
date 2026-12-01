@@ -8,8 +8,11 @@
 
 | 平台 | Python | wheel SHA-256（前16） | 安装发行版 | 版本绑定 | RECORD 校验 | 导入探针 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Windows 11 | 3.13.9 | `aadc091570b18840` | 63 | 0.1.0 ✓ | 全部 63 个发行版 ✓ | site-packages/src/cli/entrypoints.py |
-| Linux（WSL2 Ubuntu） | 3.12.3 | `06976da5a61e13ac` | 63 | 0.1.0 ✓ | 全部 63 个发行版 ✓ | /…/lib/python3.12/site-packages/src/cli/entrypoints.py |
+| Windows 11 | 3.13.9 | `3a07057d31e40f57` | 63 | 0.1.0 ✓ | 全部 63 个发行版 ✓ | site-packages/src/cli/entrypoints.py |
+| Linux（WSL2 Ubuntu） | 3.12.3 | `a12776ad43e4cbc3` | 63 | 0.1.0 ✓ | 全部 63 个发行版 ✓ | /…/lib/python3.12/site-packages/src/cli/entrypoints.py |
+
+- wheel 元数据契约：METADATA 的 Name/Version 与 pyproject 一致，无条件 `Requires-Dist` 与 pyproject 基础依赖逐条相等，`[docs]`/`[dev]` extra 依赖与 `extra ==` 标记逐一核对（`metadata_contract_verified: true`）。
+- 账本哈希入回执：C06 冷跑账本（win `17f460070a11…` / lin `8e204faa44ca…`）、ACK 结算后账本、冻结原账本（win `73cee81dd80d…` / lin `eca474237040…`）均记录于对应用例；31 个原 observation id 随 ACK 用例保存。
 
 - 源码隔离：`git archive HEAD` 解包，无 `.git`，独立构建环境（pip 构建隔离）。
 - 依赖来源：62 个依赖 wheel 先解析入 wheelhouse，安装用 `--no-index --find-links wheelhouse`（含 `[docs]` extra，共 63 个发行版）；每个非引导发行版都匹配回 wheelhouse 文件，`pip check` 通过。

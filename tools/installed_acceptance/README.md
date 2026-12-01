@@ -46,11 +46,14 @@ source SHA, and any discovered product or packaging defects.
 python tools/installed_acceptance/driver.py \
     --repo-root <checkout> \
     --out-dir <empty-temp-dir> \
+    [--source-sha <full-commit-sha>] \
     [--keep] \
     [--extras docs] \
     [--phase all]
 ```
 
+- `--source-sha` pins the archived source to a specific full commit SHA
+  instead of HEAD; the master controller passes the synthesized SHA here.
 - `--extras docs` (default) also installs the docs toolchain so `docs-build`
   and `docs-serve` run their real behavior. `security-scan` needs its
   optional `pip-audit` tool and is recorded at its installed contract level
