@@ -43,12 +43,12 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.budget_journal import ensure_policy, record_outcome
-from src.storage.work_schema_external import DDL_V13_ADDITIONS as DDL_V13_ADDITIONS
-from src.utils.quick_scan_prepaid_quota import (
+from src.storage.prepaid_quota_repo import (
     projection,
     record_tx,
     reserve_tx,
 )
+from src.storage.work_schema_external import DDL_V13_ADDITIONS as DDL_V13_ADDITIONS
 
 if TYPE_CHECKING:
     import sqlite3

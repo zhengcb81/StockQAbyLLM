@@ -217,7 +217,7 @@ The direct read dependency on the write-facade module remains open. Move the dur
 - [x] Measure the original production graph with no rule or scope change. Finish the native journal family and remove obsolete budget/provided-context SQL exceptions.
 - [ ] Review this exact source independently and use the existing Windows/Linux hosted run. Then continue the remaining M10 boundaries below; a zero SCC count only completes the dependency-cycle item.
 
-| M10 target | Current measured state | Evidence or remaining action |
+| M10 target | Measured at native journal reconciliation | Evidence or remaining action |
 | --- | --- | --- |
 | Production import cycles | 0 SCC, from 1 six-member component on 3154dbc | Source ratchet unchanged. Keep the native reconciliation cold regression and compare the exact hosted revision. |
 | Native read/write boundary | Read-only composition uses the SQLite engine without inheriting a writer. Targeted exception inventory is 14, down from 16 on 3154dbc. The unchanged scanner still finds 199 AT-07 SQL instances outside its declared owners. | Move remaining writer transaction seams and checks to real storage owners, then remove each verified exception. Whole SQL isolation remains open. |
@@ -245,3 +245,15 @@ The direct read dependency on the write-facade module remains open. Move the dur
 - [x] Use the existing single and question-pack writer APIs in a cold process with the two legacy journal modules and the provider disabled.
 - [x] Keep subject receipt verification, owner binding and pre-send checks in native storage using the existing transaction. Restore the original receipt before permitting send intent. Request and receipt identities remain stable.
 - [ ] ROOT independently reviews, combines the separate PR 13 test correction, then matches the hosted runs on the combined head. Native pack write scope and remaining M10 source, packaging and logging items stay open.
+
+## P3-01 latest measured boundary
+
+Published `e596620aef37b4efebb14482a4214235dfa2ed62` includes the reviewed terminal/checkpoint, provider-health and single-company orchestration releases. P3-01D has completed hosted validation. The prepaid quota candidate uses this source as its base. [Prepaid quota transaction evidence](review-prepaid-quota-ownership.md) captures the native regression, independent review scope and bounded test groups.
+
+| M10 item | Latest measured candidate | Remaining |
+| --- | --- | --- |
+| Dependency cycles | 0 runtime SCC. | Keep the existing scan in the hosted suite. |
+| Native storage | AT-07 144 → 121. Raw SQL adapter exceptions 13 → 12. | Move the remaining external, MCP and native writer SQL behind their owning capabilities. |
+| Runtime imports and interfaces | 277 deferred imports, 51 alias/export findings, 14 context/registry findings, 3 contamination findings. | Continue retiring shared mutable authority and internal import paths. |
+| Module size | Single-company orchestration has a 307-line entry after formatting. | Remaining large runtime and ledger modules still exceed the published size objectives. |
+| Original read/replay and installed validation | Targeted native quota, MCP, history and repeat-send checks passed. | P3-01E installed proof remains with the separate owner. Complete the full installed entry and failure-replay matrix before declaring P3-01 complete. |

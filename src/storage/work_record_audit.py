@@ -15,6 +15,7 @@ from src.storage.owner_decision_history_repo import (
 from src.storage.owner_decision_history_repo import (
     validate_refresh_records as validate_refresh_tables,
 )
+from src.storage.prepaid_quota_repo import validate_tables as validate_quota_tables
 from src.storage.question_pack_repo import validate_pack_records as validate_pack_tables
 from src.storage.subject_dispatch_repo import validate_tables as validate_subject_tables
 from src.storage.work_checkpoint_query import read_verified_checkpoint
@@ -25,7 +26,6 @@ from src.utils.quick_scan_external_continuation import (
     validate_tables as validate_continuation_tables,
 )
 from src.utils.quick_scan_mcp_journal import validate_tables as validate_mcp_tables
-from src.utils.quick_scan_prepaid_quota import validate_tables as validate_quota_tables
 from src.utils.quick_scan_refresh_admission_journal import (
     validate_tables as validate_admission_tables,
 )
