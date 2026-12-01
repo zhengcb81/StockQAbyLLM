@@ -1045,6 +1045,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#p3-01-latest-measured-boundary" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        P3-01 latest measured boundary
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1220,7 +1231,7 @@
 <thead>
 <tr>
 <th>M10 target</th>
-<th>Current measured state</th>
+<th>Measured at native journal reconciliation</th>
 <th>Evidence or remaining action</th>
 </tr>
 </thead>
@@ -1281,6 +1292,44 @@
 <li>[x] Keep subject receipt verification, owner binding and pre-send checks in native storage using the existing transaction. Restore the original receipt before permitting send intent. Request and receipt identities remain stable.</li>
 <li>[ ] ROOT independently reviews, combines the separate PR 13 test correction, then matches the hosted runs on the combined head. Native pack write scope and remaining M10 source, packaging and logging items stay open.</li>
 </ul>
+<h2 id="p3-01-latest-measured-boundary">P3-01 latest measured boundary<a class="headerlink" href="#p3-01-latest-measured-boundary" title="Permanent link">&para;</a></h2>
+<p>Published <code>e596620aef37b4efebb14482a4214235dfa2ed62</code> includes the reviewed terminal/checkpoint, provider-health and single-company orchestration releases. P3-01D has completed hosted validation. The prepaid quota candidate uses this source as its base. <a href="../review-prepaid-quota-ownership/">Prepaid quota transaction evidence</a> captures the native regression, independent review scope and bounded test groups.</p>
+<table>
+<thead>
+<tr>
+<th>M10 item</th>
+<th>Latest measured candidate</th>
+<th>Remaining</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dependency cycles</td>
+<td>0 runtime SCC.</td>
+<td>Keep the existing scan in the hosted suite.</td>
+</tr>
+<tr>
+<td>Native storage</td>
+<td>AT-07 144 → 121. Raw SQL adapter exceptions 13 → 12.</td>
+<td>Move the remaining external, MCP and native writer SQL behind their owning capabilities.</td>
+</tr>
+<tr>
+<td>Runtime imports and interfaces</td>
+<td>277 deferred imports, 51 alias/export findings, 14 context/registry findings, 3 contamination findings.</td>
+<td>Continue retiring shared mutable authority and internal import paths.</td>
+</tr>
+<tr>
+<td>Module size</td>
+<td>Single-company orchestration has a 307-line entry after formatting.</td>
+<td>Remaining large runtime and ledger modules still exceed the published size objectives.</td>
+</tr>
+<tr>
+<td>Original read/replay and installed validation</td>
+<td>Targeted native quota, MCP, history and repeat-send checks passed.</td>
+<td>P3-01E installed proof remains with the separate owner. Complete the full installed entry and failure-replay matrix before declaring P3-01 complete.</td>
+</tr>
+</tbody>
+</table>
 
 
 
