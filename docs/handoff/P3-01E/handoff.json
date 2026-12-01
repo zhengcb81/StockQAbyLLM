@@ -1,0 +1,168 @@
+{
+  "schema": "stockqa.handoff/1.0.0",
+  "lane": "P3-01E",
+  "parent": "P3-01",
+  "branch": "codex/s6-p3-stockqa-installed-acceptance",
+  "baseline_sha": "7773f770ae84824d264aefe318e7fab34a84fc5b",
+  "deliverables": {
+    "driver": "tools/installed_acceptance/driver.py",
+    "driver_sha256": "f9d7626e57302aabf23b590a2020b5d8047a7c5312b497d013aa2de1eb013123",
+    "driver_readme": "tools/installed_acceptance/README.md",
+    "tests": [
+      "tests/unit/test_installed_acceptance_driver.py",
+      "tests/integration/test_installed_acceptance.py"
+    ],
+    "acceptance_doc": "docs/handoff/P3-01E/acceptance.md"
+  },
+  "published_commands": {
+    "docs-build": "mkdocs.__main__:build_command",
+    "docs-serve": "mkdocs.__main__:serve_command",
+    "security-scan": "scripts.security_scan:main",
+    "stockqa": "src.cli.entrypoints:stockqa",
+    "stockqa-basic": "src.cli.entrypoints:stockqa_basic",
+    "stockqa-continuation-bank": "src.utils.quick_scan_continuation_bank_cli:main",
+    "stockqa-delivery-control": "src.utils.quick_scan_delivery_control_cli:main",
+    "stockqa-delivery-scope": "src.utils.quick_scan_delivery_scope_cli:main",
+    "stockqa-execution-inspect": "src.utils.quick_scan_execution_inspect_cli:main",
+    "stockqa-feedback-owner": "src.utils.quick_scan_feedback_owner:main",
+    "stockqa-llm": "src.cli.entrypoints:stockqa_llm",
+    "stockqa-model-policy": "src.utils.quick_scan_model_policy_cli:main",
+    "stockqa-refresh-admission": "src.utils.quick_scan_refresh_admission_cli:main",
+    "stockqa-refresh-inspect": "src.utils.quick_scan_refresh_inspect_cli:main",
+    "stockqa-registered-permissions": "src.utils.quick_scan_registered_permissions_cli:main",
+    "stockqa-with-llm": "src.cli.entrypoints:stockqa_with_llm",
+    "stockqa-work-decision-apply": "src.utils.quick_scan_work_decision_apply_cli:main",
+    "stockqa-work-decision-inspect": "src.utils.quick_scan_work_decision_inspect_cli:main"
+  },
+  "command_cases": {
+    "stockqa-basic": [
+      "local_pipeline"
+    ],
+    "stockqa": [
+      "basic_mode",
+      "startup_failure_f4"
+    ],
+    "stockqa-llm": [
+      "llm_pipeline"
+    ],
+    "stockqa-with-llm": [
+      "c06_cold",
+      "c06_warm_reuse",
+      "c06_seal"
+    ],
+    "stockqa-execution-inspect": [
+      "settled_projection",
+      "invalid_request_rejected"
+    ],
+    "stockqa-continuation-bank": [
+      "bank_bindings"
+    ],
+    "stockqa-delivery-scope": [
+      "inspect_scope"
+    ],
+    "stockqa-delivery-control": [
+      "bind_receiver",
+      "acknowledge_delivery"
+    ],
+    "stockqa-model-policy": [
+      "policy_read"
+    ],
+    "stockqa-registered-permissions": [
+      "unregistered_confirmation"
+    ],
+    "stockqa-refresh-admission": [
+      "input_locations",
+      "confirm_without_owner"
+    ],
+    "stockqa-refresh-inspect": [
+      "policy_route_inspection"
+    ],
+    "stockqa-work-decision-inspect": [
+      "owner_controls_projection",
+      "invalid_intent_rejected"
+    ],
+    "stockqa-work-decision-apply": [
+      "rejected_without_owner"
+    ],
+    "stockqa-feedback-owner": [
+      "runtime_history",
+      "triage_and_get_action"
+    ],
+    "docs-build": [
+      "real_site_build"
+    ],
+    "docs-serve": [
+      "real_http_serve"
+    ],
+    "security-scan": [
+      "installed_contract"
+    ]
+  },
+  "runs": [
+    {
+      "platform": "windows",
+      "python": "3.13.9",
+      "receipt": "docs/handoff/P3-01E/receipts/windows.json",
+      "receipt_sha256": "b6a8b6b5db5483a9e2e0c66bf81166281c2f532e1bb4acceb0654dcd71d872b7",
+      "wheel_sha256": "aadc091570b188402a7901f711e96fe8797f3f90e7d24c39aac17d62ec749ada",
+      "installed_distributions": 63,
+      "installed_version": "0.1.0",
+      "record_hashes_verified": true,
+      "cases": 26,
+      "failed_cases": 0
+    },
+    {
+      "platform": "linux-wsl2",
+      "python": "3.12.3",
+      "receipt": "docs/handoff/P3-01E/receipts/linux.json",
+      "receipt_sha256": "2633e93173deccdb76bf0f6e63f30545e382c3600cf95b8d66a4c7d90e91a8f7",
+      "wheel_sha256": "06976da5a61e13ac1dfa1f510ed52df4b135d259bbe2a767341d05611e5872d3",
+      "installed_distributions": 63,
+      "installed_version": "0.1.0",
+      "record_hashes_verified": true,
+      "cases": 26,
+      "failed_cases": 0
+    }
+  ],
+  "f4_recovery": {
+    "runtime_history_proven": true,
+    "original_failure_reason": "ProjectFileNotFoundError",
+    "original_stage": "basic.run",
+    "triage_and_get_action_proven": true
+  },
+  "defects": [
+    {
+      "id": "PROD-security-scan-installed-path",
+      "severity": "P2",
+      "description": "security-scan resolves pyproject.toml relative to the installed package instead of the caller's project, so an installed run can never find it.",
+      "evidence": "============================================================\r\nStockQAbyLLM - Security Scan\r\n============================================================\r\n\r\nError: C:\\Temp\\s6a\\acc-final3-win\\venv-install\\Lib\\site-packages\\pyproject.toml not found\r\n"
+    }
+  ],
+  "independent_review": {
+    "verdict": "COVERAGE AND BINDING VERIFIED",
+    "scope": "18-command real-behavior coverage, wheel/installed/pyproject version binding, dependency provenance, F4 evidence honesty",
+    "findings_fixed_before_final_receipts": [
+      "E-1 both receipts regenerated by one full driver invocation",
+      "E-2 security-scan installed exit contract + packaging interlock",
+      "E-3 registered-permissions protocol+reason assertion",
+      "E-4 RECORD re-hash across all installed distributions",
+      "E-5 description/detail/entry-point capture corrections"
+    ]
+  },
+  "security_scan": {
+    "tool": "mimosa deep security scan",
+    "deliverable_findings": 0,
+    "note": "final scan (2026-12-01T21:45:18Z, seal sha256:9286836f...) has zero findings on this lane's files; the remaining project findings belong to files untouched by this lane"
+  },
+  "test_dir_restoration": {
+    "kept_for_review": [
+      "C:/Temp/s6a/acc-final3-win",
+      "/tmp/p3-01e/run3"
+    ],
+    "policy": "receipts record restored_dirs; runs without --keep clean the temp tree"
+  },
+  "residual_for_master": [
+    "rerun the same driver on the synthesized SHA on both platforms and merge",
+    "PROD-security-scan-installed-path (P2) owner fix; update the installed exit contract afterwards"
+  ]
+}
