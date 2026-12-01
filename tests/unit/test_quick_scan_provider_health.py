@@ -154,6 +154,22 @@ def test_crashed_probe_waits_again_and_stale_token_cannot_clear_new_state(tmp_pa
     assert not _admit(_ledger(tmp_path, clock)).allowed
 
 
+def test_runtime_missing_ledger_preserves_authoritative_cooldown(tmp_path):
+    clock = [1_800_000_000.0]
+    ledger = _ledger(tmp_path, clock)
+    deadline = ledger.quota_exhausted("account-a", unknown_reset_cooldown_seconds=60)
+    preserved = ledger.path.rename(tmp_path / "original-health.sqlite")
+
+    with pytest.raises(sqlite3.OperationalError):
+        _admit(ledger)
+    assert not ledger.path.exists()
+
+    preserved.rename(ledger.path)
+    decision = _admit(ledger)
+    assert not decision.allowed
+    assert decision.next_probe_at == deadline
+
+
 def test_fake_v1_schema_fails_closed_without_modifying_existing_bytes(tmp_path):
     path = tmp_path / "health.sqlite"
     with sqlite3.connect(path) as connection:
