@@ -6,7 +6,7 @@ import sqlite3
 import stat
 import threading
 import uuid
-from contextlib import closing, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -46,10 +46,18 @@ class WriteSQLiteEngine:
         self.__active = threading.local()
 
     def connect(self) -> sqlite3.Connection:
-        target = str(self.path) if self.__create else self.path.absolute().as_uri() + "?mode=rw"
-        connection = sqlite3.connect(
-            target, uri=not self.__create, timeout=120, isolation_level=None
-        )
+        return self.__connect(create=self.__create)
+
+    def existing_transaction(self) -> AbstractContextManager[sqlite3.Connection]:
+        """Work tied to a stored response cannot initialize another ledger."""
+        return self.transaction(self.__connect_existing)
+
+    def __connect_existing(self) -> sqlite3.Connection:
+        return self.__connect(create=False)
+
+    def __connect(self, *, create: bool) -> sqlite3.Connection:
+        target = str(self.path) if create else self.path.absolute().as_uri() + "?mode=rw"
+        connection = sqlite3.connect(target, uri=not create, timeout=120, isolation_level=None)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA busy_timeout=120000")
         connection.execute("PRAGMA foreign_keys=ON")
