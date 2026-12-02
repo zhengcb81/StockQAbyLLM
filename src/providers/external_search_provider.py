@@ -25,6 +25,7 @@ from src.config.quick_scan_search_policy import (
     assert_policy_frozen,
     execution_query_plans,
 )
+from src.core.quick_scan_locale_values import parse_external_locale
 from src.core.quick_scan_mcp_protocol import (
     APPROVED_SEARCH_TOOLS,
     SUPPORTED_PROTOCOLS,
@@ -64,6 +65,27 @@ class ExternalSearchTransportError(RuntimeError):
     def __init__(self, receipt: dict[str, Any]) -> None:
         self.receipt = receipt
         super().__init__("external retrieval transport failed")
+
+
+def _brave_locale_params(tag: dict[str, Any]) -> dict[str, str]:
+    """Brave vendor fields: country = market scope, search_lang = content language.
+
+    The plan keeps the caller's original label. Alphabetic ISO regions become
+    the country code exactly as frozen; numeric UN M49 regions (e.g. 419 for
+    Latin America) are not ISO country codes, so they degrade to Brave's
+    documented worldwide scope ``ALL``. Variants (e.g. de-CH-1901) have no
+    Brave field and degrade to the supported content language. The legacy
+    zh-CN wire semantics (content language ``zh-hans``) stay reproducible.
+    """
+    language = tag["language"].lower()
+    script = tag["script"]
+    search_lang = language if script is None else f"{language}-{script.lower()}"
+    if script is None and language == "zh" and tag["region"] == "CN":
+        # Established wire semantics for the legacy zh-CN label (SQA-G13).
+        search_lang = "zh-hans"
+    region = tag["region"]
+    country = region if region is not None and not region.isdigit() else "ALL"
+    return {"country": country, "search_lang": search_lang}
 
 
 class ExternalSearchProvider:
@@ -184,7 +206,8 @@ class ExternalSearchProvider:
             or not 1 <= top_k <= 10
         ):
             raise ValueError("external query or result bound is invalid")
-        if not isinstance(locale, str) or re.fullmatch(r"[a-z]{2}-[A-Z]{2}", locale) is None:
+        parsed_locale = parse_external_locale(locale)
+        if parsed_locale is None:
             raise ValueError("external locale is invalid")
         operation = permit.budget_binding.store.get_external_search(permit.external_operation_id)
         route = operation["context"]["route"]
@@ -229,12 +252,10 @@ class ExternalSearchProvider:
         kind = self.route["kind"]
         if kind == "brave":
             headers["X-Subscription-Token"] = key
-            language, country = locale.split("-")
             params = {
                 "q": query,
                 "count": top_k,
-                "country": country,
-                "search_lang": "zh-hans" if locale == "zh-CN" else language,
+                **_brave_locale_params(parsed_locale),
             }
             method, data = "GET", {"params": params}
         else:
