@@ -12,6 +12,7 @@ from src.core.quick_scan_external_match import (
     external_identity_basis,
     validate_fetch_url,
 )
+from src.core.quick_scan_locale_values import parse_external_locale
 from src.interfaces.json_fields import (
     canonical_external_json,
     digest_external_json,
@@ -124,10 +125,7 @@ def validate_external_plan(value: Any) -> dict:
         or date.fromisoformat(cutoff).isoformat() != cutoff
     ):
         raise ValueError("invalid external plan cutoff")
-    if (
-        not isinstance(result["locale"], str)
-        or re.fullmatch(r"[a-z]{2}-[A-Z]{2}", result["locale"]) is None
-    ):
+    if parse_external_locale(result["locale"]) is None:
         raise ValueError("invalid external plan locale")
     for name, maximum in (
         ("ttl_seconds", 86400 * 30),

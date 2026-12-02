@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import os
 import re
 import time
@@ -25,6 +26,7 @@ from src.config.quick_scan_search_policy import (
     assert_policy_frozen,
     execution_query_plans,
 )
+from src.core.quick_scan_locale_values import parse_external_locale
 from src.core.quick_scan_mcp_protocol import (
     APPROVED_SEARCH_TOOLS,
     SUPPORTED_PROTOCOLS,
@@ -64,6 +66,42 @@ class ExternalSearchTransportError(RuntimeError):
     def __init__(self, receipt: dict[str, Any]) -> None:
         self.receipt = receipt
         super().__init__("external retrieval transport failed")
+
+
+_LOGGER = logging.getLogger(__name__)
+# Brave Web Search wire capabilities, not plan admission rules.
+# https://api-dashboard.search.brave.com/openapi.json (SearchCountry / SearchLanguage)
+_BRAVE_COUNTRIES = frozenset(
+    "AR AU AT BE BR CA CL DK FI FR DE GR HK IN ID IT JP KR MY MX NL NZ NO "
+    "CN PL PT PH RU SA ZA ES SE CH TW TR GB US ALL".split()
+)
+_BRAVE_SEARCH_LANGUAGES = frozenset(
+    "ar eu bn bg ca zh-hans zh-hant hr cs da nl en en-gb et fi fr gl de el gu he hi "
+    "hu is it ja jp kn ko lv lt ms ml mr nb pl pt-br pt-pt pa ro ru sr sk sl es sv ta "
+    "te th tr uk vi".split()
+)
+
+
+def _brave_locale_params(tag: dict[str, Any]) -> dict[str, str]:
+    """Project the preference to Brave fields without changing the saved tag."""
+    language, script, region = tag["language"], tag["script"], tag["region"]
+    country = region if region in _BRAVE_COUNTRIES else "ALL"
+    params = {"country": country}
+    if language is not None:
+        if language == "zh" and script is None and region == "CN":
+            script = "Hans"  # Preserve the established zh-CN wire behavior.
+        candidates = (
+            "-".join(filter(None, (language, script, region))).lower(),
+            "-".join(filter(None, (language, script))).lower(),
+            "-".join(filter(None, (language, region))).lower(),
+            language,
+        )
+        preferred = next((value for value in candidates if value in _BRAVE_SEARCH_LANGUAGES), None)
+        if preferred is not None:
+            params["search_lang"] = preferred
+            return params
+    _LOGGER.warning("search language not supported by Brave; the provider default applies")
+    return params
 
 
 class ExternalSearchProvider:
@@ -184,7 +222,8 @@ class ExternalSearchProvider:
             or not 1 <= top_k <= 10
         ):
             raise ValueError("external query or result bound is invalid")
-        if not isinstance(locale, str) or re.fullmatch(r"[a-z]{2}-[A-Z]{2}", locale) is None:
+        parsed_locale = parse_external_locale(locale)
+        if parsed_locale is None:
             raise ValueError("external locale is invalid")
         operation = permit.budget_binding.store.get_external_search(permit.external_operation_id)
         route = operation["context"]["route"]
@@ -229,12 +268,10 @@ class ExternalSearchProvider:
         kind = self.route["kind"]
         if kind == "brave":
             headers["X-Subscription-Token"] = key
-            language, country = locale.split("-")
             params = {
                 "q": query,
                 "count": top_k,
-                "country": country,
-                "search_lang": "zh-hans" if locale == "zh-CN" else language,
+                **_brave_locale_params(parsed_locale),
             }
             method, data = "GET", {"params": params}
         else:
