@@ -606,6 +606,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#2026-12-02-p3-01e" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2026-12-02 · P3-01E 总控接收
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#_1" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1116,6 +1127,13 @@
 
 
 <h1 id="s6-p3-01-stockqa">S6 P3-01 StockQA 进度<a class="headerlink" href="#s6-p3-01-stockqa" title="Permanent link">&para;</a></h1>
+<h2 id="2026-12-02-p3-01e">2026-12-02 · P3-01E 总控接收<a class="headerlink" href="#2026-12-02-p3-01e" title="Permanent link">&para;</a></h2>
+<p>前序 MCP 仓储候选 97adda57 在 Windows、Ubuntu 和文档 CI 通过，PR #22 已合并到远端 master 7e76170cc8ff42efda6bbf7fa0f6e024cb41032b。</p>
+<p>安装卡作者交付 7ea8c45，原回执在 7773f770 上运行。接收复验确认安装命令原先以缺少源码 pyproject 作为预期结果，冻结命令清单可以读到未提交改动，默认收据声称清理但临时 wheel、虚拟环境仍在。原回执保留为历史数据。三项 RED 已复现，修复后驱动单测 13 项通过。核对安装回执以合成源码 SHA 为准。</p>
+<p>合成版 9ed4a620 的首次双平台安装均在核对 boolean.py==5.0 时误拒。已改用 pip 安装事务报告中的本地源 URL、实际归档 SHA、版本与 wheelhouse 配对，并增加进程失败、超时、清理后回执冷读。17 项快速回归通过。</p>
+<p>Windows 安装实测在 d38a4a0 已绿。Linux 的真实故障回执显示 pip-audit 调用当前隔离解释器查询 pip 版本，夹具将该直接子进程错分为 shell。按是否继承隔离处理器区分直接模块和未隔离子进程。</p>
+<p>e03bcd05 的正式安装套件已在 Windows、Ubuntu 通过。Ubuntu Python 3.13 的常规套件独立发现，未显式传环境的 POSIX 子进程可以将继承环境记为 None；修复前该用例在本机也能复现 AttributeError。接受继承时读取实际父环境，显式空环境和关闭隔离的 Python 选项继续按原义判断。</p>
+<p>真实 wheel 套件由 installed-wheel.yml 在包装及其入口变化或发布标签时分平台运行，每个平台只构建并运行一次。常规 CI 独立检查快速契约。安装态通过真实 pip-audit 执行依赖清点和隔离空目录扫描。公网漏洞库检查沿原有 Security 工作流执行。</p>
 <ul>
 <li>TDD 已留证。C:/Temp/s6a/q31-proof/read-owner-red.xml 复现继承错误，frozen-pack-red.xml 复现原问组读失败，loan-red.xml 复现三种实际原事务提前结束。</li>
 <li>SQLite 定向复验 36 通过，覆盖真实原文件字节，WAL 并发、v18 历史、关闭和重叠借用、原冻结问组。公开 API、结构和既有 S6 静态扫描 29 通过。历史原付费授权与比较复用 15 通过。资源与引用均来自隔离测试夹具。</li>

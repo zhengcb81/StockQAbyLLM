@@ -1,0 +1,950 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A stock question-answering system powered by Large Language Models">
+      
+      
+        <meta name="author" content="Zheng Zengbo">
+      
+      
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>P3-01E 验收记录 · StockQA 洁净安装与公开命令业务验收 - StockQAbyLLM Documentation</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/_mkdocstrings.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#p3-01e-stockqa" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../.." title="StockQAbyLLM Documentation" class="md-header__button md-logo" aria-label="StockQAbyLLM Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            StockQAbyLLM Documentation
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              P3-01E 验收记录 · StockQA 洁净安装与公开命令业务验收
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/yourusername/StockQAbyLLM" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    StockQAbyLLM
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../QUICKSTART/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Quick Start
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../api/core/" class="md-tabs__link">
+          
+  
+  
+  API Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../.." title="StockQAbyLLM Documentation" class="md-nav__button md-logo" aria-label="StockQAbyLLM Documentation" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    StockQAbyLLM Documentation
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/yourusername/StockQAbyLLM" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    StockQAbyLLM
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../QUICKSTART/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick Start
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    API Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Config
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/utils/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Utils
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/interfaces/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interfaces
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../api/providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        安装与依赖验真（两平台一致）
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#1818-help" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        命令覆盖（18/18，非 --help）
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#f4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        F4 与终态证明
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        安全边界
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        记录的产品缺陷
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        独立复核（交付前）
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        未决事项（移交总控）
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="p3-01e-stockqa">P3-01E 验收记录 · StockQA 洁净安装与公开命令业务验收<a class="headerlink" href="#p3-01e-stockqa" title="Permanent link">&para;</a></h1>
+<ul>
+<li>基线 SHA：<code>7773f770ae84824d264aefe318e7fab34a84fc5b</code>（分支 <code>codex/s6-p3-stockqa-installed-acceptance</code>，工作树干净）</li>
+<li>驱动：<code>tools/installed_acceptance/driver.py</code>（仅标准库，Windows/Linux 同一入口，总控可在合成 SHA 上原样重跑）</li>
+<li>机器回执：<code>receipts/windows.json</code>、<code>receipts/linux.json</code>（schema <code>stockqa.installed_acceptance_receipt/1.0.0</code>）</li>
+</ul>
+<h2 id="_1">安装与依赖验真（两平台一致）<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>平台</th>
+<th>Python</th>
+<th>wheel SHA-256（前16）</th>
+<th>安装发行版</th>
+<th>版本绑定</th>
+<th>RECORD 校验</th>
+<th>导入探针</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows 11</td>
+<td>3.13.9</td>
+<td><code>3a07057d31e40f57</code></td>
+<td>63</td>
+<td>0.1.0 ✓</td>
+<td>全部 63 个发行版 ✓</td>
+<td>site-packages/src/cli/entrypoints.py</td>
+</tr>
+<tr>
+<td>Linux（WSL2 Ubuntu）</td>
+<td>3.12.3</td>
+<td><code>a12776ad43e4cbc3</code></td>
+<td>63</td>
+<td>0.1.0 ✓</td>
+<td>全部 63 个发行版 ✓</td>
+<td>/…/lib/python3.12/site-packages/src/cli/entrypoints.py</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>wheel 元数据契约：METADATA 的 Name/Version 与 pyproject 一致，无条件 <code>Requires-Dist</code> 与 pyproject 基础依赖逐条相等，<code>[docs]</code>/<code>[dev]</code> extra 依赖与 <code>extra ==</code> 标记逐一核对（<code>metadata_contract_verified: true</code>）。</li>
+<li>
+<p>账本哈希入回执：C06 冷跑账本（win <code>17f460070a11…</code> / lin <code>8e204faa44ca…</code>）、ACK 结算后账本、冻结原账本（win <code>73cee81dd80d…</code> / lin <code>eca474237040…</code>）均记录于对应用例；31 个原 observation id 随 ACK 用例保存。</p>
+</li>
+<li>
+<p>源码隔离：<code>git archive HEAD</code> 解包，无 <code>.git</code>，独立构建环境（pip 构建隔离）。</p>
+</li>
+<li>依赖来源：62 个依赖 wheel 先解析入 wheelhouse，安装用 <code>--no-index --find-links wheelhouse</code>（含 <code>[docs]</code> extra，共 63 个发行版）；每个非引导发行版都匹配回 wheelhouse 文件，<code>pip check</code> 通过。</li>
+<li>两平台 wheel SHA 不同是 zip 时间戳差异，内容打包清单一致（file_count 相同）。</li>
+</ul>
+<h2 id="1818-help">命令覆盖（18/18，非 --help）<a class="headerlink" href="#1818-help" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>命令</th>
+<th>用例</th>
+<th>实际业务结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>stockqa</td>
+<td>basic_mode / startup_failure_f4</td>
+<td>本地占位管线 2 题成功；缺配置 → 退出 1 + F4 原生回执</td>
+</tr>
+<tr>
+<td>stockqa-basic</td>
+<td>local_pipeline</td>
+<td>同上成功路径</td>
+</tr>
+<tr>
+<td>stockqa-with-llm</td>
+<td>c06_cold / c06_warm_reuse / c06_seal</td>
+<td>31 题冷跑全部 <code>result_ready</code>；复用 0 模型调用；封存 31/31</td>
+</tr>
+<tr>
+<td>stockqa-llm</td>
+<td>llm_pipeline</td>
+<td>旧管线经合成 HTTP stub 完成 2 题分析并写出报告</td>
+</tr>
+<tr>
+<td>stockqa-execution-inspect</td>
+<td>settled_projection / invalid_request_rejected</td>
+<td>冻结原账本（<code>c06_execution_ledger.sql</code>，SHA 钉死）迁移后原 observation <code>verified</code>；非法请求退出 2 + F4</td>
+</tr>
+<tr>
+<td>stockqa-continuation-bank</td>
+<td>bank_bindings</td>
+<td>真实账本上无 owner-refresh 绑定 → 原因 <code>existing_work_binding_unavailable</code> 退出 2</td>
+</tr>
+<tr>
+<td>stockqa-delivery-scope</td>
+<td>inspect_scope</td>
+<td>只读投递目录投影 31 条</td>
+</tr>
+<tr>
+<td>stockqa-delivery-control</td>
+<td>bind_receiver / acknowledge_delivery</td>
+<td>真实写：31 条 consumer binding；原 ACK 落账后 work 全部 <code>delivered</code></td>
+</tr>
+<tr>
+<td>stockqa-model-policy</td>
+<td>policy_read</td>
+<td>provider 策略投影（read）</td>
+</tr>
+<tr>
+<td>stockqa-registered-permissions</td>
+<td>unregistered_confirmation</td>
+<td>未注册确认 → 原始拒绝原因退出 2</td>
+</tr>
+<tr>
+<td>stockqa-refresh-admission</td>
+<td>input_locations / confirm_without_owner</td>
+<td>输入路径投影成功；无 owner 运行时 → 拒绝且账本字节不变</td>
+</tr>
+<tr>
+<td>stockqa-refresh-inspect</td>
+<td>policy_route_inspection</td>
+<td>预算策略+路由一致的检查信封</td>
+</tr>
+<tr>
+<td>stockqa-work-decision-inspect</td>
+<td>owner_controls_projection / invalid_intent_rejected</td>
+<td>原 journal 只读投影 2 行；非法 intent 退出 2 + F4</td>
+</tr>
+<tr>
+<td>stockqa-work-decision-apply</td>
+<td>rejected_without_owner</td>
+<td>无 owner 检出 → 拒绝且账本字节不变</td>
+</tr>
+<tr>
+<td>stockqa-feedback-owner</td>
+<td>runtime_history / triage_and_get_action</td>
+<td>原失败 run/attempt、阶段、退出码、费用状态还原；triage 复原 <code>needs_evidence</code> + 原诊断；get-action 持久回放</td>
+</tr>
+<tr>
+<td>docs-build</td>
+<td>real_site_build</td>
+<td>真实 mkdocs 站点构建（site/index.html）</td>
+</tr>
+<tr>
+<td>docs-serve</td>
+<td>real_http_serve</td>
+<td>默认 127.0.0.1:8000 HTTP 200 后干净停止</td>
+</tr>
+<tr>
+<td>security-scan</td>
+<td>installed_contract</td>
+<td>安装态行为记录（见缺陷）</td>
+</tr>
+</tbody>
+</table>
+<h2 id="f4">F4 与终态证明<a class="headerlink" href="#f4" title="Permanent link">&para;</a></h2>
+<ul>
+<li>启动失败（<code>stockqa --mode basic --config 缺失</code>）：原生回执进入 <code>RESEARCH_FEEDBACK_DIR</code>，<code>runtime-history</code> 还原 <code>invocation_status=failed</code>、阶段 <code>cli.started→cli.exited(1)</code>、费用状态 <code>unknown</code>（basic.run 不属于 local-only 阶段，为原行为）、根因 <code>ProjectFileNotFoundError</code>/<code>basic.run</code>。</li>
+<li><code>triage</code> 用真实 observation 行复原 <code>needs_evidence</code> + 原诊断；<code>get-action</code> 从 durable state 回放同一结果。</li>
+<li>真实账本哈希在拒绝型用例（refresh-admission、work-decision-apply）前后逐字节比对不变。</li>
+</ul>
+<h2 id="_2">安全边界<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<ul>
+<li>子进程 audit hook：除 docs-serve 的 127.0.0.1:8000 外拒绝并记录全部网络事件；每用例 <code>network-attempts.jsonl</code> 均不存在。</li>
+<li>写边界限定在用例根目录；LLM HTTP 边界以进程内合成 stub 替换并记录发送。全程零真实供应商、零真实目录。</li>
+</ul>
+<h2 id="_3">记录的产品缺陷<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>PROD-security-scan-installed-path</code>（P2）：<code>security-scan</code> 以 <code>Path(__file__).parent.parent</code> 解析 <code>pyproject.toml</code>，安装后指向 site-packages，安装态永远找不到项目配置。最小复现：空目录运行安装后的 <code>security-scan</code> → <code>Error: …\site-packages\pyproject.toml not found</code>，退出 1。证据见两份回执 <code>defects[0]</code>。修复归属打包 owner，本卡不改。</li>
+</ul>
+<h2 id="_4">独立复核（交付前）<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
+<p>独立 agent 只读复核结论：<strong>COVERAGE AND BINDING VERIFIED</strong>。其提出的问题已在最终回执前修复：</p>
+<ul>
+<li>E-1 两平台回执均由最终驱动一次完整运行生成（Windows 回执此前缺 verify 块的问题已消除）。</li>
+<li>E-2 <code>security-scan</code> 用例增加安装态退出契约（0=完整扫描或 1=pyproject 查找失败），并加打包互锁：wheel 缺 <code>scripts/security_scan.py</code>（P1 打包缺陷）会直接判该用例失败。</li>
+<li>E-3 <code>registered-permissions</code> 断言改为必须同时满足协议与规范原因码（消除优先级绕过）。</li>
+<li>E-4 RECORD 重哈希扩展到全部 63 个已安装发行版。</li>
+<li>E-5 修正 <code>continuation-bank</code> 用例预期描述、ok 断言的误导性 detail、wheel entry_points 读取的前缀大小写。</li>
+</ul>
+<p>复核报告全文见 <code>handoff.md</code> 附录。</p>
+<h2 id="_5">未决事项（移交总控）<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h2>
+<ol>
+<li>合成 SHA 上由总控重跑同一驱动并并线（卡面要求）。</li>
+<li><code>security-scan</code> 安装态路径缺陷（P2）修复，归属打包 owner。</li>
+</ol>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../..", "features": ["navigation.tabs", "navigation.sections", "navigation.expand", "navigation.top", "search.suggest", "search.highlight", "content.code.copy"], "search": "../../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "git"}}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>

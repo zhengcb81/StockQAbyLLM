@@ -1,0 +1,1786 @@
+{
+  "schema": "stockqa.installed_acceptance_receipt/1.0.0",
+  "started_at": "2026-12-01T22:21:11.692888Z",
+  "finished_at": "2026-12-01T22:33:15.977275Z",
+  "platform": {
+    "system": "Windows",
+    "release": "11",
+    "python": "3.13.9",
+    "implementation": "CPython"
+  },
+  "repo_root": "C:\\Temp\\s6a\\qa-b3",
+  "source_sha": "7773f770ae84824d264aefe318e7fab34a84fc5b",
+  "published_commands": {
+    "docs-build": "mkdocs.__main__:build_command",
+    "docs-serve": "mkdocs.__main__:serve_command",
+    "security-scan": "scripts.security_scan:main",
+    "stockqa": "src.cli.entrypoints:stockqa",
+    "stockqa-basic": "src.cli.entrypoints:stockqa_basic",
+    "stockqa-continuation-bank": "src.utils.quick_scan_continuation_bank_cli:main",
+    "stockqa-delivery-control": "src.utils.quick_scan_delivery_control_cli:main",
+    "stockqa-delivery-scope": "src.utils.quick_scan_delivery_scope_cli:main",
+    "stockqa-execution-inspect": "src.utils.quick_scan_execution_inspect_cli:main",
+    "stockqa-feedback-owner": "src.utils.quick_scan_feedback_owner:main",
+    "stockqa-llm": "src.cli.entrypoints:stockqa_llm",
+    "stockqa-model-policy": "src.utils.quick_scan_model_policy_cli:main",
+    "stockqa-refresh-admission": "src.utils.quick_scan_refresh_admission_cli:main",
+    "stockqa-refresh-inspect": "src.utils.quick_scan_refresh_inspect_cli:main",
+    "stockqa-registered-permissions": "src.utils.quick_scan_registered_permissions_cli:main",
+    "stockqa-with-llm": "src.cli.entrypoints:stockqa_with_llm",
+    "stockqa-work-decision-apply": "src.utils.quick_scan_work_decision_apply_cli:main",
+    "stockqa-work-decision-inspect": "src.utils.quick_scan_work_decision_inspect_cli:main"
+  },
+  "extras_installed": [
+    "docs"
+  ],
+  "wheel": {
+    "path": "C:\\Temp\\s6a\\acc-final5-win\\dist\\stockqabyllm-0.1.0-py3-none-any.whl",
+    "sha256": "3a07057d31e40f57f679223f740e871c18bf78f926cdbbd34325b4d69ab1e6ac"
+  },
+  "wheelhouse_dir": "C:\\Temp\\s6a\\acc-final5-win\\wheelhouse",
+  "install_venv": "C:\\Temp\\s6a\\acc-final5-win\\venv-install",
+  "command_cases": {
+    "stockqa-basic": [
+      "local_pipeline"
+    ],
+    "stockqa": [
+      "basic_mode",
+      "startup_failure_f4"
+    ],
+    "stockqa-llm": [
+      "llm_pipeline"
+    ],
+    "stockqa-with-llm": [
+      "c06_cold",
+      "c06_warm_reuse",
+      "c06_seal"
+    ],
+    "stockqa-execution-inspect": [
+      "settled_projection",
+      "invalid_request_rejected"
+    ],
+    "stockqa-continuation-bank": [
+      "bank_bindings"
+    ],
+    "stockqa-delivery-scope": [
+      "inspect_scope"
+    ],
+    "stockqa-delivery-control": [
+      "bind_receiver",
+      "acknowledge_delivery"
+    ],
+    "stockqa-model-policy": [
+      "policy_read"
+    ],
+    "stockqa-registered-permissions": [
+      "unregistered_confirmation"
+    ],
+    "stockqa-refresh-admission": [
+      "input_locations",
+      "confirm_without_owner"
+    ],
+    "stockqa-refresh-inspect": [
+      "policy_route_inspection"
+    ],
+    "stockqa-work-decision-inspect": [
+      "owner_controls_projection",
+      "invalid_intent_rejected"
+    ],
+    "stockqa-work-decision-apply": [
+      "rejected_without_owner"
+    ],
+    "stockqa-feedback-owner": [
+      "runtime_history",
+      "triage_and_get_action"
+    ],
+    "docs-build": [
+      "real_site_build"
+    ],
+    "docs-serve": [
+      "real_http_serve"
+    ],
+    "security-scan": [
+      "installed_contract"
+    ]
+  },
+  "cases": [
+    {
+      "command": "stockqa-basic",
+      "case": "local_pipeline",
+      "expected": "exit 0 with a written analysis output",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stderr=qa-basic-local_pipeline\\cwd\\questions.txt\r\nINFO - 成功加载 2 个问题\r\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\r\nINFO - 开始批量处理 2 个问题\r\nINFO - [1/2] 处理成功\r\nINFO - [2/2] 处理成功\r\nINFO - [OK] 结果已保存到: C:\\Temp\\s6a\\acc-final5-win\\runs\\001-stockqa-basic-local_pipeline\\cwd\\out\\basic_result.json\r\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T22:29:39.700108+00:00'}\r\nINFO - ============================================================\r\nINFO - 基础模式运行成功完成\r\nINFO - ================================================"
+        },
+        {
+          "name": "output_written",
+          "ok": true,
+          "detail": "C:\\Temp\\s6a\\acc-final5-win\\runs\\001-stockqa-basic-local_pipeline\\cwd\\out\\basic_result.json"
+        },
+        {
+          "name": "output_parses",
+          "ok": true,
+          "detail": "dict"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-basic.exe",
+            "--config",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\001-stockqa-basic-local_pipeline\\cwd\\questions.txt",
+            "--output",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\001-stockqa-basic-local_pipeline\\cwd\\out\\basic_result.json"
+          ],
+          "exit_code": 0,
+          "seconds": 7.02,
+          "stdout_tail": "\r\n======================================================================\r\n开始处理 2 个任务...\r\n======================================================================\r\n\r\n\r[1/2] 进度: 50.0% - 正在处理: 合成基础问题一：公司主营构成是什么？...\r[1/2] 进度: 50.0% - [OK] 完成: 合成基础问题一：公司主营构成是什么？...  \r[2/2] 进度: 100.0% - 正在处理: 合成基础问题二：公司最近一期营收规模？...\r[2/2] 进度: 100.0% - [OK] 完成: 合成基础问题二：公司最近一期营收规模？...  \r\n\r\n======================================================================\r\n批量处理完成，成功: 2/2\r\n======================================================================\r\n\r\n",
+          "stderr_tail": "INFO - ============================================================\r\nINFO - StockQAbyLLM 基础模式启动\r\nINFO - ============================================================\r\nINFO - 正在从配置文件加载问题: C:\\Temp\\s6a\\acc-final5-win\\runs\\001-stockqa-basic-local_pipeline\\cwd\\questions.txt\r\nINFO - 正在加载配置文件: C:\\Temp\\s6a\\acc-final5-win\\runs\\001-stockqa-basic-local_pipeline\\cwd\\questions.txt\r\nINFO - 成功加载 2 个问题\r\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\r\nINFO - 开始批量处理 2 个问题\r\nINFO - [1/2] 处理成功\r\nINFO - [2/2] 处理成功\r\nINFO - [OK] 结果已保存到: C:\\Temp\\s6a\\acc-final5-win\\runs\\001-stockqa-basic-local_pipeline\\cwd\\out\\basic_result.json\r\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T22:29:39.700108+00:00'}\r\nINFO - ============================================================\r\nINFO - 基础模式运行成功完成\r\nINFO - ============================================================\r\n"
+        }
+      ]
+    },
+    {
+      "command": "stockqa",
+      "case": "basic_mode",
+      "expected": "exit 0 with a written analysis output",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stderr=5-win\\runs\\002-stockqa-basic_mode\\cwd\\questions.txt\r\nINFO - 成功加载 2 个问题\r\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\r\nINFO - 开始批量处理 2 个问题\r\nINFO - [1/2] 处理成功\r\nINFO - [2/2] 处理成功\r\nINFO - [OK] 结果已保存到: C:\\Temp\\s6a\\acc-final5-win\\runs\\002-stockqa-basic_mode\\cwd\\out\\basic_result.json\r\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T22:29:46.861937+00:00'}\r\nINFO - ============================================================\r\nINFO - 基础模式运行成功完成\r\nINFO - ================================================"
+        },
+        {
+          "name": "output_written",
+          "ok": true,
+          "detail": "C:\\Temp\\s6a\\acc-final5-win\\runs\\002-stockqa-basic_mode\\cwd\\out\\basic_result.json"
+        },
+        {
+          "name": "output_parses",
+          "ok": true,
+          "detail": "dict"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa.exe",
+            "--mode",
+            "basic",
+            "--config",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\002-stockqa-basic_mode\\cwd\\questions.txt",
+            "--output",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\002-stockqa-basic_mode\\cwd\\out\\basic_result.json"
+          ],
+          "exit_code": 0,
+          "seconds": 7.12,
+          "stdout_tail": "\r\n======================================================================\r\n开始处理 2 个任务...\r\n======================================================================\r\n\r\n\r[1/2] 进度: 50.0% - 正在处理: 合成基础问题一：公司主营构成是什么？...\r[1/2] 进度: 50.0% - [OK] 完成: 合成基础问题一：公司主营构成是什么？...  \r[2/2] 进度: 100.0% - 正在处理: 合成基础问题二：公司最近一期营收规模？...\r[2/2] 进度: 100.0% - [OK] 完成: 合成基础问题二：公司最近一期营收规模？...  \r\n\r\n======================================================================\r\n批量处理完成，成功: 2/2\r\n======================================================================\r\n\r\n",
+          "stderr_tail": "INFO - ============================================================\r\nINFO - StockQAbyLLM 系统启动 - 模式: basic\r\nINFO - ============================================================\r\nINFO - ============================================================\r\nINFO - StockQAbyLLM 基础模式启动\r\nINFO - ============================================================\r\nINFO - 正在从配置文件加载问题: C:\\Temp\\s6a\\acc-final5-win\\runs\\002-stockqa-basic_mode\\cwd\\questions.txt\r\nINFO - 正在加载配置文件: C:\\Temp\\s6a\\acc-final5-win\\runs\\002-stockqa-basic_mode\\cwd\\questions.txt\r\nINFO - 成功加载 2 个问题\r\nINFO - QAEngine 初始化完成（搜索提供者: web_search）\r\nINFO - 开始批量处理 2 个问题\r\nINFO - [1/2] 处理成功\r\nINFO - [2/2] 处理成功\r\nINFO - [OK] 结果已保存到: C:\\Temp\\s6a\\acc-final5-win\\runs\\002-stockqa-basic_mode\\cwd\\out\\basic_result.json\r\nINFO - 处理统计: {'total_questions': 2, 'processed_count': 2, 'success_count': 2, 'error_count': 0, 'is_complete': True, 'created_at': '2026-12-01T22:29:46.861937+00:00'}\r\nINFO - ============================================================\r\nINFO - 基础模式运行成功完成\r\nINFO - ============================================================\r\n"
+        }
+      ]
+    },
+    {
+      "command": "stockqa",
+      "case": "startup_failure_f4",
+      "expected": "exit 1 with a native F4 receipt",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_one",
+          "ok": true,
+          "detail": "exit=1"
+        },
+        {
+          "name": "f4_row_published",
+          "ok": true,
+          "detail": "1 rows"
+        },
+        {
+          "name": "f4_owner",
+          "ok": true,
+          "detail": "stockqa"
+        },
+        {
+          "name": "f4_machine_shape",
+          "ok": true,
+          "detail": "{\"issue_key\": \"stockqa-execution-failed\", \"actual\": \"execution_failed\", \"check_id\": \"execution-outcome\"}"
+        },
+        {
+          "name": "f4_run_attempt_saved",
+          "ok": true,
+          "detail": "run=cli-run-4d85d38f3c464cd3bacd9aaf87f8c336 attempt=cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336"
+        },
+        {
+          "name": "no_output_written",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa.exe",
+            "--mode",
+            "basic",
+            "--config",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\003-stockqa-startup_failure_f4\\cwd\\missing-config.txt",
+            "--output",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\003-stockqa-startup_failure_f4\\cwd\\out\\never.json"
+          ],
+          "exit_code": 1,
+          "seconds": 6.81,
+          "stdout_tail": "",
+          "stderr_tail": "INFO - ============================================================\r\nINFO - StockQAbyLLM 系统启动 - 模式: basic\r\nINFO - ============================================================\r\nINFO - ============================================================\r\nINFO - StockQAbyLLM 基础模式启动\r\nINFO - ============================================================\r\nINFO - 正在从配置文件加载问题: C:\\Temp\\s6a\\acc-final5-win\\runs\\003-stockqa-startup_failure_f4\\cwd\\missing-config.txt\r\nINFO - 正在加载配置文件: C:\\Temp\\s6a\\acc-final5-win\\runs\\003-stockqa-startup_failure_f4\\cwd\\missing-config.txt\r\nERROR - 配置文件不存在: C:\\Temp\\s6a\\acc-final5-win\\runs\\003-stockqa-startup_failure_f4\\cwd\\missing-config.txt\r\nERROR - 系统错误: ProjectFileNotFoundError\r\n\r\n错误: ProjectFileNotFoundError\r\n"
+        }
+      ]
+    },
+    {
+      "command": "stockqa-llm",
+      "case": "llm_pipeline",
+      "expected": "exit 0 with a stubbed-provider analysis output",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stderr=tall\\Lib\\site-packages\\src\\providers\\llm_provider.py\", line 932, in _call_llm_api\r\n    content = self.client.send_request(prompt)\r\n  File \"C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Lib\\site-packages\\src\\providers\\llm_client.py\", line 1506, in send_request\r\n    content = cast(str, result[\"choices\"][0][\"message\"][\"content\"])\r\n                        ~~~~~~^^^^^^^^^^^\r\nTypeError: string indices must be integers, not 'str'\r\nERROR - 搜索失败（TypeError）\r\nINFO - [OK] 结果已保存到: C:\\Temp\\s6a\\acc-final5-win\\runs\\004-stockqa-llm-llm_pipeline\\cwd\\outputs\\llm_analysis.json\r\nINFO - \r\nQuestion processin"
+        },
+        {
+          "name": "output_written",
+          "ok": true,
+          "detail": "C:\\Temp\\s6a\\acc-final5-win\\runs\\004-stockqa-llm-llm_pipeline\\cwd\\outputs\\llm_analysis.json"
+        },
+        {
+          "name": "output_parses",
+          "ok": true,
+          "detail": "dict"
+        },
+        {
+          "name": "provider_called_through_stub",
+          "ok": true,
+          "detail": "stub send ledger"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-llm.exe",
+            "--company",
+            "合成公司",
+            "--provider",
+            "openai",
+            "--config",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\004-stockqa-llm-llm_pipeline\\cwd\\config.json",
+            "--config-format",
+            "json",
+            "--output",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\004-stockqa-llm-llm_pipeline\\cwd\\outputs\\llm_analysis.json"
+          ],
+          "exit_code": 0,
+          "seconds": 7.59,
+          "stdout_tail": "\r\n======================================================================\r\n开始处理 2 个任务...\r\n======================================================================\r\n\r\n\r[1/2] 进度: 50.0% - 正在处理: 合成LLM问题一：公司主营构成是什么？...\r[1/2] 进度: 50.0% - [FAIL] 失败: 合成LLM问题一：公司主营构成是什么？...  \r[2/2] 进度: 100.0% - 正在处理: 合成LLM问题二：公司最近一期营收规模？...\r[2/2] 进度: 100.0% - [FAIL] 失败: 合成LLM问题二：公司最近一期营收规模？...  \r\n\r\n======================================================================\r\n批量处理完成，成功: 2/2\r\n======================================================================\r\n\r\n\r\n======================================================================\r\n合成公司 分析报告\r\n======================================================================\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[1/2] 合成LLM问题一：公司主营构成是什么？\r\n──────────────────────────────────────────────────────────────────────\r\nScore: —\r\n\r\n处理失败（TypeError）\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[2/2] 合成LLM问题二：公司最近一期营收规模？\r\n──────────────────────────────────────────────────────────────────────\r\nScore: —\r\n\r\n处理失败（TypeError）\r\n\r\n======================================================================\r\n分析完成统计\r\n======================================================================\r\n[OK] 处理问题数: 2\r\n[OK] 成功处理: 0\r\n[OK] 处理成功率: 100%\r\n[OK] 完整报告已保存到: C:\\Temp\\s6a\\acc-final5-win\\runs\\004-stockqa-llm-llm_pipeline\\cwd\\outputs\\llm_analysis.json\r\n",
+          "stderr_tail": "INFO - ======================================================================\r\nINFO - 公司分析 - 合成公司\r\nINFO - ======================================================================\r\nINFO - 正在加载JSON配置文件: C:\\Temp\\s6a\\acc-final5-win\\runs\\004-stockqa-llm-llm_pipeline\\cwd\\config.json\r\nINFO - 成功从JSON配置加载 2 个问题\r\nWARNING - 未找到 C06 权威文档：检查点将记录 durable block，稍后由 --seal-deliveries 补封（模型请求不增加）\r\nINFO - \r\n成功加载 2 个问题\r\nINFO - 配置文件: C:\\Temp\\s6a\\acc-final5-win\\runs\\004-stockqa-llm-llm_pipeline\\cwd\\config.json (json格式)\r\nINFO - 输出文件: C:\\Temp\\s6a\\acc-final5-win\\runs\\004-stockqa-llm-llm_pipeline\\cwd\\outputs\\llm_analysis.json\r\n\r\nINFO - 成功加载 LLM 配置文件: llm_apis.json\r\nWARNING - 从配置文件读取 API 密钥（建议使用环境变量）\r\nINFO - LLMProvider initialized (provider: openai, model: stub-legacy-model, api_key: ***\r\nINFO - QAEngine 初始化完成（搜索提供者: openai）\r\nINFO - 开始批量处理 2 个问题\r\nINFO - LLM处理问题: 合成LLM问题一：公司主营构成是什么？...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nERROR - openai 调用发生内部编程错误（TypeError），停止重试\r\nTraceback (most recent call last):\r\n  File \"C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Lib\\site-packages\\src\\providers\\llm_provider.py\", line 932, in _call_llm_api\r\n    content = self.client.send_request(prompt)\r\n  File \"C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Lib\\site-packages\\src\\providers\\llm_client.py\", line 1506, in send_request\r\n    content = cast(str, result[\"choices\"][0][\"message\"][\"content\"])\r\n                        ~~~~~~^^^^^^^^^^^\r\nTypeError: string indices must be integers, not 'str'\r\nERROR - 搜索失败（TypeError）\r\nINFO - LLM处理问题: 合成LLM问题二：公司最近一期营收规模？...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nERROR - openai 调用发生内部编程错误（TypeError），停止重试\r\nTraceback (most recent call last):\r\n  File \"C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Lib\\site-packages\\src\\providers\\llm_provider.py\", line 932, in _call_llm_api\r\n    content = self.client.send_request(prompt)\r\n  File \"C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Lib\\site-packages\\src\\providers\\llm_client.py\", line 1506, in send_request\r\n    content = cast(str, result[\"choices\"][0][\"message\"][\"content\"])\r\n                        ~~~~~~^^^^^^^^^^^\r\nTypeError: string indices must be integers, not 'str'\r\nERROR - 搜索失败（TypeError）\r\nINFO - [OK] 结果已保存到: C:\\Temp\\s6a\\acc-final5-win\\runs\\004-stockqa-llm-llm_pipeline\\cwd\\outputs\\llm_analysis.json\r\nINFO - \r\nQuestion processing completed.\r\n"
+        }
+      ]
+    },
+    {
+      "command": "stockqa-with-llm",
+      "case": "c06_cold",
+      "expected": "exit 0; every work item reaches result_ready",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stderr=解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_bfe20a57764043c3b973259323ae263c）→ pkg_031f49c75caaf63b1ac1a8d45370e720ec2a2db6417df19fbd5385296a27d765\r\nINFO - Q10 检查点落定 → sealed（WORK_bfe20a57764043c3b973259323ae263c）\r\nINFO - [30/31] 处理成功\r\nINFO - LLM处理问题: [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\"...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_81c9b941fd9e4d4faaa89a437c4c8206）→ pkg_cf8e4ebfc47cf247df337a8573ac314db108108a14185f509aedf09c252097a8\r\nINFO - Q10 检查"
+        },
+        {
+          "name": "plan_emitted",
+          "ok": true,
+          "detail": "1 plan lines"
+        },
+        {
+          "name": "plan_dispatch_count",
+          "ok": true,
+          "detail": "{\"dispatch\": 31}"
+        },
+        {
+          "name": "output_written",
+          "ok": true,
+          "detail": "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\result.json"
+        },
+        {
+          "name": "ledger_created",
+          "ok": true,
+          "detail": "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_work.sqlite"
+        },
+        {
+          "name": "work_items_count",
+          "ok": true,
+          "detail": "31 items"
+        },
+        {
+          "name": "work_items_ready",
+          "ok": true,
+          "detail": "[\"result_ready\"]"
+        },
+        {
+          "name": "stub_sends",
+          "ok": true,
+          "detail": "send ledger"
+        },
+        {
+          "name": "stub_sends_all_questions",
+          "ok": true,
+          "detail": "31 distinct ids"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-with-llm.exe",
+            "--company",
+            "Fixture Corp",
+            "--entity-id",
+            "ENT_CONTEXT_FIXTURE",
+            "--provider",
+            "openai",
+            "--config",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\questions.json",
+            "--output",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\result.json",
+            "--require-search",
+            "--identity-snapshot",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\identity.json",
+            "--spend-authorization",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\spend_authorization.json",
+            "--question-manifest",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\manifest.json",
+            "--security-scope-id",
+            "SEC_CONTEXT_FIXTURE",
+            "--c06-authority",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_c06_authority.json"
+          ],
+          "exit_code": 0,
+          "seconds": 36.43,
+          "stdout_tail": "ore\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"pe...\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[24/31] [OPERATING_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\n{\"question_id\": \"OPERATING_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"pe...\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[25/31] [INDUSTRIAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\n{\"question_id\": \"INDUSTRIAL_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"p...\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[26/31] [INDUSTRIAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\n{\"question_id\": \"INDUSTRIAL_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"p...\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[27/31] [MATURE_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\n{\"question_id\": \"MATURE_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"perio...\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[28/31] [MATURE_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\n{\"question_id\": \"MATURE_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"perio...\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[29/31] [CYCLICAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\n{\"question_id\": \"CYCLICAL_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"per...\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[30/31] [CYCLICAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\n{\"question_id\": \"CYCLICAL_02\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", \"per...\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[31/31] [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\"...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\n{\"question_id\": \"CROSS_BORDER_01\", \"response_kind\": \"score\", \"status\": \"scored\", \"score\": 8, \"summary\": \"Synthetic standard answer; not a real company conclusion.\", \"information_as_of\": \"2026-09-01\", ...\r\n\r\n======================================================================\r\n分析完成统计\r\n======================================================================\r\n[OK] 处理问题数: 31\r\n[OK] 成功处理: 31\r\n[INFO] 未评分问题: 0\r\n[OK] 完整报告已保存到: C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\result.json\r\n[OK] 平均评分: 8.0/10\r\n[OK] 评分分布: {8: 31}\r\n",
+          "stderr_tail": "_24] 对象与口径={\"company\": \"Fixture Corp\", \"ticker...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_28836fbedc574d35817d385a3431f83f）→ pkg_c61e59ade5db71907a4ca78348900cdd63dcdf1756f79080ee2b0b8cfb86d26e\r\nINFO - Q10 检查点落定 → sealed（WORK_28836fbedc574d35817d385a3431f83f）\r\nINFO - [22/31] 处理成功\r\nINFO - LLM处理问题: [OPERATING_01] 对象与口径={\"company\": \"Fixture Corp\", \"...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_8d6b25f6518e473da1c79d9629868bc4）→ pkg_be74a3cc287c357bd5594ca6b1fcc15ddffaf7c40ae5f08508caf1bd038b8243\r\nINFO - Q10 检查点落定 → sealed（WORK_8d6b25f6518e473da1c79d9629868bc4）\r\nINFO - [23/31] 处理成功\r\nINFO - LLM处理问题: [OPERATING_02] 对象与口径={\"company\": \"Fixture Corp\", \"...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_ebe41c62d1524772a344ba28ed199d52）→ pkg_e192bb9fc4af8c21d87c25b944b1a60c0effdd0ec78dace039d5800da9ba186f\r\nINFO - Q10 检查点落定 → sealed（WORK_ebe41c62d1524772a344ba28ed199d52）\r\nINFO - [24/31] 处理成功\r\nINFO - LLM处理问题: [INDUSTRIAL_01] 对象与口径={\"company\": \"Fixture Corp\", ...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_aedd67127e7b47a7b6990939d3a46d82）→ pkg_1956221bdb1606dd09ec81cc09a9fee6e6ce1cdcb6c2a8b92b0a38c8a8aa2822\r\nINFO - Q10 检查点落定 → sealed（WORK_aedd67127e7b47a7b6990939d3a46d82）\r\nINFO - [25/31] 处理成功\r\nINFO - LLM处理问题: [INDUSTRIAL_02] 对象与口径={\"company\": \"Fixture Corp\", ...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_9c73a510459b47b0bb9e6c424cc8c5d4）→ pkg_d485ce471b09f2a43d5cf165dc46e1eace25155947dfea06bf9914913bfc4eaa\r\nINFO - Q10 检查点落定 → sealed（WORK_9c73a510459b47b0bb9e6c424cc8c5d4）\r\nINFO - [26/31] 处理成功\r\nINFO - LLM处理问题: [MATURE_01] 对象与口径={\"company\": \"Fixture Corp\", \"tic...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_02b9e5cf667744e29edbfd1fd601a8a1）→ pkg_fd9cde07e92a8efe41ea6710fb8ae7c3d6647e2f673cf7dae75e5467d1fbafed\r\nINFO - Q10 检查点落定 → sealed（WORK_02b9e5cf667744e29edbfd1fd601a8a1）\r\nINFO - [27/31] 处理成功\r\nINFO - LLM处理问题: [MATURE_02] 对象与口径={\"company\": \"Fixture Corp\", \"tic...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_df738c0258454613a53bfc7f797e85ac）→ pkg_8e1306fccb25fdfeb92b424704d3ed34af016b2818186ef324b629bac86d8cb1\r\nINFO - Q10 检查点落定 → sealed（WORK_df738c0258454613a53bfc7f797e85ac）\r\nINFO - [28/31] 处理成功\r\nINFO - LLM处理问题: [CYCLICAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"t...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_aa616774b519428da41c55d25612f267）→ pkg_b8cee2b487ea4bd4b7a6dbe090e6bde8ff5dcd43ef166f726a2fd0bc2a2e84ef\r\nINFO - Q10 检查点落定 → sealed（WORK_aa616774b519428da41c55d25612f267）\r\nINFO - [29/31] 处理成功\r\nINFO - LLM处理问题: [CYCLICAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"t...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_bfe20a57764043c3b973259323ae263c）→ pkg_031f49c75caaf63b1ac1a8d45370e720ec2a2db6417df19fbd5385296a27d765\r\nINFO - Q10 检查点落定 → sealed（WORK_bfe20a57764043c3b973259323ae263c）\r\nINFO - [30/31] 处理成功\r\nINFO - LLM处理问题: [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\"...\r\nINFO - 正在调用 openai API... (尝试 1/1)\r\nINFO - 成功解析LLM响应（直接JSON），评分: 8/10\r\nINFO - LLM答案生成完成 (状态: scored)\r\nINFO - C06 完整包已封存（WORK_81c9b941fd9e4d4faaa89a437c4c8206）→ pkg_cf8e4ebfc47cf247df337a8573ac314db108108a14185f509aedf09c252097a8\r\nINFO - Q10 检查点落定 → sealed（WORK_81c9b941fd9e4d4faaa89a437c4c8206）\r\nINFO - [31/31] 处理成功\r\nINFO - [OK] 结果已保存到: C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\result.json\r\nINFO - \r\nQuestion processing completed.\r\n"
+        }
+      ],
+      "ledger_sha256": "17f460070a1199bbe2b351ac8715b835ef51f6143db9f2491a13c022f83c1318"
+    },
+    {
+      "command": "stockqa-with-llm",
+      "case": "c06_warm_reuse",
+      "expected": "exit 0; reuse without model calls",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stderr=Q07 水合已存检查点（IQS_12）\r\nINFO - Q07 水合已存检查点（IQS_13）\r\nINFO - Q07 水合已存检查点（IQS_14）\r\nINFO - Q07 水合已存检查点（IQS_15）\r\nINFO - Q07 水合已存检查点（IQS_16）\r\nINFO - Q07 水合已存检查点（IQS_17）\r\nINFO - Q07 水合已存检查点（IQS_18）\r\nINFO - Q07 水合已存检查点（IQS_19）\r\nINFO - Q07 水合已存检查点（IQS_20）\r\nINFO - Q07 水合已存检查点（IQS_21）\r\nINFO - Q07 水合已存检查点（IQS_22）\r\nINFO - Q07 水合已存检查点（IQS_23）\r\nINFO - Q07 水合已存检查点（IQS_24）\r\nINFO - Q07 水合已存检查点（OPERATING_01）\r\nINFO - Q07 水合已存检查点（OPERATING_02）\r\nINFO - Q07 水合已存检查点（INDUSTRIAL_01）\r\nINFO - Q07 水合已存检查点（INDUSTRIAL_02）\r\nINFO - Q07 水合已存检查点（MATURE_01）\r\nINFO - Q07 水合已存检查点（MATURE_02）\r\nINFO - Q07 水合已存检查点（CYCLICAL_0"
+        },
+        {
+          "name": "plan_emitted",
+          "ok": true,
+          "detail": "1 plan lines"
+        },
+        {
+          "name": "plan_reuse_count",
+          "ok": true,
+          "detail": "{\"reuse\": 31}"
+        },
+        {
+          "name": "plan_zero_model_calls",
+          "ok": true,
+          "detail": "0"
+        },
+        {
+          "name": "zero_new_http",
+          "ok": true,
+          "detail": "provider send ledger changed during reuse"
+        },
+        {
+          "name": "ledger_unchanged_state",
+          "ok": true,
+          "detail": ""
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-with-llm.exe",
+            "--company",
+            "Fixture Corp",
+            "--entity-id",
+            "ENT_CONTEXT_FIXTURE",
+            "--provider",
+            "openai",
+            "--config",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\questions.json",
+            "--output",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\result.json",
+            "--require-search",
+            "--identity-snapshot",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\identity.json",
+            "--spend-authorization",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\spend_authorization.json",
+            "--question-manifest",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\manifest.json",
+            "--security-scope-id",
+            "SEC_CONTEXT_FIXTURE",
+            "--c06-authority",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_c06_authority.json"
+          ],
+          "exit_code": 0,
+          "seconds": 13.04,
+          "stdout_tail": ".\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[20/31] [IQS_22] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIXTUR...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[21/31] [IQS_23] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIXTUR...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[22/31] [IQS_24] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIXTUR...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[23/31] [OPERATING_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[24/31] [OPERATING_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[25/31] [INDUSTRIAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[26/31] [INDUSTRIAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": ...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[27/31] [MATURE_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[28/31] [MATURE_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"FIX...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[29/31] [CYCLICAL_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[30/31] [CYCLICAL_02] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\": \"F...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n──────────────────────────────────────────────────────────────────────\r\n[31/31] [CROSS_BORDER_01] 对象与口径={\"company\": \"Fixture Corp\", \"ticker\"...\r\n──────────────────────────────────────────────────────────────────────\r\nScore: 8/10\r\n\r\nSynthetic standard answer; not a real company conclusion.\r\n\r\n======================================================================\r\n分析完成统计\r\n======================================================================\r\n[OK] 处理问题数: 31\r\n[OK] 成功处理: 31\r\n[INFO] 未评分问题: 0\r\n[OK] 完整报告已保存到: C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\result.json\r\n[OK] 平均评分: 8.0/10\r\n[OK] 评分分布: {8: 31}\r\n",
+          "stderr_tail": "INFO - ======================================================================\r\nINFO - 公司分析 - Fixture Corp\r\nINFO - ======================================================================\r\nINFO - 正在加载JSON配置文件: C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\questions.json\r\nINFO - 成功从JSON配置加载 31 个问题\r\nINFO - 冻结问卷已校验（31 题，manifest a7e80a5bcaf2cb24）\r\nINFO - C06 权威文档已加载（4f24bde8202e82b7）\r\nINFO - \r\n成功加载 31 个问题\r\nINFO - 配置文件: C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\questions.json (json格式)\r\nINFO - 输出文件: C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\result.json\r\n\r\nINFO - 成功加载 LLM 配置文件: llm_apis.json\r\nINFO - 成功加载 LLM 配置文件: llm_apis.json\r\nWARNING - 从配置文件读取 API 密钥（建议使用环境变量）\r\nINFO - LLMProvider initialized (provider: openai, model: actual-fixture-model, api_key: ***\r\nINFO - QAEngine 初始化完成（搜索提供者: openai）\r\nINFO - 开始批量处理 31 个问题\r\nINFO - Q07 水合已存检查点（IQS_01）\r\nINFO - Q07 水合已存检查点（IQS_02）\r\nINFO - Q07 水合已存检查点（IQS_04）\r\nINFO - Q07 水合已存检查点（IQS_05）\r\nINFO - Q07 水合已存检查点（IQS_06）\r\nINFO - Q07 水合已存检查点（IQS_07）\r\nINFO - Q07 水合已存检查点（IQS_08）\r\nINFO - Q07 水合已存检查点（IQS_09）\r\nINFO - Q07 水合已存检查点（IQS_10）\r\nINFO - Q07 水合已存检查点（IQS_12）\r\nINFO - Q07 水合已存检查点（IQS_13）\r\nINFO - Q07 水合已存检查点（IQS_14）\r\nINFO - Q07 水合已存检查点（IQS_15）\r\nINFO - Q07 水合已存检查点（IQS_16）\r\nINFO - Q07 水合已存检查点（IQS_17）\r\nINFO - Q07 水合已存检查点（IQS_18）\r\nINFO - Q07 水合已存检查点（IQS_19）\r\nINFO - Q07 水合已存检查点（IQS_20）\r\nINFO - Q07 水合已存检查点（IQS_21）\r\nINFO - Q07 水合已存检查点（IQS_22）\r\nINFO - Q07 水合已存检查点（IQS_23）\r\nINFO - Q07 水合已存检查点（IQS_24）\r\nINFO - Q07 水合已存检查点（OPERATING_01）\r\nINFO - Q07 水合已存检查点（OPERATING_02）\r\nINFO - Q07 水合已存检查点（INDUSTRIAL_01）\r\nINFO - Q07 水合已存检查点（INDUSTRIAL_02）\r\nINFO - Q07 水合已存检查点（MATURE_01）\r\nINFO - Q07 水合已存检查点（MATURE_02）\r\nINFO - Q07 水合已存检查点（CYCLICAL_01）\r\nINFO - Q07 水合已存检查点（CYCLICAL_02）\r\nINFO - Q07 水合已存检查点（CROSS_BORDER_01）\r\nINFO - [OK] 结果已保存到: C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\result.json\r\nINFO - \r\nQuestion processing completed.\r\n"
+        }
+      ]
+    },
+    {
+      "command": "stockqa-with-llm",
+      "case": "c06_seal",
+      "expected": "exit 0; all deliveries sealed at zero model calls",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stderr=INFO - 成功加载 LLM 配置文件: llm_apis.json\r\n"
+        },
+        {
+          "name": "seal_report_zero_model_calls",
+          "ok": true,
+          "detail": "0"
+        },
+        {
+          "name": "seal_report_already_sealed",
+          "ok": true,
+          "detail": "31 sealed"
+        },
+        {
+          "name": "seal_report_no_blocked",
+          "ok": true,
+          "detail": "{\"sealed\": [], \"blocked\": []}"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-with-llm.exe",
+            "--seal-deliveries",
+            "--c06-authority",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_c06_authority.json"
+          ],
+          "exit_code": 0,
+          "seconds": 14.54,
+          "stdout_tail": "d\": \"pkg_02b62eefd498753a2b8b879c84e47e7cfb4619f2e8552b0a467fcbeb50a42eb7\", \"state\": \"ready\", \"work_item_id\": \"WORK_174698b91aa549f6a22964949b0e8805\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_811199706371a6c4803b232218ef9c6144417a9a02cd850b389df7610dde08dc\", \"state\": \"ready\", \"work_item_id\": \"WORK_05250762772b497bba8774e0d4cffdbd\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_cbe69a96f9f6dab76ebb088f137173c2c0e24fb0f63c738a3818764c65684a33\", \"state\": \"ready\", \"work_item_id\": \"WORK_2d0e5f52b49b487983da5749221f7926\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_acfe95989a83e627e43405af1379fb0be47e5940438d022307869a3e55711a71\", \"state\": \"ready\", \"work_item_id\": \"WORK_b042f333fd7e47e18c83fd01a723c615\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_f8972073973809016d3e24f410de1360021c9df84645b49f0abc5cab2f7ea47a\", \"state\": \"ready\", \"work_item_id\": \"WORK_0f80b6cb5adf4f8f9cc5b47c950414d2\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_82468b59250a176c02c8f27c4bb5431e15a991ff686deca38704f5d6a47e6d01\", \"state\": \"ready\", \"work_item_id\": \"WORK_e5e2fc751d9e43e4ac8886a34590a46d\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_8a586c6d0a2ae55cb810335df81bdee2a1849dacca816958140d29d1e549aecf\", \"state\": \"ready\", \"work_item_id\": \"WORK_c38ac8bcbf7741c49e873d5858ecd7f6\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_eeaa7952978f361533c695a7e3b38a7eb2dd855f5b228ecf9853de4944220bb5\", \"state\": \"ready\", \"work_item_id\": \"WORK_f8460f93f98e4104bcb80906627b9072\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_9c224717089215549cb80199500aec3f98c02986600a73f3fc9a76b52fe46d8e\", \"state\": \"ready\", \"work_item_id\": \"WORK_69bca53447014968b2547b7d5e50383a\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_c61e59ade5db71907a4ca78348900cdd63dcdf1756f79080ee2b0b8cfb86d26e\", \"state\": \"ready\", \"work_item_id\": \"WORK_28836fbedc574d35817d385a3431f83f\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_be74a3cc287c357bd5594ca6b1fcc15ddffaf7c40ae5f08508caf1bd038b8243\", \"state\": \"ready\", \"work_item_id\": \"WORK_8d6b25f6518e473da1c79d9629868bc4\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_e192bb9fc4af8c21d87c25b944b1a60c0effdd0ec78dace039d5800da9ba186f\", \"state\": \"ready\", \"work_item_id\": \"WORK_ebe41c62d1524772a344ba28ed199d52\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_1956221bdb1606dd09ec81cc09a9fee6e6ce1cdcb6c2a8b92b0a38c8a8aa2822\", \"state\": \"ready\", \"work_item_id\": \"WORK_aedd67127e7b47a7b6990939d3a46d82\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_d485ce471b09f2a43d5cf165dc46e1eace25155947dfea06bf9914913bfc4eaa\", \"state\": \"ready\", \"work_item_id\": \"WORK_9c73a510459b47b0bb9e6c424cc8c5d4\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_fd9cde07e92a8efe41ea6710fb8ae7c3d6647e2f673cf7dae75e5467d1fbafed\", \"state\": \"ready\", \"work_item_id\": \"WORK_02b9e5cf667744e29edbfd1fd601a8a1\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_8e1306fccb25fdfeb92b424704d3ed34af016b2818186ef324b629bac86d8cb1\", \"state\": \"ready\", \"work_item_id\": \"WORK_df738c0258454613a53bfc7f797e85ac\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_b8cee2b487ea4bd4b7a6dbe090e6bde8ff5dcd43ef166f726a2fd0bc2a2e84ef\", \"state\": \"ready\", \"work_item_id\": \"WORK_aa616774b519428da41c55d25612f267\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_031f49c75caaf63b1ac1a8d45370e720ec2a2db6417df19fbd5385296a27d765\", \"state\": \"ready\", \"work_item_id\": \"WORK_bfe20a57764043c3b973259323ae263c\"}, {\"action\": \"already_sealed\", \"package_id\": \"pkg_cf8e4ebfc47cf247df337a8573ac314db108108a14185f509aedf09c252097a8\", \"state\": \"ready\", \"work_item_id\": \"WORK_81c9b941fd9e4d4faaa89a437c4c8206\"}], \"authority_sha256\": \"4f24bde8202e82b7665ab394ba5ed6e1cddfe8d9b35d6c6033bff2da371d1f18\", \"blocked\": [], \"candidate_count\": 31, \"diagnostic_counts\": {\"already_sealed\": 31, \"blocked\": 0, \"untouched\": 0}, \"diagnostics_truncated\": false, \"model_calls\": 0, \"newly_sealed_count\": 0, \"processed_count\": 31, \"schema\": \"stockqa.seal_deliveries/1.0.0\", \"sealed\": [], \"store\": \"quick_scan_work.sqlite\", \"untouched\": []}\r\n",
+          "stderr_tail": "INFO - 成功加载 LLM 配置文件: llm_apis.json\r\n"
+        }
+      ]
+    },
+    {
+      "command": "stockqa-execution-inspect",
+      "case": "settled_projection",
+      "expected": "exit 0 with the original execution projection",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "frozen_ledger_migrated",
+          "ok": true,
+          "detail": "exit=0 stderr="
+        },
+        {
+          "name": "original_receipt_reused",
+          "ok": true,
+          "detail": "frozen pre-dispatch receipt carries the original subject_ref"
+        },
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stderr= stdout=2d\", \"model_requested\": \"fixture-model\", \"model_resolved\": \"fixture-model\", \"model_revision\": null, \"prompt_sha256\": \"0c5e2b1a1f3d790a522860aad25f780a8e768176ed7723b0fcc4804f5095c299\", \"provider\": \"openai\", \"request_id\": \"req-200\", \"search_receipt_id\": \"search-1\", \"search_status\": \"executed\", \"started_at\": \"2026-10-10T22:09:15.859165Z\"}, \"delivery_state\": \"ready\", \"financial_accuracy_proven\": false}}, \"financial_accuracy_proven\": false, \"screening_audited\": false, \"API_requests\": 0, \"database_writes\": 0, \"inspection_sha256\": \"54c7a57a2128316bfff0be0914db9478e83acd2b2b2d00"
+        },
+        {
+          "name": "original_verified",
+          "ok": true,
+          "detail": "{\"proof\": \"verified\", \"owner\": \"qsobs_6826fc1614a8c536\"}"
+        },
+        {
+          "name": "lookup_machine_reply",
+          "ok": true,
+          "detail": "exit=0"
+        },
+        {
+          "name": "lookup_protocol",
+          "ok": true,
+          "detail": "stockqa.external_search_receipt_lookup/1.0.0"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\python.exe",
+            "-B",
+            "-c",
+            "import sys; from src.utils.quick_scan_work_store import QuickScanWorkStore; QuickScanWorkStore(sys.argv[1]); print('migrated')",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\008-stockqa-execution-inspect-settled_projection\\c06_execution.sqlite"
+          ],
+          "exit_code": 0,
+          "seconds": 7.48,
+          "stdout_tail": "migrated\r\n",
+          "stderr_tail": ""
+        },
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-execution-inspect.exe",
+            "--ledger",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\008-stockqa-execution-inspect-settled_projection\\c06_execution.sqlite",
+            "--request",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\008-stockqa-execution-inspect-settled_projection\\cwd\\inspect-request.json"
+          ],
+          "exit_code": 0,
+          "seconds": 7.74,
+          "stdout_tail": "{\"protocol\": \"stockqa.execution_inspection/1.0.0\", \"owner_store_id\": \"qsobs_6826fc1614a8c536\", \"request_sha256\": \"a30300ed42cf235f9cfd9ad91482e64cc4c6af198d3bd861680c53baf2c97df2\", \"ledger_ref_sha256\": \"6138260a5aacf1a5f478da698375da99213e615e3dd541809899c5ec328a2e05\", \"read_at\": \"2026-12-01T22:31:20.538977Z\", \"source_consistency\": \"one_native_read_transaction\", \"observations\": {\"obs_08759d4498ec1064788e43a9da0a6c0b13e4b774e5a60a95918ecc8e27cc11ae\": {\"status\": \"verified\", \"maximum_check_level\": \"execution_verified\", \"work_item_id\": \"WORK_fdf3d1827ec24c34822117c0331b5fd6\", \"observation_id\": \"obs_08759d4498ec1064788e43a9da0a6c0b13e4b774e5a60a95918ecc8e27cc11ae\", \"payload_sha256\": \"1f63ffae514c25807afb374a302b0cb1556569c0beac20685cd4a990e70c9444\", \"subject_ref\": {\"analysis_subject_id\": \"ASJ_11111111-1111-4111-8111-111111111111\", \"analysis_subject_revision\": 1, \"entity_id\": \"ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001\", \"listing_id\": null, \"perimeter_sha256\": \"42b2c8411d22b2ac87cd0f3a5fef9fbc34f310103f28ef459c6d5c8752a17e15\", \"primary_issuer_id\": \"ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001\", \"scope\": \"entity\", \"scope_id\": \"ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001\", \"security_id\": null, \"segment_id\": null}, \"field_id\": \"score.iqs_01\", \"question_id\": \"IQS_01\", \"checkpoint_id\": \"CHECKPOINT_4cc10ba3210b47f28582644d952cd033\", \"checkpoint_payload_sha256\": \"66461bee395310afc4489780659cfbba08beb1fec82d099d34202046cb977596\", \"work_attempt_id\": \"ATTEMPT_bd7f27db46894095b4dc95b474bd70ab\", \"response_sha256\": \"2e1149fc2a3f01131352d22c432e5e4a3557f325d639811d3faa90909c4a57e2\", \"execution_receipt_sha256\": \"4c3b2b4e943f36ddc6e34b62a4af0f1c0fd1bfbe8775569ccdd8f1f90c0fc613\", \"package_sha256\": \"e8bd5ec44f1cd73dad73a445a56a246332a93be357bd689531c57d332691c4cd\", \"package_bytes_sha256\": \"120a25bf8b9422cd44ab3342fd2822b4658685503bff7988e8f5e9bfcca5a665\", \"dispatch_receipt_id\": \"sdr_8c6f8c34469a967188425b3bc3fad591525f95cf95a4780fff62b56655950c08\", \"dispatch_receipt_sha256\": \"32714e22b0d94b2dff1464398cde65eb66979fd48fd2c6f4a867ec05b7d1374a\", \"dispatch_manifest_sha256\": \"68b9aea21566e273e46008b9306016fc1e5f22a862cefa1cff92270317f75f02\", \"dispatch_identity_snapshot_sha256\": \"1d1fdd5b6f86e5ebd3520b84cf51ebf8fbefef8a5365de64d7aa3b4ed0c4b289\", \"frozen_question_work_fingerprint\": \"6f014129707a6ce1a6ed0cd25c08079867ccaa0cc677d5eea3d7845215afd3d2\", \"actual_work_prompt_sha256\": \"f5049cc584e0da5dae91d0e44a1396c5b4bfb0f3ef900d050ffe45c9920bb142\", \"observed_at\": \"2026-10-10T22:09:22.502483Z\", \"execution\": {\"answered_at\": \"2026-10-10T22:09:22.502483Z\", \"attempt_id\": \"a8fc4f76-8103-4d5f-87ab-0d4cea38f12d\", \"model_requested\": \"fixture-model\", \"model_resolved\": \"fixture-model\", \"model_revision\": null, \"prompt_sha256\": \"0c5e2b1a1f3d790a522860aad25f780a8e768176ed7723b0fcc4804f5095c299\", \"provider\": \"openai\", \"request_id\": \"req-200\", \"search_receipt_id\": \"search-1\", \"search_status\": \"executed\", \"started_at\": \"2026-10-10T22:09:15.859165Z\"}, \"delivery_state\": \"ready\", \"financial_accuracy_proven\": false}}, \"financial_accuracy_proven\": false, \"screening_audited\": false, \"API_requests\": 0, \"database_writes\": 0, \"inspection_sha256\": \"54c7a57a2128316bfff0be0914db9478e83acd2b2b2d00a780a07c4680a1b931\"}\r\n",
+          "stderr_tail": ""
+        },
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-execution-inspect.exe",
+            "--ledger",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\008-stockqa-execution-inspect-settled_projection\\c06_execution.sqlite",
+            "--request",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\008-stockqa-execution-inspect-settled_projection\\cwd\\lookup-request.json"
+          ],
+          "exit_code": 0,
+          "seconds": 7.06,
+          "stdout_tail": "{\"protocol\": \"stockqa.external_search_receipt_lookup/1.0.0\", \"status\": \"ok\", \"receipts\": [{\"operation_id\": \"synthetic-acceptance-operation-1\", \"found\": false}], \"API_requests\": 0, \"database_writes\": 0}\r\n",
+          "stderr_tail": ""
+        }
+      ],
+      "frozen_ledger_sha256": "73cee81dd80d3082fb9be903b864d6b4b414f2b05d39b139fb4f3291bd61177a"
+    },
+    {
+      "command": "stockqa-execution-inspect",
+      "case": "invalid_request_rejected",
+      "expected": "exit 2 with the machine rejection and an F4 record",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_two",
+          "ok": true,
+          "detail": "exit=2"
+        },
+        {
+          "name": "machine_rejection",
+          "ok": true,
+          "detail": "{\"status\": \"rejected\", \"error_code\": \"execution_inspection_request_invalid\"}"
+        },
+        {
+          "name": "f4_row_published",
+          "ok": true,
+          "detail": "1 rows"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-execution-inspect.exe",
+            "--ledger",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_work.sqlite",
+            "--request",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\009-stockqa-execution-inspect-invalid_request_rejected\\cwd\\bad-request.json"
+          ],
+          "exit_code": 2,
+          "seconds": 7.64,
+          "stdout_tail": "{\"protocol\": \"stockqa.execution_inspection/1.0.0\", \"status\": \"rejected\", \"error_code\": \"execution_inspection_request_invalid\", \"API_requests\": 0, \"database_writes\": 0, \"financial_accuracy_proven\": false, \"screening_audited\": false}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-continuation-bank",
+      "case": "bank_bindings",
+      "expected": "exit 2: standalone ledger carries no owner-refresh bank bindings",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_two",
+          "ok": true,
+          "detail": "exit=2"
+        },
+        {
+          "name": "rejected_with_reason",
+          "ok": true,
+          "detail": "{\"status\": \"rejected\", \"error_code\": \"existing_work_binding_unavailable\"}"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-continuation-bank.exe",
+            "--ledger",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_work.sqlite"
+          ],
+          "exit_code": 2,
+          "seconds": 7.89,
+          "stdout_tail": "{\"protocol\": \"iqs.original_work_bank_bindings/1.0.0\", \"status\": \"rejected\", \"error_code\": \"existing_work_binding_unavailable\", \"API_requests\": 0, \"database_writes\": 0}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-delivery-scope",
+      "case": "inspect_scope",
+      "expected": "exit 0 with the read-only delivery catalog",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stdout=LICAL_01\", \"work_item_id\": \"WORK_aa616774b519428da41c55d25612f267\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CYCLICAL_02\", \"work_item_id\": \"WORK_bfe20a57764043c3b973259323ae263c\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CROSS_BORDER_01\", \"work_item_id\": \"WORK_81c9b941fd9e4d4faaa89a437c4c8206\", \"status\": \"result_ready\", \"generation\": 1}], \"consumers\": []}}\r\n"
+        },
+        {
+          "name": "scope_projection",
+          "ok": true,
+          "detail": "work_items=31"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-delivery-scope.exe",
+            "--ledger",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_work.sqlite"
+          ],
+          "exit_code": 0,
+          "seconds": 7.47,
+          "stdout_tail": "status\": \"not_exportable\", \"reason\": \"missing\"}, {\"question_id\": \"IQS_24\", \"work_item_id\": null, \"status\": \"not_exportable\", \"reason\": \"missing\"}], \"work_items\": [{\"question_id\": \"IQS_22\", \"work_item_id\": null, \"status\": \"missing\"}, {\"question_id\": \"IQS_23\", \"work_item_id\": null, \"status\": \"missing\"}, {\"question_id\": \"IQS_24\", \"work_item_id\": null, \"status\": \"missing\"}, {\"question_id\": \"IQS_01\", \"work_item_id\": \"WORK_0f9dfa177c774f1f8f86e1ee73d1a9f6\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_02\", \"work_item_id\": \"WORK_f5411b3230ce4689ac2eef21709ff7e1\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_04\", \"work_item_id\": \"WORK_d12bf4c754b9405189df3829c1c94cea\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_05\", \"work_item_id\": \"WORK_7d03e59cf7f74651ad2f7cdda6ee56ed\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_06\", \"work_item_id\": \"WORK_f0a672c9572e475bbf4c4ce05067daad\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_07\", \"work_item_id\": \"WORK_5b9bce7b5a6c491285e5fce3249a1192\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_08\", \"work_item_id\": \"WORK_9b6a42fc36584706be2135fb175530f2\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_09\", \"work_item_id\": \"WORK_afa0805e2b634d5fbcb591fbb96a3a87\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_10\", \"work_item_id\": \"WORK_9e9d908752354108896133296192a13a\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_12\", \"work_item_id\": \"WORK_97daab79787e4a17ac24846eec4ee50f\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_13\", \"work_item_id\": \"WORK_f9573a8f2c6c4cb2a049e97542ba46f4\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_14\", \"work_item_id\": \"WORK_06eeab20767d4d249eb4ba0a9cf5f95c\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_15\", \"work_item_id\": \"WORK_174698b91aa549f6a22964949b0e8805\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_16\", \"work_item_id\": \"WORK_05250762772b497bba8774e0d4cffdbd\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_17\", \"work_item_id\": \"WORK_2d0e5f52b49b487983da5749221f7926\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_18\", \"work_item_id\": \"WORK_b042f333fd7e47e18c83fd01a723c615\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_19\", \"work_item_id\": \"WORK_0f80b6cb5adf4f8f9cc5b47c950414d2\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_20\", \"work_item_id\": \"WORK_e5e2fc751d9e43e4ac8886a34590a46d\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"IQS_21\", \"work_item_id\": \"WORK_c38ac8bcbf7741c49e873d5858ecd7f6\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"OPERATING_01\", \"work_item_id\": \"WORK_8d6b25f6518e473da1c79d9629868bc4\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"OPERATING_02\", \"work_item_id\": \"WORK_ebe41c62d1524772a344ba28ed199d52\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"INDUSTRIAL_01\", \"work_item_id\": \"WORK_aedd67127e7b47a7b6990939d3a46d82\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"INDUSTRIAL_02\", \"work_item_id\": \"WORK_9c73a510459b47b0bb9e6c424cc8c5d4\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"MATURE_01\", \"work_item_id\": \"WORK_02b9e5cf667744e29edbfd1fd601a8a1\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"MATURE_02\", \"work_item_id\": \"WORK_df738c0258454613a53bfc7f797e85ac\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CYCLICAL_01\", \"work_item_id\": \"WORK_aa616774b519428da41c55d25612f267\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CYCLICAL_02\", \"work_item_id\": \"WORK_bfe20a57764043c3b973259323ae263c\", \"status\": \"result_ready\", \"generation\": 1}, {\"question_id\": \"CROSS_BORDER_01\", \"work_item_id\": \"WORK_81c9b941fd9e4d4faaa89a437c4c8206\", \"status\": \"result_ready\", \"generation\": 1}], \"consumers\": []}}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-delivery-control",
+      "case": "bind_receiver",
+      "expected": "exit 0; consumer binding recorded per delivery",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "ready_deliveries",
+          "ok": true,
+          "detail": "31 deliveries"
+        },
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stdout=\"c528170d2939f96e51bbf555695269a31b4c79475f9c22e76b01d0b72348301b\"}, {\"work_item_id\": \"WORK_bfe20a57764043c3b973259323ae263c\", \"binding_sha256\": \"8396d9e16169242aea020b03c8928ccda83d523c465577e1a016ecb2cab91cde\"}, {\"work_item_id\": \"WORK_81c9b941fd9e4d4faaa89a437c4c8206\", \"binding_sha256\": \"4b86cb4481d2cda120f82b5e741922047c74f96fdfa65468a998d87f31089f00\"}], \"API_requests\": 0, \"network_calls\": 0}\r\n"
+        },
+        {
+          "name": "bind_status",
+          "ok": true,
+          "detail": "bound"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-delivery-control.exe",
+            "--ledger",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_work.sqlite"
+          ],
+          "exit_code": 0,
+          "seconds": 9.03,
+          "stdout_tail": "2d6c70dec57d1eec15fce8959ab2e7a4b0e2dc8f\"}, {\"work_item_id\": \"WORK_f0a672c9572e475bbf4c4ce05067daad\", \"binding_sha256\": \"37a01102cde4f86ca176f48e9f2713a78ace9662372b4a0ee5fa777f1d19e189\"}, {\"work_item_id\": \"WORK_5b9bce7b5a6c491285e5fce3249a1192\", \"binding_sha256\": \"85921bd25caa7d117c0a0f56056c889359a59b5f3e607147277ab86c3a0ee109\"}, {\"work_item_id\": \"WORK_9b6a42fc36584706be2135fb175530f2\", \"binding_sha256\": \"4bef904cfbe61a14ac7f9e17ba6900601100dc6951e85e76ecf96a2141425293\"}, {\"work_item_id\": \"WORK_afa0805e2b634d5fbcb591fbb96a3a87\", \"binding_sha256\": \"b3f1d41309886147cae5627bf747151d59bc5ced360c1c30db4cd786977b9aff\"}, {\"work_item_id\": \"WORK_9e9d908752354108896133296192a13a\", \"binding_sha256\": \"6b49cebc37746965f1396c4cee9fe77576df302ecd9a28ac3c0b8b5990a9ca06\"}, {\"work_item_id\": \"WORK_97daab79787e4a17ac24846eec4ee50f\", \"binding_sha256\": \"cf66577c6f4549b960bdd2c984924b066ac3bffb1f9614bc15bba16237af2882\"}, {\"work_item_id\": \"WORK_f9573a8f2c6c4cb2a049e97542ba46f4\", \"binding_sha256\": \"754b8f78f40dc6a6fce7e294449845cd2d5d728cda3b7905369d3886e58174b8\"}, {\"work_item_id\": \"WORK_06eeab20767d4d249eb4ba0a9cf5f95c\", \"binding_sha256\": \"31f4d1a4873a4ee7c7af037e82eed2850d02f6149c26e20a2bbc603053b21d5d\"}, {\"work_item_id\": \"WORK_174698b91aa549f6a22964949b0e8805\", \"binding_sha256\": \"fa0e10d6561d5280302b9a3f1b17548b0f0b49e1ad8f2e62beb9f923fa035ff0\"}, {\"work_item_id\": \"WORK_05250762772b497bba8774e0d4cffdbd\", \"binding_sha256\": \"5719bec87ee102e7c911cf0eec499edb2d9fd1c7002f21cf730459e3ed427e9f\"}, {\"work_item_id\": \"WORK_2d0e5f52b49b487983da5749221f7926\", \"binding_sha256\": \"5ab1b6f198573c02db64c6cd725c3c652c991599cf2dc70209469599378bb042\"}, {\"work_item_id\": \"WORK_b042f333fd7e47e18c83fd01a723c615\", \"binding_sha256\": \"b6e48f9648fffe9641b912d10034ee39d951fe21d8170996948d2912f5ad36ef\"}, {\"work_item_id\": \"WORK_0f80b6cb5adf4f8f9cc5b47c950414d2\", \"binding_sha256\": \"201db45032f5c5098cf089fbad658ddbf53803d326f4410b6b9d6aae0ad09e21\"}, {\"work_item_id\": \"WORK_e5e2fc751d9e43e4ac8886a34590a46d\", \"binding_sha256\": \"e3a1915f63dff998d6672a7438cd75283e92bfaeb7596631bb066573659ae67b\"}, {\"work_item_id\": \"WORK_c38ac8bcbf7741c49e873d5858ecd7f6\", \"binding_sha256\": \"76d8057fe0a997b47bf72db1a95acc35163f65f6838afaeb4bb732ee5d2d1e26\"}, {\"work_item_id\": \"WORK_f8460f93f98e4104bcb80906627b9072\", \"binding_sha256\": \"3c5dc6617642a32d099d7de0f2e106d653c33a463c25585d49338e49d4a20123\"}, {\"work_item_id\": \"WORK_69bca53447014968b2547b7d5e50383a\", \"binding_sha256\": \"ebd8ac640a52f35e79d0c5aaa15fffefbe73a70f306b3f2fc8068da0b15b5139\"}, {\"work_item_id\": \"WORK_28836fbedc574d35817d385a3431f83f\", \"binding_sha256\": \"1e86c3a2f8d348917b03f42ff420f99b59263a74189716f549e3328b3afcffa5\"}, {\"work_item_id\": \"WORK_8d6b25f6518e473da1c79d9629868bc4\", \"binding_sha256\": \"17e2fa6d23025ba344bb6d7ff781b68166df82f269aaf3fdd0ce8e6915f851b4\"}, {\"work_item_id\": \"WORK_ebe41c62d1524772a344ba28ed199d52\", \"binding_sha256\": \"e013958b7ecfca04a817c27938857f1665a87604aa0a48a2b53ea17b5d5e10f5\"}, {\"work_item_id\": \"WORK_aedd67127e7b47a7b6990939d3a46d82\", \"binding_sha256\": \"2a747c04c02ab5fd91ae9f2855e0bdd4080b6f00febbca99811aff3e460c33a5\"}, {\"work_item_id\": \"WORK_9c73a510459b47b0bb9e6c424cc8c5d4\", \"binding_sha256\": \"266b1fc83f8d926302b1c040ede4a36614b26541b108f0121a4c75f2d67a5335\"}, {\"work_item_id\": \"WORK_02b9e5cf667744e29edbfd1fd601a8a1\", \"binding_sha256\": \"6ceaffce3159207ceee2db3abaf72e8cd3834c34e8d46703b9345630d12596a1\"}, {\"work_item_id\": \"WORK_df738c0258454613a53bfc7f797e85ac\", \"binding_sha256\": \"55ad2baa1546a7540bcc5b30ec88d8549ab1b099fc84e3eb3df27c59b8eacedb\"}, {\"work_item_id\": \"WORK_aa616774b519428da41c55d25612f267\", \"binding_sha256\": \"c528170d2939f96e51bbf555695269a31b4c79475f9c22e76b01d0b72348301b\"}, {\"work_item_id\": \"WORK_bfe20a57764043c3b973259323ae263c\", \"binding_sha256\": \"8396d9e16169242aea020b03c8928ccda83d523c465577e1a016ecb2cab91cde\"}, {\"work_item_id\": \"WORK_81c9b941fd9e4d4faaa89a437c4c8206\", \"binding_sha256\": \"4b86cb4481d2cda120f82b5e741922047c74f96fdfa65468a998d87f31089f00\"}], \"API_requests\": 0, \"network_calls\": 0}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-delivery-control",
+      "case": "acknowledge_delivery",
+      "expected": "exit 0; original ACK settles each delivery",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stdout=\": \"delivered\"}, {\"work_item_id\": \"WORK_bfe20a57764043c3b973259323ae263c\", \"observation_id\": \"obs_5386c3cccc1a79621f1baae382b171f91cf52ebb5e5b6675330d671f22fc1d38\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_81c9b941fd9e4d4faaa89a437c4c8206\", \"observation_id\": \"obs_7cf45c59c6803253a52f2911ae8ab117d343708c25f76b6ccb24bf6c05296237\", \"state\": \"delivered\"}], \"API_requests\": 0, \"network_calls\": 0}\r\n"
+        },
+        {
+          "name": "ack_status",
+          "ok": true,
+          "detail": "delivered"
+        },
+        {
+          "name": "ack_items_delivered",
+          "ok": true,
+          "detail": "[\"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\", \"delivered\"]"
+        },
+        {
+          "name": "ledger_work_delivered",
+          "ok": true,
+          "detail": "[\"delivered\"]"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-delivery-control.exe",
+            "--ledger",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_work.sqlite"
+          ],
+          "exit_code": 0,
+          "seconds": 11.26,
+          "stdout_tail": "\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_9e9d908752354108896133296192a13a\", \"observation_id\": \"obs_d6772862e2d946c9211f1c2cea19b9bf7a63567caa15fb633b8638a377060182\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_97daab79787e4a17ac24846eec4ee50f\", \"observation_id\": \"obs_abd8740c125c66acced2a200c3c802fd2555b9167487d52457a94e52b484af9c\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_f9573a8f2c6c4cb2a049e97542ba46f4\", \"observation_id\": \"obs_ec5f50821b76f688f9f062f630c58288c2068a828ff6e804c7a754ee15109b15\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_06eeab20767d4d249eb4ba0a9cf5f95c\", \"observation_id\": \"obs_1e84e43582fb2fdd7c5ed63e5e1f02fa906ed14cd97c393e2276e084f92b1b8b\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_174698b91aa549f6a22964949b0e8805\", \"observation_id\": \"obs_e9ac0a849d75e56bcba2d32ad7cbac36e4a35cee7541014d8375b37bebfd3a2d\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_05250762772b497bba8774e0d4cffdbd\", \"observation_id\": \"obs_fd427e9a747e36b043bbb51ff8f852513f831ccff01b91cfe80594007ddf366c\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_2d0e5f52b49b487983da5749221f7926\", \"observation_id\": \"obs_87fc1adebddf39528d9b15bbae16997109fcdc8deedfa80e79d9c1c9839734ce\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_b042f333fd7e47e18c83fd01a723c615\", \"observation_id\": \"obs_14aa98d4695ee06793de136d302af74ca27571e55b2c749f1e92a18dc737a703\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_0f80b6cb5adf4f8f9cc5b47c950414d2\", \"observation_id\": \"obs_433e3942c2056751ffb20dfc079db4c56c15a2a9c349d7c10de9ca352bb3ce52\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_e5e2fc751d9e43e4ac8886a34590a46d\", \"observation_id\": \"obs_1ccf1b38d8db22624f3f6dfe3d41f78e97c091a47ae1caa24c4854a7b872580e\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_c38ac8bcbf7741c49e873d5858ecd7f6\", \"observation_id\": \"obs_2282a6e8b50211005fd6979b83740d60c58f8b75908c1d892cde3cc374461327\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_f8460f93f98e4104bcb80906627b9072\", \"observation_id\": \"obs_115659b8a0a668d07105f130a36f57b1ab9b4b6ace4ae763094c9d8e75f15b29\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_69bca53447014968b2547b7d5e50383a\", \"observation_id\": \"obs_32af60876a642eb9181d12e239ab9e534ac20e6c87472e7ce453920c8a16b736\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_28836fbedc574d35817d385a3431f83f\", \"observation_id\": \"obs_a9474fdca9c219ddbd2875e853c3303d6c940fe81fc33ac6746940573e62a892\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_8d6b25f6518e473da1c79d9629868bc4\", \"observation_id\": \"obs_e0e42575dad228b648ac8ad6988fda2027f834104ad38f985fd48d614fb38fba\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_ebe41c62d1524772a344ba28ed199d52\", \"observation_id\": \"obs_fa969ad37a91a6cb2151abc26c46f02aa1a8831c3873359856aee848851f19e2\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_aedd67127e7b47a7b6990939d3a46d82\", \"observation_id\": \"obs_7b46f6fa57edd81766faa689edbb47275a752a42c74b3a137e587987c69abe63\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_9c73a510459b47b0bb9e6c424cc8c5d4\", \"observation_id\": \"obs_964d1b45c58fce86e5b7e7caa3e99413f9bccdc64746ef95d4aafdff2041ae61\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_02b9e5cf667744e29edbfd1fd601a8a1\", \"observation_id\": \"obs_2cdb5dac9d0e91fd8c72e1cfac4e7bb6417719d6a1afaac8ae6de8a53e28165c\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_df738c0258454613a53bfc7f797e85ac\", \"observation_id\": \"obs_b2710962b494dec305eb1459e6642d730dafc0dde6b3dedfde59213835539f6f\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_aa616774b519428da41c55d25612f267\", \"observation_id\": \"obs_a185aea91570f0943e7eb514467f57026299904b649fbcded63c14fa950c1831\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_bfe20a57764043c3b973259323ae263c\", \"observation_id\": \"obs_5386c3cccc1a79621f1baae382b171f91cf52ebb5e5b6675330d671f22fc1d38\", \"state\": \"delivered\"}, {\"work_item_id\": \"WORK_81c9b941fd9e4d4faaa89a437c4c8206\", \"observation_id\": \"obs_7cf45c59c6803253a52f2911ae8ab117d343708c25f76b6ccb24bf6c05296237\", \"state\": \"delivered\"}], \"API_requests\": 0, \"network_calls\": 0}\r\n",
+          "stderr_tail": ""
+        }
+      ],
+      "ledger_sha256_after_ack": "3edf57aa6656af11455521a254d023efee758d059a3546a00b03160f261ae838",
+      "ack_observation_ids": [
+        "obs_099583676e3e251dbb0c36697d5a5644c0b425204c708772b09990bd5b3067cb",
+        "obs_115659b8a0a668d07105f130a36f57b1ab9b4b6ace4ae763094c9d8e75f15b29",
+        "obs_14aa98d4695ee06793de136d302af74ca27571e55b2c749f1e92a18dc737a703",
+        "obs_1ccf1b38d8db22624f3f6dfe3d41f78e97c091a47ae1caa24c4854a7b872580e",
+        "obs_1e84e43582fb2fdd7c5ed63e5e1f02fa906ed14cd97c393e2276e084f92b1b8b",
+        "obs_2282a6e8b50211005fd6979b83740d60c58f8b75908c1d892cde3cc374461327",
+        "obs_29a8b574c2817a255136b552012f1ff1404e9abd2e9f3d614d1c23f2e9094f22",
+        "obs_29ae679e58e5bb0bc729a4917e5cf7449f9cf9ef45025211d5be9f8bcded847f",
+        "obs_2cdb5dac9d0e91fd8c72e1cfac4e7bb6417719d6a1afaac8ae6de8a53e28165c",
+        "obs_32af60876a642eb9181d12e239ab9e534ac20e6c87472e7ce453920c8a16b736",
+        "obs_3b545dd0b725dd6155de11165a90b43763e8fbee044000e3b87cc423c0325a31",
+        "obs_433e3942c2056751ffb20dfc079db4c56c15a2a9c349d7c10de9ca352bb3ce52",
+        "obs_5386c3cccc1a79621f1baae382b171f91cf52ebb5e5b6675330d671f22fc1d38",
+        "obs_768444c6ab2991a16def2a158aa11ffc9cd51029e7443660cfaccb3389549ea9",
+        "obs_7b46f6fa57edd81766faa689edbb47275a752a42c74b3a137e587987c69abe63",
+        "obs_7cf45c59c6803253a52f2911ae8ab117d343708c25f76b6ccb24bf6c05296237",
+        "obs_8637addf337110a222c49349b73def2cd7e9b934dfddf41ddab6a7d6d96315c1",
+        "obs_87fc1adebddf39528d9b15bbae16997109fcdc8deedfa80e79d9c1c9839734ce",
+        "obs_964d1b45c58fce86e5b7e7caa3e99413f9bccdc64746ef95d4aafdff2041ae61",
+        "obs_a185aea91570f0943e7eb514467f57026299904b649fbcded63c14fa950c1831",
+        "obs_a9474fdca9c219ddbd2875e853c3303d6c940fe81fc33ac6746940573e62a892",
+        "obs_abd8740c125c66acced2a200c3c802fd2555b9167487d52457a94e52b484af9c",
+        "obs_b2710962b494dec305eb1459e6642d730dafc0dde6b3dedfde59213835539f6f",
+        "obs_bb3271c32229c6dfc6d43f7d39bfceb69d43064d03d8d4e61156b17a1516e6e4",
+        "obs_d4b3a37ffed32770962aa84dd9d9e220fc9fd38d79f75219c5d4103516eea2ed",
+        "obs_d6772862e2d946c9211f1c2cea19b9bf7a63567caa15fb633b8638a377060182",
+        "obs_e0e42575dad228b648ac8ad6988fda2027f834104ad38f985fd48d614fb38fba",
+        "obs_e9ac0a849d75e56bcba2d32ad7cbac36e4a35cee7541014d8375b37bebfd3a2d",
+        "obs_ec5f50821b76f688f9f062f630c58288c2068a828ff6e804c7a754ee15109b15",
+        "obs_fa969ad37a91a6cb2151abc26c46f02aa1a8831c3873359856aee848851f19e2",
+        "obs_fd427e9a747e36b043bbb51ff8f852513f831ccff01b91cfe80594007ddf366c"
+      ]
+    },
+    {
+      "command": "stockqa-model-policy",
+      "case": "policy_read",
+      "expected": "exit 0 with the provider policy projection",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0"
+        },
+        {
+          "name": "policy_projection",
+          "ok": true,
+          "detail": "{\"protocol\": \"stockqa.model_policy_response/1.0.0\", \"operation\": \"read\", \"provider_metadata_available\": true}"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-model-policy.exe",
+            "--config",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\014-stockqa-model-policy-policy_read\\cwd\\llm_apis.json"
+          ],
+          "exit_code": 0,
+          "seconds": 1.2,
+          "stdout_tail": "{\"protocol\": \"stockqa.model_policy_response/1.0.0\", \"operation\": \"read\", \"policy\": null, \"revision_sha256\": \"abd2115b491feff4dee3f4fac30499e6014e424ef2dea862c1ed9e0df7a81589\", \"provider_config_refs\": [\"openai\"], \"provider_choices\": [{\"provider_config_ref\": \"openai\", \"model\": \"stub-model-policy\", \"enabled\": true}], \"provider_metadata_available\": true, \"effective\": \"next_run\", \"API_requests\": 0, \"network_calls\": 0}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-registered-permissions",
+      "case": "unregistered_confirmation",
+      "expected": "exit 2 with the original rejection reason",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_two",
+          "ok": true,
+          "detail": "exit=2"
+        },
+        {
+          "name": "original_rejection_reason",
+          "ok": true,
+          "detail": "protocol=stockqa.registered_permissions_response/1.0.0 error_code=refresh_execution_registered_action_required"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-registered-permissions.exe",
+            "--config",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\015-stockqa-registered-permissions-unregistered_confirmation\\admission-config.json"
+          ],
+          "exit_code": 2,
+          "seconds": 9.12,
+          "stdout_tail": "{\"protocol\": \"stockqa.registered_permissions_response/1.0.0\", \"error_code\": \"refresh_execution_registered_action_required\", \"API_requests\": 0, \"network_calls\": 0}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-refresh-admission",
+      "case": "input_locations",
+      "expected": "exit 0 with projected execution input paths",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stdout=emp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde\\\\owner-config.json\", \"questions\": \"C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde\\\\questions.json\"}], \"API_requests\": 0}\r\n"
+        },
+        {
+          "name": "locations_projected",
+          "ok": true,
+          "detail": "2 locations"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-refresh-admission.exe",
+            "--config",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\016-stockqa-refresh-admission-input_locations\\admission-config.json",
+            "--input-locations"
+          ],
+          "exit_code": 0,
+          "seconds": 7.04,
+          "stdout_tail": "{\"locations\": [{\"manifest\": \"C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0\\\\manifest.json\", \"identity_snapshot\": \"C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0\\\\identity.json\", \"c06_authority\": \"C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0\\\\authority.json\", \"owner_config\": \"C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0\\\\owner-config.json\", \"questions\": \"C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_2ada14f1751d32bf7824fc4413f1b16e2201c11ffe23446f139bd9fca5b72ef0\\\\questions.json\"}, {\"manifest\": \"C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde\\\\manifest.json\", \"identity_snapshot\": \"C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde\\\\identity.json\", \"c06_authority\": \"C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde\\\\authority.json\", \"owner_config\": \"C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde\\\\owner-config.json\", \"questions\": \"C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\runs\\\\016-stockqa-refresh-admission-input_locations\\\\inputs\\\\subject_6918e55ea339a536f3f55c21f483be8ceed7aad9bd1463e73657da5d388cdfde\\\\questions.json\"}], \"API_requests\": 0}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-refresh-admission",
+      "case": "confirm_without_owner",
+      "expected": "exit 2; owner runtime absent, ledger unchanged",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_two",
+          "ok": true,
+          "detail": "exit=2"
+        },
+        {
+          "name": "rejection_shape",
+          "ok": true,
+          "detail": "{\"status\": \"rejected\", \"handoff_status\": \"rejected\", \"permission_authenticated\": false, \"dispatch_started\": false}"
+        },
+        {
+          "name": "ledger_unchanged",
+          "ok": true,
+          "detail": "before=['quick_scan_work.sqlite'] after=['quick_scan_work.sqlite']"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-refresh-admission.exe",
+            "--config",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\017-stockqa-refresh-admission-confirm_without_owner\\admission-config.json",
+            "--confirmation-id",
+            "rc1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ],
+          "exit_code": 2,
+          "seconds": 6.54,
+          "stdout_tail": "{\"protocol\": \"stockqa.refresh_admission/1.0.0\", \"status\": \"rejected\", \"reason\": \"refresh_admission_native_or_producer_rejected\", \"handoff_status\": \"rejected\", \"permission_authenticated\": false, \"registered_with_executor\": false, \"dispatch_started\": false, \"API_requests\": 0}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-refresh-inspect",
+      "case": "policy_route_inspection",
+      "expected": "exit 0 with the refresh inspection envelope",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "machine_reply",
+          "ok": true,
+          "detail": "exit=2"
+        },
+        {
+          "name": "rejection_envelope",
+          "ok": true,
+          "detail": "{\"status\": \"rejected\", \"error_code\": \"refresh_executor_inspection_rejected\"}"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-refresh-inspect.exe",
+            "--ledger",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_work.sqlite",
+            "--policy",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\018-stockqa-refresh-inspect-policy_route_inspection\\budget-policy.json",
+            "--request",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\018-stockqa-refresh-inspect-policy_route_inspection\\cwd\\refresh-request.json"
+          ],
+          "exit_code": 2,
+          "seconds": 8.17,
+          "stdout_tail": "{\"protocol\": \"stockqa.refresh_inspection/1.0.0\", \"status\": \"rejected\", \"error_code\": \"refresh_executor_inspection_rejected\", \"API_requests\": 0, \"reservation_created\": false}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-work-decision-inspect",
+      "case": "owner_controls_projection",
+      "expected": "exit 0 with the original owner-control rows",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stdout=stockqa.owner_control_projection/1.0.0\", \"entity_id\": \"ENT_CONTEXT_FIXTURE\", \"rows\": {\"IQS_01\": {\"work_item_id\": \"WORK_0f9dfa177c774f1f8f86e1ee73d1a9f6\", \"generation\": 1, \"status\": \"delivered\"}, \"IQS_02\": {\"work_item_id\": \"WORK_f5411b3230ce4689ac2eef21709ff7e1\", \"generation\": 1, \"status\": \"delivered\"}}, \"authority\": \"original_journal_read_not_permission\", \"API_requests\": 0, \"database_writes\": 0}\r\n"
+        },
+        {
+          "name": "projection_rows",
+          "ok": true,
+          "detail": "rows=2 keys=['IQS_01', 'IQS_02']"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-work-decision-inspect.exe",
+            "--ledger",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_work.sqlite",
+            "--policy",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\019-stockqa-work-decision-inspect-owner_controls_projection\\budget-policy.json",
+            "--owner-controls",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\019-stockqa-work-decision-inspect-owner_controls_projection\\cwd\\owner-controls.json"
+          ],
+          "exit_code": 0,
+          "seconds": 8.48,
+          "stdout_tail": "{\"protocol\": \"stockqa.owner_control_projection/1.0.0\", \"entity_id\": \"ENT_CONTEXT_FIXTURE\", \"rows\": {\"IQS_01\": {\"work_item_id\": \"WORK_0f9dfa177c774f1f8f86e1ee73d1a9f6\", \"generation\": 1, \"status\": \"delivered\"}, \"IQS_02\": {\"work_item_id\": \"WORK_f5411b3230ce4689ac2eef21709ff7e1\", \"generation\": 1, \"status\": \"delivered\"}}, \"authority\": \"original_journal_read_not_permission\", \"API_requests\": 0, \"database_writes\": 0}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-work-decision-inspect",
+      "case": "invalid_intent_rejected",
+      "expected": "exit 2 with the machine rejection",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_two",
+          "ok": true,
+          "detail": "exit=2"
+        },
+        {
+          "name": "machine_rejection",
+          "ok": true,
+          "detail": "{\"status\": \"rejected\", \"error_code\": \"owner_work_read_inspection_rejected\"}"
+        },
+        {
+          "name": "f4_row_published",
+          "ok": true,
+          "detail": "1 rows"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-work-decision-inspect.exe",
+            "--ledger",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_work.sqlite",
+            "--policy",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\020-stockqa-work-decision-inspect-invalid_intent_rejected\\budget-policy.json",
+            "--intent",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\020-stockqa-work-decision-inspect-invalid_intent_rejected\\cwd\\bad-intent.json"
+          ],
+          "exit_code": 2,
+          "seconds": 7.3,
+          "stdout_tail": "{\"protocol\": \"stockqa.work_decision_inspection/1.0.0\", \"status\": \"rejected\", \"error_code\": \"owner_work_read_inspection_rejected\", \"API_requests\": 0, \"database_writes\": 0}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-work-decision-apply",
+      "case": "rejected_without_owner",
+      "expected": "exit 2; ledger bytes unchanged",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_two",
+          "ok": true,
+          "detail": "exit=2"
+        },
+        {
+          "name": "rejection_shape",
+          "ok": true,
+          "detail": "{\"status\": \"rejected\", \"error_code\": \"owner_work_apply_rejected\", \"dispatch_started\": false}"
+        },
+        {
+          "name": "ledger_unchanged",
+          "ok": true,
+          "detail": "before=['quick_scan_work.sqlite'] after=['quick_scan_work.sqlite']"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-work-decision-apply.exe",
+            "--ledger",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\005-stockqa-with-llm-c06_cold\\cwd\\quick_scan_work.sqlite",
+            "--policy",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\021-stockqa-work-decision-apply-rejected_without_owner\\budget-policy.json",
+            "--owner-code-root",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\021-stockqa-work-decision-apply-rejected_without_owner\\sw-code",
+            "--owner-workspace",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\021-stockqa-work-decision-apply-rejected_without_owner\\sw-workspace",
+            "--iqs-code-root",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\021-stockqa-work-decision-apply-rejected_without_owner\\iqs-code",
+            "--iqs-release-root",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\021-stockqa-work-decision-apply-rejected_without_owner\\iqs-release",
+            "--consumer-id",
+            "invest-quick-scan",
+            "--confirmation-id",
+            "rc2_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          ],
+          "exit_code": 2,
+          "seconds": 7.51,
+          "stdout_tail": "{\"protocol\": \"stockqa.work_decision_apply/1.0.0\", \"status\": \"rejected\", \"error_code\": \"owner_work_apply_rejected\", \"API_requests\": 0, \"dispatch_started\": false}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-feedback-owner",
+      "case": "runtime_history",
+      "expected": "exit 0 proving the original failed invocation",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stderr="
+        },
+        {
+          "name": "history_schema",
+          "ok": true,
+          "detail": "stockqa.runtime_history/1"
+        },
+        {
+          "name": "history_available",
+          "ok": true,
+          "detail": "available"
+        },
+        {
+          "name": "invocation_failed",
+          "ok": true,
+          "detail": "failed"
+        },
+        {
+          "name": "cost_state_recorded",
+          "ok": true,
+          "detail": "unknown"
+        },
+        {
+          "name": "phases_recorded",
+          "ok": true,
+          "detail": "[\"cli.started\", \"cli.exited\"]"
+        },
+        {
+          "name": "original_exit_code",
+          "ok": true,
+          "detail": "[1]"
+        },
+        {
+          "name": "original_failure_reason",
+          "ok": true,
+          "detail": "ProjectFileNotFoundError"
+        },
+        {
+          "name": "original_stage",
+          "ok": true,
+          "detail": "basic.run"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-feedback-owner.exe",
+            "--observation-dir",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\003-stockqa-startup_failure_f4\\feedback",
+            "--log-dir",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\003-stockqa-startup_failure_f4\\cwd\\logs",
+            "--run-id",
+            "cli-run-4d85d38f3c464cd3bacd9aaf87f8c336",
+            "--attempt-id",
+            "cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336",
+            "runtime-history"
+          ],
+          "exit_code": 0,
+          "seconds": 0.72,
+          "stdout_tail": "{\"schema\": \"stockqa.runtime_history/1\", \"run_id\": \"cli-run-4d85d38f3c464cd3bacd9aaf87f8c336\", \"attempt_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"status\": \"available\", \"invocation_status\": \"failed\", \"cost_state\": \"unknown\", \"phases\": [{\"attempt_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"entry\": \"main.py\", \"invocation_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"c509701102c8c3c7d81dd32dc9849c8939bdf374de228864cc4d41e3b9de37ae\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"recorded_at\": \"2026-12-01T22:29:53.550357+00:00\", \"references\": {}, \"run_id\": \"cli-run-4d85d38f3c464cd3bacd9aaf87f8c336\", \"schema\": \"stockqa.runtime_phase/1\", \"stage\": \"cli.started\", \"version\": \"unversioned\"}, {\"attempt_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"entry\": \"main.py\", \"exit_code\": 1, \"invocation_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"recorded_at\": \"2026-12-01T22:29:53.842954+00:00\", \"references\": {}, \"run_id\": \"cli-run-4d85d38f3c464cd3bacd9aaf87f8c336\", \"schema\": \"stockqa.runtime_phase/1\", \"stage\": \"cli.exited\", \"version\": \"unversioned\"}], \"failures\": [{\"cost_state\": \"unknown\", \"diagnostic\": {\"chain\": [{\"frames\": [{\"file\": \"basic_runner.py\", \"function\": \"run\", \"line\": 66}, {\"file\": \"config_manager.py\", \"function\": \"load_questions\", \"line\": 42}], \"module\": \"src.core.exceptions\", \"parent\": null, \"relation\": \"raised\", \"type\": \"ProjectFileNotFoundError\"}], \"entry\": \"main.py\", \"error_type\": \"ProjectFileNotFoundError\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"c509701102c8c3c7d81dd32dc9849c8939bdf374de228864cc4d41e3b9de37ae\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"references\": {\"attempt_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"invocation_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"run_id\": \"cli-run-4d85d38f3c464cd3bacd9aaf87f8c336\"}, \"root_type\": \"ProjectFileNotFoundError\", \"stage\": \"basic.run\"}, \"job_status\": \"failed\", \"observation\": {\"actual\": \"execution_failed\", \"attempt_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"check_id\": \"execution-outcome\", \"details_ref\": \"stockqa-failure-diagnostic/1/f2e6a78e11274811a844c43d0bc06cb0#2684a01edb40c0f3138ee7b6c1cd6b63a93fa825a23d93dd91eb2a18ab4d845c\", \"disposition\": \"deviation\", \"evidence_ref\": \"stockqa-invocation/1/f2e6a78e11274811a844c43d0bc06cb0\", \"expected\": \"completed\", \"issue_key\": \"stockqa-execution-failed\", \"origin_owner\": \"stockqa\", \"owner\": \"stockqa\", \"run_id\": \"cli-run-4d85d38f3c464cd3bacd9aaf87f8c336\", \"schema_version\": \"feedback-observation/1\", \"step_id\": \"basic.run/invocation/f2e6a78e11274811a844c43d0bc06cb0\", \"version\": \"unversioned\"}, \"recorded_at\": \"2026-12-01T22:29:53.754088+00:00\"}]}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "stockqa-feedback-owner",
+      "case": "triage_and_get_action",
+      "expected": "exit 0 triage on the real observation, then durable lookup",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stderr="
+        },
+        {
+          "name": "triage_needs_evidence",
+          "ok": true,
+          "detail": "needs_evidence"
+        },
+        {
+          "name": "triage_carries_original_evidence",
+          "ok": true,
+          "detail": "stockqa-invocation/1/f2e6a78e11274811a844c43d0bc06cb0"
+        },
+        {
+          "name": "triage_original_diagnostic",
+          "ok": true,
+          "detail": "{\"root_type\": \"ProjectFileNotFoundError\", \"stage\": \"basic.run\"}"
+        },
+        {
+          "name": "get_action_exit_zero",
+          "ok": true,
+          "detail": "exit=0"
+        },
+        {
+          "name": "get_action_durable_receipt",
+          "ok": true,
+          "detail": "recorded triage result replayed"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-feedback-owner.exe",
+            "--observation-dir",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\003-stockqa-startup_failure_f4\\feedback",
+            "--state",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\023-stockqa-feedback-owner-triage_and_get_action\\feedback-state.sqlite",
+            "triage"
+          ],
+          "exit_code": 0,
+          "seconds": 0.59,
+          "stdout_tail": "{\"result\": {\"decision\": \"needs_evidence\", \"issue_ref\": \"stockqa-invocation/1/f2e6a78e11274811a844c43d0bc06cb0\", \"evidence_ref\": \"stockqa-invocation/1/f2e6a78e11274811a844c43d0bc06cb0\", \"diagnostic\": {\"chain\": [{\"frames\": [{\"file\": \"basic_runner.py\", \"function\": \"run\", \"line\": 66}, {\"file\": \"config_manager.py\", \"function\": \"load_questions\", \"line\": 42}], \"module\": \"src.core.exceptions\", \"parent\": null, \"relation\": \"raised\", \"type\": \"ProjectFileNotFoundError\"}], \"entry\": \"main.py\", \"error_type\": \"ProjectFileNotFoundError\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"c509701102c8c3c7d81dd32dc9849c8939bdf374de228864cc4d41e3b9de37ae\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"references\": {\"attempt_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"invocation_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"run_id\": \"cli-run-4d85d38f3c464cd3bacd9aaf87f8c336\"}, \"root_type\": \"ProjectFileNotFoundError\", \"stage\": \"basic.run\"}}}\r\n",
+          "stderr_tail": ""
+        },
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\stockqa-feedback-owner.exe",
+            "--state",
+            "C:\\Temp\\s6a\\acc-final5-win\\runs\\023-stockqa-feedback-owner-triage_and_get_action\\feedback-state.sqlite",
+            "get-action",
+            "7c61ae825cf0e0e4c060996a4201e313ada7bd2d49b76a2186831507b21518f6"
+          ],
+          "exit_code": 0,
+          "seconds": 0.64,
+          "stdout_tail": "{\"receipt\": {\"request\": {\"action_id\": \"7c61ae825cf0e0e4c060996a4201e313ada7bd2d49b76a2186831507b21518f6\", \"kind\": \"triage\", \"method\": \"submit\", \"owner\": \"stockqa\", \"payload\": {\"observation\": {\"actual\": \"execution_failed\", \"attempt_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"check_id\": \"execution-outcome\", \"details_ref\": \"stockqa-failure-diagnostic/1/f2e6a78e11274811a844c43d0bc06cb0#2684a01edb40c0f3138ee7b6c1cd6b63a93fa825a23d93dd91eb2a18ab4d845c\", \"disposition\": \"deviation\", \"evidence_ref\": \"stockqa-invocation/1/f2e6a78e11274811a844c43d0bc06cb0\", \"expected\": \"completed\", \"issue_key\": \"stockqa-execution-failed\", \"origin_owner\": \"stockqa\", \"owner\": \"stockqa\", \"run_id\": \"cli-run-4d85d38f3c464cd3bacd9aaf87f8c336\", \"schema_version\": \"feedback-observation/1\", \"step_id\": \"basic.run/invocation/f2e6a78e11274811a844c43d0bc06cb0\", \"version\": \"unversioned\"}}, \"request_digest\": \"545aa5910c376a7cbc7635c63414c46ab8243351cd1ad18bbea60257a3836a73\", \"schema_version\": \"feedback-action/1\"}, \"result\": {\"decision\": \"needs_evidence\", \"diagnostic\": {\"chain\": [{\"frames\": [{\"file\": \"basic_runner.py\", \"function\": \"run\", \"line\": 66}, {\"file\": \"config_manager.py\", \"function\": \"load_questions\", \"line\": 42}], \"module\": \"src.core.exceptions\", \"parent\": null, \"relation\": \"raised\", \"type\": \"ProjectFileNotFoundError\"}], \"entry\": \"main.py\", \"error_type\": \"ProjectFileNotFoundError\", \"options\": [{\"choice\": \"basic\", \"option\": \"--mode\"}, {\"input_ref\": \"c509701102c8c3c7d81dd32dc9849c8939bdf374de228864cc4d41e3b9de37ae\", \"option\": \"--config\"}, {\"option\": \"--output\"}], \"references\": {\"attempt_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"invocation_id\": \"cli-invocation-4d85d38f3c464cd3bacd9aaf87f8c336\", \"run_id\": \"cli-run-4d85d38f3c464cd3bacd9aaf87f8c336\"}, \"root_type\": \"ProjectFileNotFoundError\", \"stage\": \"basic.run\"}, \"evidence_ref\": \"stockqa-invocation/1/f2e6a78e11274811a844c43d0bc06cb0\", \"issue_ref\": \"stockqa-invocation/1/f2e6a78e11274811a844c43d0bc06cb0\"}}}\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    },
+    {
+      "command": "docs-build",
+      "case": "real_site_build",
+      "expected": "exit 0 with a built site",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "exit_zero",
+          "ok": true,
+          "detail": "exit=0 stderr=INFO    -  Cleaning site directory\r\nINFO    -  Building documentation to directory: C:\\Temp\\s6a\\acc-final5-win\\runs\\024-docs-build-real_site_build\\cwd\\site\r\nINFO    -  Documentation built in 0.47 seconds\r\n"
+        },
+        {
+          "name": "site_built",
+          "ok": true,
+          "detail": "C:\\Temp\\s6a\\acc-final5-win\\runs\\024-docs-build-real_site_build\\cwd\\site\\index.html"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\docs-build.exe"
+          ],
+          "exit_code": 0,
+          "seconds": 2.8,
+          "stdout_tail": "",
+          "stderr_tail": "INFO    -  Cleaning site directory\r\nINFO    -  Building documentation to directory: C:\\Temp\\s6a\\acc-final5-win\\runs\\024-docs-build-real_site_build\\cwd\\site\r\nINFO    -  Documentation built in 0.47 seconds\r\n"
+        }
+      ]
+    },
+    {
+      "command": "docs-serve",
+      "case": "real_http_serve",
+      "expected": "HTTP 200 on the served site, then clean stop",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "http_200",
+          "ok": true,
+          "detail": "port=8000"
+        },
+        {
+          "name": "clean_stop",
+          "ok": true,
+          "detail": "returncode=1"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": "docs-serve touched a non-loopback address"
+        }
+      ]
+    },
+    {
+      "command": "security-scan",
+      "case": "installed_contract",
+      "expected": "records the installed behavior of the scan tooling command",
+      "ok": true,
+      "assertions": [
+        {
+          "name": "scan_module_packaged",
+          "ok": true,
+          "detail": "the wheel must package the scan module before its command can be accepted"
+        },
+        {
+          "name": "installed_exit_contract",
+          "ok": true,
+          "detail": "exit=1 output='=============\\r\\nStockQAbyLLM - Security Scan\\r\\n============================================================\\r\\n\\r\\nError: C:\\\\Temp\\\\s6a\\\\acc-final5-win\\\\venv-install\\\\Lib\\\\site-packages\\\\pyproject.toml not found\\r\\n'"
+        },
+        {
+          "name": "guard_installed",
+          "ok": true,
+          "detail": "guard marker missing or network attempts were recorded"
+        },
+        {
+          "name": "no_network_attempts",
+          "ok": true,
+          "detail": ""
+        }
+      ],
+      "runs": [
+        {
+          "argv": [
+            "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Scripts\\security-scan.exe"
+          ],
+          "exit_code": 1,
+          "seconds": 0.47,
+          "stdout_tail": "============================================================\r\nStockQAbyLLM - Security Scan\r\n============================================================\r\n\r\nError: C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Lib\\site-packages\\pyproject.toml not found\r\n",
+          "stderr_tail": ""
+        }
+      ]
+    }
+  ],
+  "defects": [
+    {
+      "id": "PROD-security-scan-installed-path",
+      "severity": "P2",
+      "description": "security-scan resolves pyproject.toml relative to the installed package instead of the caller's project, so an installed run can never find it.",
+      "evidence": "============================================================\r\nStockQAbyLLM - Security Scan\r\n============================================================\r\n\r\nError: C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Lib\\site-packages\\pyproject.toml not found\r\n"
+    }
+  ],
+  "notes": [],
+  "phase_outputs": {
+    "source": {
+      "sha": "7773f770ae84824d264aefe318e7fab34a84fc5b",
+      "dir": "C:\\Temp\\s6a\\acc-final5-win\\src"
+    },
+    "build": {
+      "wheel": "stockqabyllm-0.1.0-py3-none-any.whl",
+      "sha256": "3a07057d31e40f57f679223f740e871c18bf78f926cdbbd34325b4d69ab1e6ac",
+      "entry_points": "[console_scripts]\ndocs-build = mkdocs.__main__:build_command\ndocs-serve = mkdocs.__main__:serve_command\nsecurity-scan = scripts.security_scan:main\nstockqa = src.cli.entrypoints:stockqa\nstockqa-basic = src.cli.entrypoints:stockqa_basic\nstockqa-continuation-bank = src.utils.quick_scan_continuation_bank_cli:main\nstockqa-delivery-control = src.utils.quick_scan_delivery_control_cli:main\nstockqa-delivery-scope = src.utils.quick_scan_delivery_scope_cli:main\nstockqa-execution-inspect = src.utils.quick_scan_execution_inspect_cli:main\nstockqa-feedback-owner = src.utils.quick_scan_feedback_owner:main\nstockqa-llm = src.cli.entrypoints:stockqa_llm\nstockqa-model-policy = src.utils.quick_scan_model_policy_cli:main\nstockqa-refresh-admission = src.utils.quick_scan_refresh_admission_cli:main\nstockqa-refresh-inspect = src.utils.quick_scan_refresh_inspect_cli:main\nstockqa-registered-permissions = src.utils.quick_scan_registered_permissions_cli:main\nstockqa-with-llm = src.cli.entrypoints:stockqa_with_llm\nstockqa-work-decision-apply = src.utils.quick_scan_work_decision_apply_cli:main\nstockqa-work-decision-inspect = src.utils.quick_scan_work_decision_inspect_cli:main\n",
+      "file_count": 230,
+      "packaging_defects": []
+    },
+    "wheelhouse": {
+      "requirements": [
+        "httpx>=0.25.0",
+        "requests>=2.31.0",
+        "aiohttp>=3.14.3",
+        "jsonschema[format-nongpl]>=4.23.0",
+        "mkdocs==1.6.1",
+        "mkdocs-material==9.7.7",
+        "mkdocstrings[python]==1.0.6",
+        "mkdocstrings-python==2.0.9",
+        "pymdown-extensions==12.1"
+      ],
+      "dir": "C:\\Temp\\s6a\\acc-final5-win\\wheelhouse",
+      "files": {
+        "aiohappyeyeballs-2.7.1-py3-none-any.whl": "9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472",
+        "aiohttp-3.14.5-cp313-cp313-win_amd64.whl": "d05e94cdfe0d15d0206f970722d2554780ce562787b21b218b275447f8751319",
+        "aiosignal-1.4.0-py3-none-any.whl": "053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e",
+        "anyio-4.16.0-py3-none-any.whl": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+        "arrow-1.4.0-py3-none-any.whl": "749f0769958ebdc79c173ff0b0670d59051a535fa26e8eba02953dc19eb43205",
+        "attrs-26.1.0-py3-none-any.whl": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+        "babel-2.19.0-py3-none-any.whl": "6d49734aed1d595b2c065d012174df8c83964692f26fc461702281634dd7555b",
+        "backrefs-8.3.1-py313-none-any.whl": "5e3fec5e2d2405da135c8b480df12005e2245500c12a60ffd3f496e4acb7cd79",
+        "certifi-2026.11.20-py3-none-any.whl": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+        "charset_normalizer-3.5.3-cp313-cp313-win_amd64.whl": "cb18428af7399e0a6f7e3b45f110d57a1a47cf07fd4b3ce50e2366d99a38959a",
+        "click-8.5.1-py3-none-any.whl": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+        "colorama-0.4.6-py2.py3-none-any.whl": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+        "fqdn-1.6.0-py3-none-any.whl": "6c793c312ccfa29981e1135b3ef5e1277ebe639731a6b0f7350d90e96e63f0b4",
+        "frozenlist-1.8.0-cp313-cp313-win_amd64.whl": "878be833caa6a3821caf85eb39c5ba92d28e85df26d57afb06b35b2efd937231",
+        "ghp_import-2.1.0-py3-none-any.whl": "8337dd7b50877f163d4c0289bc1f1c7f127550241988d568c1db512c4324a619",
+        "griffelib-2.4.1-py3-none-any.whl": "76bc562f936ad1ce198d2cf6d0731bd5c92a7d934b69ef828ef22ee0ffdb62ce",
+        "h11-0.16.0-py3-none-any.whl": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+        "httpcore-1.0.9-py3-none-any.whl": "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55",
+        "httpx-0.29.0-py3-none-any.whl": "6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1",
+        "idna-3.20-py3-none-any.whl": "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c",
+        "isoduration-20.11.0-py3-none-any.whl": "b2904c2a4228c3d44f409c8ae8e2370eb21a26f7ac2ec5446df141dde3452042",
+        "jinja2-3.1.6-py3-none-any.whl": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
+        "jsonpointer-3.12-py3-none-any.whl": "89f391335ee2719ae72149e1bf30a4d4c7c5d92f15a3f53faa8d20cc7c6c7f19",
+        "jsonschema-4.26.0-py3-none-any.whl": "d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce",
+        "jsonschema_specifications-2025.9.1-py3-none-any.whl": "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe",
+        "lark-1.3.1-py3-none-any.whl": "c629b661023a014c37da873b4ff58a817398d12635d3bbb2c5a03be7fe5d1e12",
+        "markdown-3.11.4-py3-none-any.whl": "2e30b19cead1968f391206e184ca67dfe6805c2eb8f383fb07b4dc90f8288075",
+        "markupsafe-3.0.4-cp313-cp313-win_amd64.whl": "1f1f9477e174582b0a1b583d60b66e1f2cf5d3fe12cee985e4aedf44766600e5",
+        "mergedeep-1.3.4-py3-none-any.whl": "70775750742b25c0d8f36c55aed03d24c3384d17c951b3175d898bd778ef0307",
+        "mkdocs-1.6.1-py3-none-any.whl": "db91759624d1647f3f34aa0c3f327dd2601beae39a366d6e064c03468d35c20e",
+        "mkdocs_autorefs-1.4.5-py3-none-any.whl": "68ee484e0800f3ba50cda1bc4a94293adbdfcc010243c322b3f5d66e15d06770",
+        "mkdocs_get_deps-0.2.2-py3-none-any.whl": "e7878cbeac04860b8b5e0ca31d3abad3df9411a75a32cde82f8e44b6c16ff650",
+        "mkdocs_material-9.7.7-py3-none-any.whl": "8ea9bb1737a5b524a5f9dcf2e1b4ebda8274ae3008aa7845720a97083bef708f",
+        "mkdocs_material_extensions-1.3.1-py3-none-any.whl": "adff8b62700b25cb77b53358dad940f3ef973dd6db797907c49e3c2ef3ab4e31",
+        "mkdocstrings-1.0.6-py3-none-any.whl": "2703708697487d1b6d6d7b412e176fa436edf120c1bf81dc9e126b12d00893c7",
+        "mkdocstrings_python-2.0.9-py3-none-any.whl": "c0233eff3f84d78110df50541918e7ec2bcff8e1614faddea34290a90321a416",
+        "multidict-7.2.1-cp313-cp313-win_amd64.whl": "ce0f884408938fbd72e764031d0e23a8f5e438a7bf73641089c7a6465cb84456",
+        "packaging-26.4-py3-none-any.whl": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+        "paginate-0.5.7-py2.py3-none-any.whl": "b885e2af73abcf01d9559fd5216b57ef722f8c42affbb63942377668e35c7591",
+        "pathspec-1.1.1-py3-none-any.whl": "a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189",
+        "platformdirs-4.14.9-py3-none-any.whl": "d0d3a23e7ff282cfa94b77f5a22b81030dcb68ba0430f90c74f4bd8d090782ea",
+        "propcache-0.5.4-cp313-cp313-win_amd64.whl": "0c889f6fa84957bc7e8b4eab71fd16a0455068d5045e3aa40c733071d2b2fd77",
+        "pygments-2.21.0-py3-none-any.whl": "2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9",
+        "pymdown_extensions-12.1-py3-none-any.whl": "4a254b771acfcddc6c110a7f4590d818f1f849e2d5aacf69b4b07c8dd2a9700d",
+        "python_dateutil-4.0.0-py3-none-any.whl": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+        "pyyaml-6.0.4-cp313-cp313-win_amd64.whl": "0a3a351f04dc124f9357512bdb80ac37cd1750cf1371da33e7cbb96d80ac865f",
+        "pyyaml_env_tag-1.1-py3-none-any.whl": "17109e1a528561e32f026364712fee1264bc2ea6715120891174ed1b980d2e04",
+        "referencing-0.37.0-py3-none-any.whl": "381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231",
+        "requests-2.34.2-py3-none-any.whl": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+        "rfc3339_validator-0.1.4-py2.py3-none-any.whl": "24f6ec1eda14ef823da9e36ec7113124b39c04d50a4d3d3a3c2859577e7791fa",
+        "rfc3986_validator-0.1.1-py2.py3-none-any.whl": "2f235c432ef459970b4306369336b9d5dbdda31b510ca1e327636e01f528bfa9",
+        "rfc3987_syntax-1.1.0-py3-none-any.whl": "6c3d97604e4c5ce9f714898e05401a0445a641cfa276432b0a648c80856f6a3f",
+        "rpds_py-2026.9.1-cp313-cp313-win_amd64.whl": "3e93b2cd69a9830be33e03945cd7cda940a0a8bfcfbff41d6144f0cb0d3d8bd9",
+        "six-1.17.0-py2.py3-none-any.whl": "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274",
+        "stockqabyllm-0.1.0-py3-none-any.whl": "3a07057d31e40f57f679223f740e871c18bf78f926cdbbd34325b4d69ab1e6ac",
+        "typing_extensions-4.16.0-py3-none-any.whl": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "tzdata-2026.6-py2.py3-none-any.whl": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+        "uri_template-1.3.0-py3-none-any.whl": "a44a133ea12d44a0c0f06d7d42a52d71282e77e2f937d8abd5655b8d56fc1363",
+        "urllib3-2.8.0-py3-none-any.whl": "0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3",
+        "watchdog-7.1.1-py3-none-win_amd64.whl": "f6e0da274cc1610b37ff7afe0c2a2b454308a0684efea0bfb7bedaa530b08106",
+        "webcolors-25.10.0-py3-none-any.whl": "032c727334856fc0b968f63daa252a1ac93d33db2f5267756623c210e57a4f1d",
+        "yarl-1.25.1-cp313-cp313-win_amd64.whl": "1f51020b2eb8a003c84925638ec63c21a750a4bddd3a22ec8eac6a742dadf1b9"
+      },
+      "wheel_requires_dist": [
+        "httpx>=0.25.0",
+        "requests>=2.31.0",
+        "aiohttp>=3.14.3",
+        "jsonschema[format-nongpl]>=4.23.0",
+        "pytest==9.1.1; extra == \"dev\"",
+        "pytest-cov==7.0.0; extra == \"dev\"",
+        "pytest-html==4.1.1; extra == \"dev\"",
+        "pytest-benchmark==5.2.3; extra == \"dev\"",
+        "PyYAML==6.0.3; extra == \"dev\"",
+        "pytest-asyncio==1.3.0; extra == \"dev\"",
+        "black==26.5.1; extra == \"dev\"",
+        "isort==7.0.0; extra == \"dev\"",
+        "mypy==1.19.0; extra == \"dev\"",
+        "pylint==4.0.4; extra == \"dev\"",
+        "bandit==1.9.3; extra == \"dev\"",
+        "radon==6.0.1; extra == \"dev\"",
+        "pre-commit==4.5.1; extra == \"dev\"",
+        "types-requests==2.32.4.20260107; extra == \"dev\"",
+        "pip-audit==2.10.0; extra == \"dev\"",
+        "mkdocs==1.6.1; extra == \"docs\"",
+        "mkdocs-material==9.7.7; extra == \"docs\"",
+        "mkdocstrings[python]==1.0.6; extra == \"docs\"",
+        "mkdocstrings-python==2.0.9; extra == \"docs\"",
+        "pymdown-extensions==12.1; extra == \"docs\""
+      ],
+      "metadata_contract_verified": true
+    },
+    "install": {
+      "spec": "StockQAbyLLM[docs]==0.1.0"
+    },
+    "verify": {
+      "installed_version": "0.1.0",
+      "distributions": {
+        "Jinja2": "3.1.6",
+        "Markdown": "3.11.4",
+        "MarkupSafe": "3.0.4",
+        "PyYAML": "6.0.4",
+        "Pygments": "2.21.0",
+        "StockQAbyLLM": "0.1.0",
+        "aiohappyeyeballs": "2.7.1",
+        "aiohttp": "3.14.5",
+        "aiosignal": "1.4.0",
+        "anyio": "4.16.0",
+        "arrow": "1.4.0",
+        "attrs": "26.1.0",
+        "babel": "2.19.0",
+        "backrefs": "8.3.1",
+        "certifi": "2026.11.20",
+        "charset-normalizer": "3.5.3",
+        "click": "8.5.1",
+        "colorama": "0.4.6",
+        "fqdn": "1.6.0",
+        "frozenlist": "1.8.0",
+        "ghp-import": "2.1.0",
+        "griffelib": "2.4.1",
+        "h11": "0.16.0",
+        "httpcore": "1.0.9",
+        "httpx": "0.29.0",
+        "idna": "3.20",
+        "isoduration": "20.11.0",
+        "jsonpointer": "3.12",
+        "jsonschema": "4.26.0",
+        "jsonschema-specifications": "2025.9.1",
+        "lark": "1.3.1",
+        "mergedeep": "1.3.4",
+        "mkdocs": "1.6.1",
+        "mkdocs-autorefs": "1.4.5",
+        "mkdocs-get-deps": "0.2.2",
+        "mkdocs-material": "9.7.7",
+        "mkdocs-material-extensions": "1.3.1",
+        "mkdocstrings": "1.0.6",
+        "mkdocstrings-python": "2.0.9",
+        "multidict": "7.2.1",
+        "packaging": "26.4",
+        "paginate": "0.5.7",
+        "pathspec": "1.1.1",
+        "pip": "25.2",
+        "platformdirs": "4.14.9",
+        "propcache": "0.5.4",
+        "pymdown-extensions": "12.1",
+        "python-dateutil": "4.0.0",
+        "pyyaml_env_tag": "1.1",
+        "referencing": "0.37.0",
+        "requests": "2.34.2",
+        "rfc3339-validator": "0.1.4",
+        "rfc3986-validator": "0.1.1",
+        "rfc3987-syntax": "1.1.0",
+        "rpds-py": "2026.9.1",
+        "six": "1.17.0",
+        "typing_extensions": "4.16.0",
+        "tzdata": "2026.6",
+        "uri-template": "1.3.0",
+        "urllib3": "2.8.0",
+        "watchdog": "7.1.1",
+        "webcolors": "25.10.0",
+        "yarl": "1.25.1"
+      },
+      "console_scripts_present": [
+        "docs-build",
+        "docs-serve",
+        "security-scan",
+        "stockqa",
+        "stockqa-basic",
+        "stockqa-continuation-bank",
+        "stockqa-delivery-control",
+        "stockqa-delivery-scope",
+        "stockqa-execution-inspect",
+        "stockqa-feedback-owner",
+        "stockqa-llm",
+        "stockqa-model-policy",
+        "stockqa-refresh-admission",
+        "stockqa-refresh-inspect",
+        "stockqa-registered-permissions",
+        "stockqa-with-llm",
+        "stockqa-work-decision-apply",
+        "stockqa-work-decision-inspect"
+      ],
+      "record_hashes_verified": true,
+      "import_probe": "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Lib\\site-packages\\src\\cli\\entrypoints.py",
+      "site_dir": "C:\\Temp\\s6a\\acc-final5-win\\venv-install\\Lib\\site-packages"
+    },
+    "cases": {
+      "coverage": {
+        "docs-build": "covered",
+        "docs-serve": "covered",
+        "security-scan": "covered",
+        "stockqa": "covered",
+        "stockqa-basic": "covered",
+        "stockqa-continuation-bank": "covered",
+        "stockqa-delivery-control": "covered",
+        "stockqa-delivery-scope": "covered",
+        "stockqa-execution-inspect": "covered",
+        "stockqa-feedback-owner": "covered",
+        "stockqa-llm": "covered",
+        "stockqa-model-policy": "covered",
+        "stockqa-refresh-admission": "covered",
+        "stockqa-refresh-inspect": "covered",
+        "stockqa-registered-permissions": "covered",
+        "stockqa-with-llm": "covered",
+        "stockqa-work-decision-apply": "covered",
+        "stockqa-work-decision-inspect": "covered"
+      }
+    }
+  },
+  "restored_dirs": []
+}
