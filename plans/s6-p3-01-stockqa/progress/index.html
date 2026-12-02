@@ -609,7 +609,7 @@
   <a href="#2026-12-02-p3-01e" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2026-12-02 · P3-01E 总控接收
+        2026-12-02 P3-01E 已合入主线
       
     </span>
   </a>
@@ -618,6 +618,28 @@
       
         <li class="md-nav__item">
   <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        下列为初接收及历次复验记录
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2026-12-02-p3-01e_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2026-12-02 · P3-01E 总控接收
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         发布后续施工
@@ -1127,7 +1149,35 @@
 
 
 <h1 id="s6-p3-01-stockqa">S6 P3-01 StockQA 进度<a class="headerlink" href="#s6-p3-01-stockqa" title="Permanent link">&para;</a></h1>
-<h2 id="2026-12-02-p3-01e">2026-12-02 · P3-01E 总控接收<a class="headerlink" href="#2026-12-02-p3-01e" title="Permanent link">&para;</a></h2>
+<h2 id="2026-12-02-p3-01e">2026-12-02 P3-01E 已合入主线<a class="headerlink" href="#2026-12-02-p3-01e" title="Permanent link">&para;</a></h2>
+<p>本仓正式接收 B-03 洁净安装与公开命令业务验收。实际验收源码为 <code>841a6c400bd0f6b8ce933190329b2407c6247689</code>，含已发布的前序 MCP 仓储改造。Windows 和 Ubuntu 都从这份 Git 归档构建 wheel，以关闭系统依赖继承的新环境从本次 wheelhouse 安装，切换到空工作目录逐个调用 18 个已发布命令，完成全部 26 个业务用例。测试结束后，临时工作区只保留验收回执。<a href="https://github.com/zhengcb81/StockQAbyLLM/pull/23">产品并线 PR #23</a></p>
+<table>
+<thead>
+<tr>
+<th>平台</th>
+<th>正式安装与回执</th>
+<th>本次归档摘要（SHA-256）</th>
+<th>同版常规离线 CI</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows</td>
+<td><a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634970/job/143773010599">安装作业</a> · <a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634970/artifacts/15654536612">回执 15654536612</a></td>
+<td><code>456900458dcf153cc07a1f5d0f0bd67220f7655c01e14b677d11ca65a8d9c9f0</code></td>
+<td><a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634770/job/143773249356">4191 项通过，另 34 项子测试通过</a></td>
+</tr>
+<tr>
+<td>Ubuntu</td>
+<td><a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634970/job/143773011621">安装作业</a> · <a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634970/artifacts/15653381640">回执 15653381640</a></td>
+<td><code>5fe2e7d927ee80b5400aeb62e7eb41626aa180310cd94de12f31c40f120019c8</code></td>
+<td><a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634770/job/143773249836">4187 项通过，另 34 项子测试通过</a></td>
+</tr>
+</tbody>
+</table>
+<p>本地驱动回归 18 项通过；ROOT 独立复验子进程退出 7 后仍可读取原回执、错误输出和退出码，并复核超时、POSIX 继承环境、显式空环境及关闭隔离的负例。在最后一个修复提交上，ROOT 重跑直接模块调用并通过。正式 master 合并提交为 <code>36828c48141fd5cbdcad2577e04be3de6c882ed5</code>。此处完成 P3-01E，父卡其余架构工作见<a href="../task_plan/">本仓计划</a>。</p>
+<h2 id="_1">下列为初接收及历次复验记录<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<h2 id="2026-12-02-p3-01e_1">2026-12-02 · P3-01E 总控接收<a class="headerlink" href="#2026-12-02-p3-01e_1" title="Permanent link">&para;</a></h2>
 <p>前序 MCP 仓储候选 97adda57 在 Windows、Ubuntu 和文档 CI 通过，PR #22 已合并到远端 master 7e76170cc8ff42efda6bbf7fa0f6e024cb41032b。</p>
 <p>安装卡作者交付 7ea8c45，原回执在 7773f770 上运行。接收复验确认安装命令原先以缺少源码 pyproject 作为预期结果，冻结命令清单可以读到未提交改动，默认收据声称清理但临时 wheel、虚拟环境仍在。原回执保留为历史数据。三项 RED 已复现，修复后驱动单测 13 项通过。核对安装回执以合成源码 SHA 为准。</p>
 <p>合成版 9ed4a620 的首次双平台安装均在核对 boolean.py==5.0 时误拒。已改用 pip 安装事务报告中的本地源 URL、实际归档 SHA、版本与 wheelhouse 配对，并增加进程失败、超时、清理后回执冷读。17 项快速回归通过。</p>
@@ -1144,7 +1194,7 @@
 <li>独审复验发现 fetchmany 指定大小仍走未检查的分支。loan-sized-fetch-red.xml 仅该分支失败。两种批量读取均先检查借用寿命，测试同时覆盖逐项与批量读取、迭代和光标元数据。</li>
 <li>Hosted Linux/Windows 两条精确测试指出 Control 与 Generation 夹具还在写所有者旧路径注入失配。真实本地复现见 hosted-retry-kernel-red.xml。改在 ReadOnlyWorkView 原只读 SQLite 响应上注入，并明确断言逐次命中登记的目标，保留两个真实失配拒绝、正常重试、原 cohort 拒绝和账本字节不变。实现和 CI 检查未改。复验见 hosted-retry-kernel-green.xml。</li>
 </ul>
-<h2 id="_1">发布后续施工<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<h2 id="_2">发布后续施工<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
 <ul>
 <li>真实起点为本地及 GitHub master 的 b66f3eff。此前只读引擎切片已发布，原内容过滤分支仍在自己的工区。当前隔离候选 C:/Temp/s6a/qa31。</li>
 <li>RED 收据为 budget-red.xml、evidence-red.xml、delivery-red.xml。首次复测 50 项预算与接口通过、105 项原生冷读与原历史费用恢复通过。最终候选另跑定向回归及类型检查，收据目录 C:/Temp/s6a/qa31-proof。</li>
