@@ -122,7 +122,7 @@ def test_all_three_policy_versions_admit_script_numeric_and_variant_labels(
     assert plans and all(plan["locale"] == locale for plan in plans)
 
 
-@pytest.mark.parametrize("locale", ["en-us", "EN-US", "en-US-", "en-US\r"])
+@pytest.mark.parametrize("locale", ["en-us", "EN-US", "en-US-", "en-US\r", "en-US\n"])
 def test_policy_versions_refuse_ill_formed_locale(tmp_path, monkeypatch, locale):
     monkeypatch.setenv("BRAVE_API_KEY", "synthetic-test-only")
     path = tmp_path / "policy.json"
