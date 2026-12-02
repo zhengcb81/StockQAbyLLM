@@ -1,5 +1,7 @@
 # P3-01E 交接 · StockQA 洁净安装与公开命令业务验收（B-03）
 
+**2026-12-02 正式接收。** 此文件记录作者在 `7773f770` 的初始实测。最终修复、双平台复验、独审与合并的唯一当前入口是[本仓 PWF 发布记录](../../plans/s6-p3-01-stockqa/progress.md)。下文的安装态扫描故障、opt-in 说明和旧回执均按当时版本留存。
+
 父卡：P3-01（`docs/plans/s6-p3-01-stockqa/task_plan.md`，M10/AP-03）。
 开工基线：`7773f770ae84824d264aefe318e7fab34a84fc5b`（分支 `codex/s6-p3-stockqa-installed-acceptance`，工作树干净）。
 

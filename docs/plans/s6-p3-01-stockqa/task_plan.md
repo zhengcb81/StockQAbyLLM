@@ -1,5 +1,11 @@
 # S6 P3-01 StockQA 只读账本边界
 
+## 2026-12-02 当前验收范围
+
+P3-01E（B-03，洁净安装和公开命令业务验收）已随 [PR #23](https://github.com/zhengcb81/StockQAbyLLM/pull/23) 合入 master。它接续已合入的 [PR #22](https://github.com/zhengcb81/StockQAbyLLM/pull/22)。本仓以[进度中的发布记录](progress.md)为验收入口。
+
+P3-01E 已关闭。P3-01 其余 SQLite 读写归属、运行依赖及 S6 门禁治理按各自父卡追踪，安装验收不替代这些检查。下文按实施顺序保留早期基线和设计。
+
 用 PLAN_ID=s6-p3-01-stockqa、PWF_PLAN_ROOT=docs/plans 读取本卡。父计划是 company-wiki 的 docs/plans/ecosystem-quality-audit-2026-11-27/module-blueprints.md 中的 M10 和 AP-03。
 
 ## 已实施

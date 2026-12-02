@@ -1,5 +1,18 @@
 # S6 P3-01 StockQA 进度
 
+## 2026-12-02 P3-01E 已合入主线
+
+本仓正式接收 B-03 洁净安装与公开命令业务验收。实际验收源码为 `841a6c400bd0f6b8ce933190329b2407c6247689`，含已发布的前序 MCP 仓储改造。Windows 和 Ubuntu 都从这份 Git 归档构建 wheel，以关闭系统依赖继承的新环境从本次 wheelhouse 安装，切换到空工作目录逐个调用 18 个已发布命令，完成全部 26 个业务用例。测试结束后，临时工作区只保留验收回执。[产品并线 PR #23](https://github.com/zhengcb81/StockQAbyLLM/pull/23)
+
+| 平台 | 正式安装与回执 | 本次归档摘要（SHA-256） | 同版常规离线 CI |
+| --- | --- | --- | --- |
+| Windows | [安装作业](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634970/job/143773010599) · [回执 15654536612](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634970/artifacts/15654536612) | `456900458dcf153cc07a1f5d0f0bd67220f7655c01e14b677d11ca65a8d9c9f0` | [4191 项通过，另 34 项子测试通过](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634770/job/143773249356) |
+| Ubuntu | [安装作业](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634970/job/143773011621) · [回执 15653381640](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634970/artifacts/15653381640) | `5fe2e7d927ee80b5400aeb62e7eb41626aa180310cd94de12f31c40f120019c8` | [4187 项通过，另 34 项子测试通过](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46967634770/job/143773249836) |
+
+本地驱动回归 18 项通过；ROOT 独立复验子进程退出 7 后仍可读取原回执、错误输出和退出码，并复核超时、POSIX 继承环境、显式空环境及关闭隔离的负例。在最后一个修复提交上，ROOT 重跑直接模块调用并通过。正式 master 合并提交为 `36828c48141fd5cbdcad2577e04be3de6c882ed5`。此处完成 P3-01E，父卡其余架构工作见[本仓计划](task_plan.md)。
+
+## 下列为初接收及历次复验记录
+
 ## 2026-12-02 · P3-01E 总控接收
 
 前序 MCP 仓储候选 97adda57 在 Windows、Ubuntu 和文档 CI 通过，PR #22 已合并到远端 master 7e76170cc8ff42efda6bbf7fa0f6e024cb41032b。
