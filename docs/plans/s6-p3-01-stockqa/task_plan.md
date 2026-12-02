@@ -1,5 +1,9 @@
 # S6 P3-01 StockQA 只读账本边界
 
+## SQA-G13 检索语言子项
+
+已验收并入 `master@6c8280764`。P3-01 其余范围及 G13 其它表示、摘要和预算条目继续按所属任务推进。[SQA-G13 检索语言交接](review/p3-r01/sqa-g13-locale/handoff.md)
+
 ## 2026-12-02 当前验收范围
 
 P3-01E（B-03，洁净安装和公开命令业务验收）已随 [PR #23](https://github.com/zhengcb81/StockQAbyLLM/pull/23) 合入 master。它接续已合入的 [PR #22](https://github.com/zhengcb81/StockQAbyLLM/pull/22)。本仓以[进度中的发布记录](progress.md)为验收入口。

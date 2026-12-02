@@ -1,5 +1,9 @@
 # S6 P3-01 StockQA 进度
 
+## 2026-12-02 · SQA-G13 检索语言发布
+
+`master` 已合并 `6c8280764921cd139aa90ddb380b15d84bf0425b`。本机 296 项通过、4 项既有可选 IQS 测试跳过，正式双平台及独审记录见 [SQA-G13 检索语言交接](review/p3-r01/sqa-g13-locale/handoff.md)。[双平台 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46994364679) · [文档检查](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46994364675)
+
 ## 2026-12-02 P3-01E 已合入主线
 
 本仓正式接收 B-03 洁净安装与公开命令业务验收。实际验收源码为 `841a6c400bd0f6b8ce933190329b2407c6247689`，含已发布的前序 MCP 仓储改造。Windows 和 Ubuntu 都从这份 Git 归档构建 wheel，以关闭系统依赖继承的新环境从本次 wheelhouse 安装，切换到空工作目录逐个调用 18 个已发布命令，完成全部 26 个业务用例。测试结束后，临时工作区只保留验收回执。[产品并线 PR #23](https://github.com/zhengcb81/StockQAbyLLM/pull/23)

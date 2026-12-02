@@ -1,5 +1,17 @@
 # SQA-G13 子项 · 外部检索的语言标签 — 交接报告
 
+## 2026-12-02 · 总控正式验收
+
+本子项通过并入 `master` 的 `6c8280764921cd139aa90ddb380b15d84bf0425b`。冻结源码 `99595fd24626d8c35dc9ed9bef1784649099bd9a`，作者源 `83ae8e30` 及交接提交 `64202dab` 保留在合并历史。[PR #24](https://github.com/zhengcb81/StockQAbyLLM/pull/24)
+
+接收复验发现，原放宽版还会拒绝不同大小写、可合法展开的扩展和私用标签。其 35 字符上限来自 RFC 对存在有限缓冲区时的最低兼容要求。现在按实际结构验真，不改变账本冻结字符串，不新增字符数量门禁。三版 schema 由测试与同一份语法对齐。[RFC 5646 第 2.1 节和第 4.4 节](https://www.rfc-editor.org/rfc/rfc5646.html#section-4.4)
+
+Brave 在边界只接收到其公开枚举支持的市场和语言。脚本或地区无对应时沿同一语言选取最接近的支持项，市场不支持则用 `ALL`。语言无支持项时省略语言参数，并明确记录会落入供应商默认。没有新增能力探测、重试或付费调用。其它供应商继续沿原有传输协议。[Brave OpenAPI](https://api-dashboard.search.brave.com/openapi.json)
+
+实测旧候选 21 项误拒、46 项基线对照通过。新候选定向 296 项通过，4 项既有 IQS 可选协同检查没有发现 checkout，照旧跳过。正式 CI 的 Windows 与 Ubuntu 分别通过 4261、4257 项，各另有 34 个子测试。各测试使用合成凭据和离线 HTTP 对照，已清理独立测试目录。在项目外从本次实体 wheel 验证了三个配置版本和公开入口，三个标签分别为 54、14、10 字符。独审见 [接收收据](owner-acceptance.json)。[双平台 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46994364679) · [文档检查](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46994364675)
+
+## 作者阶段记录
+
 ## 子项与父项状态
 
 - **子项**：SQA-G13 · 外部检索的语言标签（冻结计划 locale 从 `[a-z]{2}-[A-Z]{2}` 放宽为 RFC 5646 结构化标签；Brave 适配器按供应商字段表达）
