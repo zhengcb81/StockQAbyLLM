@@ -11,7 +11,7 @@
 - **功能提交**：`df3c2beb4f98573c2b96cc511c23dd23d85d60d8` — Carry RFC 5646 locale labels through frozen external plans（7 文件，+404/−11）
 - **独审修复提交**：`83ae8e30f098c7874f58d2d85a30165aadd7d69f` — Reject trailing newline in frozen policy locale patterns（4 文件）
 - **最终源码**：`83ae8e3`，分支 `codex/s6-p3-r01-stockqa-remediation`，发布线 `master`
-- **PR**：推送候选后由 ROOT 接收并协调并线（见文末分支信息）
+- **分支与候选**：已推送 origin（`69ac40f`，含本报告）；PR 创建入口：https://github.com/zhengcb81/StockQAbyLLM/pull/new/codex/s6-p3-r01-stockqa-remediation — 由 ROOT 接收并协调并线到 master
 
 ## 改动内容
 
