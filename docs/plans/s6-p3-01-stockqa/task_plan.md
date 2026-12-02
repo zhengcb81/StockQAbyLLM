@@ -6,6 +6,8 @@ P3-01E（B-03，洁净安装和公开命令业务验收）已随 [PR #23](https:
 
 P3-01E 已关闭。P3-01 其余 SQLite 读写归属、运行依赖及 S6 门禁治理按各自父卡追踪，安装验收不替代这些检查。下文按实施顺序保留早期基线和设计。
 
+P3-R01 / SQA-G13 子项（外部检索的语言标签）已完成并交接：[review/p3-r01/sqa-g13-locale/handoff.md](review/p3-r01/sqa-g13-locale/handoff.md)（分支 codex/s6-p3-r01-stockqa-remediation，最终源码 83ae8e3）。父项其余 G13 子项继续 OPEN。
+
 用 PLAN_ID=s6-p3-01-stockqa、PWF_PLAN_ROOT=docs/plans 读取本卡。父计划是 company-wiki 的 docs/plans/ecosystem-quality-audit-2026-11-27/module-blueprints.md 中的 M10 和 AP-03。
 
 ## 已实施
