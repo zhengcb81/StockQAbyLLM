@@ -8,6 +8,7 @@ fields. Baseline RED evidence (4b53ea2f): ``en-US``/``zh-CN`` passed while
 """
 
 import json
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -18,6 +19,7 @@ from src.config.quick_scan_search_policy import (
     execution_query_plans,
     load_search_policy,
 )
+from src.core.quick_scan_locale_values import EXTERNAL_LOCALE_SCHEMA_PATTERN
 from src.utils.quick_scan_work_store import SendPermit
 from src.utils.quick_scan_work_transport import (
     QuickScanBudgetBinding,
@@ -33,18 +35,29 @@ from tests.unit.test_quick_scan_external_context import (
 
 # One no-region, one script, one numeric region and one variant label. The
 # structure follows RFC 5646 section 2; no company/market whitelist.
-RELAXED_LOCALES = ("en", "zh-Hant-TW", "es-419", "de-CH-1901")
+LONG_LANGUAGE_TAG = "en-Latn-GB-u-ca-gregory-co-phonebk-x-priv1234-pref1234"
+RELAXED_LOCALES = (
+    "en",
+    "zh-Hant-TW",
+    "es-419",
+    "de-CH-1901",
+    "EN-us",
+    "zh-hAnt-tw",
+    "zh-yue-Hant-HK",
+    "en-GB-oed",
+    "x-research",
+    LONG_LANGUAGE_TAG,
+)
 ILL_FORMED_LOCALES = (
     "",
-    "EN-US",
     "en_us",
     "e-US",
     "en-US-",
     "-US",
-    "en-us",
-    "zh-hans-CN",
-    "zh-Hant-tw",
     "es-419-US",
+    "x",
+    "en-u",
+    "en-x",
     "en-US\r",
     "en-US\n",
     "en-US\x00",
@@ -58,6 +71,15 @@ def _plan_with_locale(locale):
     plan = _journal_plan()
     plan["locale"] = locale
     return plan
+
+
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_schema_artifact_uses_same_locale_grammar_as_the_plan(version):
+    root = Path(__file__).resolve().parents[2] / "src" / "config"
+    schema_file = root / f"quick_scan_search_policy_v1_{version}.schema.json"
+    document = json.loads(schema_file.read_text(encoding="utf-8"))
+    locale = document["properties"]["execution_plan"]["properties"]["locale"]
+    assert locale == {"type": "string", "pattern": EXTERNAL_LOCALE_SCHEMA_PATTERN}
 
 
 def test_plan_boundary_preserves_existing_region_labels():
@@ -108,7 +130,7 @@ def _policy_document_with_locale(locale, *, version="1.1.0"):
 
 
 @pytest.mark.parametrize("version", ["1.1.0", "1.2.0", "1.3.0"])
-@pytest.mark.parametrize("locale", ["zh-Hant-TW", "en", "es-419"])
+@pytest.mark.parametrize("locale", RELAXED_LOCALES)
 def test_all_three_policy_versions_admit_script_numeric_and_variant_labels(
     tmp_path, monkeypatch, version, locale
 ):
@@ -122,7 +144,7 @@ def test_all_three_policy_versions_admit_script_numeric_and_variant_labels(
     assert plans and all(plan["locale"] == locale for plan in plans)
 
 
-@pytest.mark.parametrize("locale", ["en-us", "EN-US", "en-US-", "en-US\r", "en-US\n"])
+@pytest.mark.parametrize("locale", ["x", "en-u", "en-US-", "en-US\r", "en-US\n"])
 def test_policy_versions_refuse_ill_formed_locale(tmp_path, monkeypatch, locale):
     monkeypatch.setenv("BRAVE_API_KEY", "synthetic-test-only")
     path = tmp_path / "policy.json"
@@ -187,6 +209,19 @@ def test_brave_request_keeps_established_en_us_and_zh_cn_wire_semantics(tmp_path
         assert store.get_external_search(permit.external_operation_id)["plan"]["locale"] == locale
 
 
+def test_brave_request_unrepresentable_language_is_diagnosed_without_new_gate(
+    tmp_path, monkeypatch, caplog
+):
+    provider = _provider(tmp_path, monkeypatch, "brave")
+    permit, store = _locale_permit(tmp_path, provider, locale="ga-IE")
+    session = _stub_session(monkeypatch, b'{"web":{"results":[]}}')
+    receipt = provider.fetch(permit, query="Fixture", top_k=2, locale="ga-IE")
+    assert receipt["parse_status"] == "empty"
+    assert session_params(session) == {"q": "Fixture", "count": 2, "country": "ALL"}
+    assert "search language not supported by Brave" in caplog.text
+    assert store.get_external_search(permit.external_operation_id)["plan"]["locale"] == "ga-IE"
+
+
 def session_params(session):
     assert session.request.call_count == 1
     return session.request.call_args.kwargs["params"]
@@ -200,6 +235,19 @@ def test_brave_request_maps_script_numeric_and_variant_labels(tmp_path, monkeypa
         "de-CH-1901": {"q": "Fixture", "count": 2, "country": "CH", "search_lang": "de"},
         "en": {"q": "Fixture", "count": 2, "country": "ALL", "search_lang": "en"},
     }
+    expected_params.update(
+        {
+            "FR-Latn-sn": {"q": "Fixture", "count": 2, "country": "ALL", "search_lang": "fr"},
+            "pt-PT": {"q": "Fixture", "count": 2, "country": "PT", "search_lang": "pt-pt"},
+            "sr-Cyrl-RS": {"q": "Fixture", "count": 2, "country": "ALL", "search_lang": "sr"},
+            LONG_LANGUAGE_TAG: {
+                "q": "Fixture",
+                "count": 2,
+                "country": "GB",
+                "search_lang": "en-gb",
+            },
+        }
+    )
     for locale, expected in expected_params.items():
         permit, store = _locale_permit(tmp_path, provider, locale=locale)
         session = _stub_session(monkeypatch, b'{"web":{"results":[]}}')

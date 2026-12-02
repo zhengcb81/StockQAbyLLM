@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import os
 import re
 import time
@@ -67,25 +68,40 @@ class ExternalSearchTransportError(RuntimeError):
         super().__init__("external retrieval transport failed")
 
 
-def _brave_locale_params(tag: dict[str, Any]) -> dict[str, str]:
-    """Brave vendor fields: country = market scope, search_lang = content language.
+_LOGGER = logging.getLogger(__name__)
+# Brave Web Search wire capabilities, not plan admission rules.
+# https://api-dashboard.search.brave.com/openapi.json (SearchCountry / SearchLanguage)
+_BRAVE_COUNTRIES = frozenset(
+    "AR AU AT BE BR CA CL DK FI FR DE GR HK IN ID IT JP KR MY MX NL NZ NO "
+    "CN PL PT PH RU SA ZA ES SE CH TW TR GB US ALL".split()
+)
+_BRAVE_SEARCH_LANGUAGES = frozenset(
+    "ar eu bn bg ca zh-hans zh-hant hr cs da nl en en-gb et fi fr gl de el gu he hi "
+    "hu is it ja jp kn ko lv lt ms ml mr nb pl pt-br pt-pt pa ro ru sr sk sl es sv ta "
+    "te th tr uk vi".split()
+)
 
-    The plan keeps the caller's original label. Alphabetic ISO regions become
-    the country code exactly as frozen; numeric UN M49 regions (e.g. 419 for
-    Latin America) are not ISO country codes, so they degrade to Brave's
-    documented worldwide scope ``ALL``. Variants (e.g. de-CH-1901) have no
-    Brave field and degrade to the supported content language. The legacy
-    zh-CN wire semantics (content language ``zh-hans``) stay reproducible.
-    """
-    language = tag["language"].lower()
-    script = tag["script"]
-    search_lang = language if script is None else f"{language}-{script.lower()}"
-    if script is None and language == "zh" and tag["region"] == "CN":
-        # Established wire semantics for the legacy zh-CN label (SQA-G13).
-        search_lang = "zh-hans"
-    region = tag["region"]
-    country = region if region is not None and not region.isdigit() else "ALL"
-    return {"country": country, "search_lang": search_lang}
+
+def _brave_locale_params(tag: dict[str, Any]) -> dict[str, str]:
+    """Project the preference to Brave fields without changing the saved tag."""
+    language, script, region = tag["language"], tag["script"], tag["region"]
+    country = region if region in _BRAVE_COUNTRIES else "ALL"
+    params = {"country": country}
+    if language is not None:
+        if language == "zh" and script is None and region == "CN":
+            script = "Hans"  # Preserve the established zh-CN wire behavior.
+        candidates = (
+            "-".join(filter(None, (language, script, region))).lower(),
+            "-".join(filter(None, (language, script))).lower(),
+            "-".join(filter(None, (language, region))).lower(),
+            language,
+        )
+        preferred = next((value for value in candidates if value in _BRAVE_SEARCH_LANGUAGES), None)
+        if preferred is not None:
+            params["search_lang"] = preferred
+            return params
+    _LOGGER.warning("search language not supported by Brave; the provider default applies")
+    return params
 
 
 class ExternalSearchProvider:
