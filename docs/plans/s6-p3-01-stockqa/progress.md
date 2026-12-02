@@ -10,6 +10,8 @@
 
 Windows 安装实测在 d38a4a0 已绿。Linux 的真实故障回执显示 pip-audit 调用当前隔离解释器查询 pip 版本，夹具将该直接子进程错分为 shell。按是否继承隔离处理器区分直接模块和未隔离子进程。
 
+e03bcd05 的正式安装套件已在 Windows、Ubuntu 通过。Ubuntu Python 3.13 的常规套件独立发现，未显式传环境的 POSIX 子进程可以将继承环境记为 None；修复前该用例在本机也能复现 AttributeError。接受继承时读取实际父环境，显式空环境和关闭隔离的 Python 选项继续按原义判断。
+
 真实 wheel 套件由 installed-wheel.yml 在包装及其入口变化或发布标签时分平台运行，每个平台只构建并运行一次。常规 CI 独立检查快速契约。安装态通过真实 pip-audit 执行依赖清点和隔离空目录扫描。公网漏洞库检查沿原有 Security 工作流执行。
 
 

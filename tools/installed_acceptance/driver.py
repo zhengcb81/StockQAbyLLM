@@ -185,7 +185,10 @@ def audit(event, args):
             raise PermissionError("write outside the owned acceptance root")
     if event == "os.posix_spawn":
         executable, argv, child_env = args
-        env = {os.fsdecode(k): os.fsdecode(v) for k, v in child_env.items()}
+        # CPython can report None when the new process inherits the environment.
+        env = os.environ if child_env is None else {
+            os.fsdecode(k): os.fsdecode(v) for k, v in child_env.items()
+        }
         guard_keys = ("PYTHONPATH", "STOCKQA_ACC_OWNED", "STOCKQA_ACC_MARK")
         direct_module = len(argv) > 2 and os.fsdecode(argv[1]) == "-m"
         same_interpreter = os.path.normcase(os.fsdecode(executable)) == os.path.normcase(sys.executable)

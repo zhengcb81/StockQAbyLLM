@@ -297,13 +297,15 @@ def test_isolated_guard_allows_direct_python_module_and_keeps_guard(tmp_path):
     code = """
 import json, os, subprocess, sys
 argv = [sys.executable, "-m", "json.tool"]
-sys.audit("os.posix_spawn", sys.executable, argv, os.environ.copy())
-try:
-    sys.audit("os.posix_spawn", sys.executable, [sys.executable, "-I", "-m", "json.tool"], dict(os.environ))
-except PermissionError:
-    pass
-else:
-    raise RuntimeError("unguarded child accepted")
+for inherited in (None, os.environ.copy()):
+    sys.audit("os.posix_spawn", sys.executable, argv, inherited)
+for child_argv, child_env in ((argv, {}), ([sys.executable, "-I", "-m", "json.tool"], None)):
+    try:
+        sys.audit("os.posix_spawn", sys.executable, child_argv, child_env)
+    except PermissionError:
+        pass
+    else:
+        raise RuntimeError("unguarded child accepted")
 child = subprocess.run(argv, input='{"guarded": true}', text=True, capture_output=True)
 assert child.returncode == 0 and json.loads(child.stdout) == {"guarded": True}
 """
