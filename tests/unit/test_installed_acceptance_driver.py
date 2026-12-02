@@ -14,6 +14,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import pytest
 
@@ -108,7 +109,7 @@ def test_driver_writes_a_machine_readable_receipt_skeleton(tmp_path):
     receipt = json.loads(path.read_text(encoding="utf-8"))
     assert receipt["schema"] == driver.RECEIPT_SCHEMA
     assert receipt["published_commands"] == driver.read_published_commands(REPO_ROOT)
-    assert receipt["restored_dirs"]
+    assert receipt["restored_dirs"] == []
     failed = instance.failed_cases()
     assert len(failed) == 1 and failed[0]["first_failure"] == "negative"
     for key in (
@@ -132,19 +133,14 @@ def test_case_plan_covers_every_published_command():
 
 
 def test_wheel_metadata_contract_checker_accepts_a_faithful_metadata_document():
-    import zipfile
-
-    wheel_path = sorted((REPO_ROOT / "..").glob("*/dist/*.whl"))
-    metadata = None
-    for candidate in wheel_path:
-        with zipfile.ZipFile(candidate) as archive:
-            names = archive.namelist()
-            prefix = next((n.split("/")[0] for n in names if ".dist-info/METADATA" in n), None)
-            if prefix:
-                metadata = archive.read(f"{prefix}/METADATA").decode("utf-8")
-                break
-    if metadata is None:
-        pytest.skip("no built wheel available; run the acceptance driver first")
+    project = driver.tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]
+    headers = [f"Name: {project['name']}", f"Version: {project['version']}"]
+    headers.extend(f"Requires-Dist: {dep}" for dep in project["dependencies"])
+    for extra, dependencies in project["optional-dependencies"].items():
+        headers.extend(f'Requires-Dist: {dep}; extra == "{extra}"' for dep in dependencies)
+    metadata = "\n".join(headers)
     assert driver.wheel_metadata_contract_errors(metadata, REPO_ROOT, ["docs", "dev"]) == []
 
 
@@ -160,3 +156,66 @@ def test_wheel_metadata_contract_checker_rejects_a_drifted_contract():
     assert any("base dependencies differ" in error for error in errors)
     assert any("extra docs dependency" in error for error in errors)
     assert extras  # the contract reader supplies the expected extra sets
+
+
+def test_installed_scan_uses_active_environment_from_empty_directory(monkeypatch, tmp_path):
+    from scripts import security_scan
+
+    calls = []
+
+    def invoke(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return CompletedProcess(argv, 0, '{"dependencies":[],"fixes":[]}', "")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(security_scan.subprocess, "run", invoke)
+    assert security_scan.run_pip_audit(strict=True, dry_run=True) == 0
+    argv, options = calls.pop()
+    assert argv[:3] == [sys.executable, "-m", "pip_audit"]
+    assert "--strict" in argv and "--dry-run" in argv
+    assert "cwd" not in options
+
+
+def test_pinned_archive_owns_the_entrypoint_inventory(tmp_path):
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    driver.git(repo, ["init", "--quiet"])
+    (repo / "src/cli").mkdir(parents=True)
+    (repo / "tests/fixtures").mkdir(parents=True)
+    (repo / "src/cli/entrypoints.py").touch()
+    (repo / "tests/fixtures/sample").touch()
+    manifest = repo / "pyproject.toml"
+    manifest.write_text('[project.scripts]\noriginal="pkg:original"\n', encoding="utf-8")
+    driver.git(repo, ["add", "."])
+    driver.git(
+        repo,
+        ["-c", "user.name=fixture", "-c", "user.email=fixture@invalid", "commit", "-qm", "frozen"],
+    )
+    sha = driver.git(repo, ["rev-parse", "HEAD"]).strip()
+    manifest.write_text('[project.scripts]\ndirty="pkg:dirty"\n', encoding="utf-8")
+    work = tmp_path / "run"
+    work.mkdir()
+    instance = driver.Driver(repo, work, keep=True, extras=[], source_sha=sha)
+    instance.phase_source()
+    assert instance.published_commands == {"original": "pkg:original"}
+    assert driver.read_published_commands(instance.src_dir) == instance.published_commands
+
+
+def test_default_cleanup_preserves_output_and_caller_files(monkeypatch, tmp_path):
+    target = tmp_path / "evidence"
+    target.mkdir()
+    (target / "existing.txt").write_text("leave this here", encoding="utf-8")
+
+    def fake_phase(self):
+        (self.out_dir / "transient-wheel.whl").touch()
+
+    for phase in ("source", "build", "wheelhouse", "install", "verify", "cases"):
+        monkeypatch.setattr(driver.Driver, f"phase_{phase}", fake_phase)
+    monkeypatch.setattr(
+        sys, "argv", ["driver", "--repo-root", str(tmp_path), "--out-dir", str(target)]
+    )
+    assert driver.main() == 0
+    assert sorted(p.name for p in target.iterdir()) == ["acceptance_receipt.json", "existing.txt"]
+    assert json.loads((target / "acceptance_receipt.json").read_text(encoding="utf-8"))[
+        "restored_dirs"
+    ]

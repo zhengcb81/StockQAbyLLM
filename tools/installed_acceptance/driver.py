@@ -35,14 +35,19 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
-import tomllib
 import urllib.request
 import zipfile
 from base64 import urlsafe_b64encode
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:
+    import tomllib
+except ImportError:  # Python 3.10, supplied with the development dependencies
+    import tomli as tomllib
 
 RECEIPT_SCHEMA = "stockqa.installed_acceptance_receipt/1.0.0"
 PACKAGE_NAME = "StockQAbyLLM"
@@ -131,7 +136,7 @@ def _inside(raw):
         return True
     if path == Path(os.devnull).resolve():
         return True
-    return str(path).startswith(str(OWNED))
+    return path.is_relative_to(OWNED)
 
 
 def _loopback(args):
@@ -253,6 +258,7 @@ class Driver:
         self.repo_root = repo_root.resolve()
         self.out_dir = out_dir.resolve()
         self.keep = keep
+        self.restored_dirs: list[str] = []
         self.extras = extras
         self.source_sha_override = source_sha
         self.started = now_iso()
@@ -260,7 +266,7 @@ class Driver:
         self.cases: list[dict] = []
         self.defects: list[dict] = []
         self.notes: list[str] = []
-        self.src_dir: Path | None = None
+        self.src_dir = self.out_dir / "src"
         self.source_sha: str | None = None
         self.wheel_path: Path | None = None
         self.wheel_sha256: str | None = None
@@ -299,7 +305,7 @@ class Driver:
             }
         )
 
-    def write_receipt(self) -> Path:
+    def write_receipt(self, path: Path | None = None) -> Path:
         receipt = {
             "schema": RECEIPT_SCHEMA,
             "started_at": self.started,
@@ -325,9 +331,9 @@ class Driver:
             "defects": self.defects,
             "notes": self.notes,
             "phase_outputs": self.phases_done,
-            "restored_dirs": ["out_dir (removed unless --keep was given)"] if not self.keep else [],
+            "restored_dirs": self.restored_dirs,
         }
-        path = self.out_dir / "acceptance_receipt.json"
+        path = path or self.out_dir / "acceptance_receipt.json"
         path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
         return path
 
@@ -348,8 +354,9 @@ class Driver:
                 previous = json.loads(receipt_path.read_text(encoding="utf-8"))
             except ValueError:
                 previous = {}
-            if self.source_sha is None:
-                self.source_sha = previous.get("source_sha")
+            self.source_sha = previous.get("source_sha")
+            if self.source_sha_override and self.source_sha_override != self.source_sha:
+                raise ValueError("The saved run belongs to another source commit")
             if not self.published_commands:
                 self.published_commands = dict(previous.get("published_commands", {}))
             wheelhouse_phase = previous.get("phase_outputs", {}).get("wheelhouse")
@@ -365,24 +372,6 @@ class Driver:
 
     # ---------------- phase: source ----------------
     def phase_source(self) -> None:
-        marker = self.out_dir / "source.json"
-        if marker.is_file() and (self.out_dir / "src" / "pyproject.toml").is_file():
-            # A previously isolated source tree (e.g. prepared on another host
-            # before this one lost VCS access) is reused verbatim.
-            state = json.loads(marker.read_text(encoding="utf-8"))
-            self.src_dir = self.out_dir / "src"
-            self.source_sha = state["sha"]
-            self.published_commands = self.published_commands or read_published_commands(
-                self.src_dir
-            )
-            self.phases_done["source"] = {
-                "sha": self.source_sha,
-                "dir": str(self.src_dir),
-                "reused": True,
-            }
-            log(f"source reused at {self.src_dir} (SHA {self.source_sha[:12]})")
-            return
-        self.published_commands = read_published_commands(self.repo_root)
         if self.source_sha_override is not None:
             head = self.source_sha_override
             if re.fullmatch(r"[0-9a-f]{40,64}", head) is None:
@@ -397,7 +386,7 @@ class Driver:
             shutil.rmtree(src_dir)
         src_dir.mkdir(parents=True)
         with tarfile.open(archive) as tar:
-            tar.extractall(src_dir)
+            tar.extractall(src_dir, filter="data")
         archive.unlink()
         if (src_dir / ".git").exists():
             raise RuntimeError("source archive leaked VCS metadata")
@@ -405,6 +394,7 @@ class Driver:
             if not (src_dir / probe).exists():
                 raise RuntimeError(f"source archive missing {probe}")
         self.src_dir = src_dir
+        self.published_commands = read_published_commands(src_dir)
         self.source_sha = head
         (self.out_dir / "source.json").write_text(
             json.dumps({"sha": head, "prepared_at": now_iso()}, ensure_ascii=False),
@@ -492,7 +482,7 @@ class Driver:
 
     # ---------------- phase: wheelhouse ----------------
     def phase_wheelhouse(self) -> None:
-        requires, extra_requires = read_dependency_contract(self.repo_root)
+        requires, extra_requires = read_dependency_contract(self.src_dir)
         spec_lines = list(requires)
         for extra in self.extras:
             spec_lines.extend(extra_requires.get(extra, []))
@@ -525,7 +515,7 @@ class Driver:
             for line in metadata.splitlines()
             if line.startswith("Requires-Dist:")
         ]
-        metadata_errors = wheel_metadata_contract_errors(metadata, self.repo_root, self.extras)
+        metadata_errors = wheel_metadata_contract_errors(metadata, self.src_dir, self.extras)
         if metadata_errors:
             raise RuntimeError(f"wheel metadata contract mismatch: {metadata_errors}")
         self.phases_done["wheelhouse"] = {
@@ -637,6 +627,7 @@ class Driver:
             if value:
                 env[key] = value
         env["PYTHONPATH"] = str(owned / "guard")
+        env["TMPDIR"] = str(owned / "temp")
         env["HOME"] = str(owned)
         env["USERPROFILE"] = str(owned)
         env["APPDATA"] = str(owned)
@@ -734,7 +725,7 @@ class Driver:
     # ---------------- phase: cases ----------------
     def phase_cases(self) -> None:
         self.install_venv = self.install_venv or self.out_dir / "venv-install"
-        fixtures = load_c06_fixtures(self.repo_root)
+        fixtures = load_c06_fixtures(self.src_dir)
         shared: dict[str, object] = {}
         failures: dict[str, object] = {}
 
@@ -1545,13 +1536,13 @@ def materialize_frozen_execution_ledger(driver, entry, root: Path) -> dict | Non
     reusing; the installed package migrates the copy with its own released
     algorithm before the read-only CLI ever sees it.
     """
-    fixture_sql = driver.repo_root / "tests" / "fixtures" / "c06_execution_ledger.sql"
+    fixture_sql = driver.src_dir / "tests" / "fixtures" / "c06_execution_ledger.sql"
     if not fixture_sql.is_file():
         driver.check(entry, "frozen_fixture_present", False, str(fixture_sql))
         return None
     raw = fixture_sql.read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
-    source = driver.repo_root / "tests" / "c06_execution_fixture.py"
+    source = driver.src_dir / "tests" / "c06_execution_fixture.py"
     expected = re.search(r'SQL_SHA256\s*=\s*"([0-9a-f]{64})"', source.read_text(encoding="utf-8"))
     if not expected or expected.group(1) != sha:
         driver.check(entry, "frozen_fixture_hash", False, sha)
@@ -2546,7 +2537,11 @@ def case_docs_serve(driver, entry, root, cwd, owned):
     (docs / "index.md").write_text(
         "# Installed acceptance\n\nSynthetic docs project.\n", encoding="utf-8"
     )
-    port = 8000
+    with closing(socket.socket()) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    with (cwd / "mkdocs.yml").open("a", encoding="utf-8") as config:
+        config.write(f"dev_addr: 127.0.0.1:{port}\n")
     driver.install_guard(owned)
     env = driver.child_env(owned, stub=None, loopback_port=port)
     argv = driver.command_argv("docs-serve")
@@ -2566,7 +2561,7 @@ def case_docs_serve(driver, entry, root, cwd, owned):
                 break
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=3) as response:
-                    if response.status == 200:
+                    if response.status == 200 and b"P3-01E Installed Acceptance" in response.read():
                         served = True
                         break
             except OSError:
@@ -2613,37 +2608,26 @@ class closing_socket:
 
 
 def case_security_scan(driver, entry, root, cwd, owned):
-    driver.install_guard(owned)
-    packaging_defects = driver.phases_done.get("build", {}).get("packaging_defects", [])
-    if not driver.check(
-        entry,
-        "scan_module_packaged",
-        not packaging_defects,
-        "the wheel must package the scan module before its command can be accepted",
-    ):
-        return None
     env = driver.child_env(owned, stub=None)
-    record = driver.spawn(entry, driver.command_argv("security-scan"), cwd, env)
-    combined = record["stdout"] + record["stderr"]
-    # Original installed contract: either a completed scan (exit 0) or the
-    # site-packages pyproject lookup failure (exit 1). Anything else fails.
-    contract = record["exit_code"] == 0 or (
-        record["exit_code"] == 1 and "pyproject.toml" in combined
-    )
+    command = driver.command_argv("security-scan")
+    inventory = driver.spawn(entry, [*command, "--dry-run"], cwd, env)
+    match = re.search(r"would have audited (\d+) packages", inventory["stderr"], re.I)
     driver.check(
         entry,
-        "installed_exit_contract",
-        contract,
-        f"exit={record['exit_code']} output={combined[-200:]!r}",
+        "installed_dependency_inventory",
+        inventory["exit_code"] == 0 and match is not None and int(match.group(1)) > 0,
+        inventory["stderr"][-900:],
     )
-    if record["exit_code"] != 0 and "pyproject.toml" in combined:
-        driver.defect(
-            "PROD-security-scan-installed-path",
-            "security-scan resolves pyproject.toml relative to the installed package "
-            "instead of the caller's project, so an installed run can never find it.",
-            combined[-1200:],
-            severity="P2",
-        )
+    empty = root / "empty-distributions"
+    empty.mkdir()
+    scanned = driver.spawn(entry, [*command, "--path", str(empty)], cwd, env)
+    result = json_stdout_tail(scanned["stdout"])
+    driver.check(
+        entry,
+        "offline_empty_scan_completed",
+        scanned["exit_code"] == 0 and result.get("dependencies") == [],
+        f"exit={scanned['exit_code']} stderr={scanned['stderr'][-800:]}",
+    )
     return env
 
 
@@ -2769,8 +2753,6 @@ def wheel_metadata(wheel_path: Path) -> str:
 
 def wheel_metadata_contract_errors(metadata: str, repo_root: Path, extras: list[str]) -> list[str]:
     """Compare the wheel METADATA against pyproject's published contract."""
-    import tomllib
-
     data = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
     errors = []
     name = next(
@@ -2825,8 +2807,8 @@ def main() -> int:
     parser.add_argument("--keep", action="store_true", help="keep the working directories")
     parser.add_argument(
         "--extras",
-        default="docs",
-        help="comma-separated optional extras to install (default: docs)",
+        default="docs,security",
+        help="comma-separated optional extras to install (default: docs,security)",
     )
     parser.add_argument(
         "--phase",
@@ -2841,32 +2823,29 @@ def main() -> int:
     args = parser.parse_args()
     out_dir = args.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    phases = args.phase or ["all"]
+    full_run = "all" in phases
+    if full_run:
+        phases = ["source", "build", "wheelhouse", "install", "verify", "cases"]
+    cleanup = full_run and not args.keep
+    work = tempfile.TemporaryDirectory(prefix="stockqa-install-", dir=out_dir) if cleanup else None
     driver = Driver(
         args.repo_root.resolve(),
-        out_dir,
-        keep=args.keep,
+        Path(work.name) if work else out_dir,
+        keep=not cleanup,
         extras=[name.strip() for name in args.extras.split(",") if name.strip()],
         source_sha=args.source_sha,
     )
-    phases = args.phase or ["all"]
-    if "all" in phases:
-        phases = ["source", "build", "wheelhouse", "install", "verify", "cases"]
-    else:
-        driver.resume_state()
-    for phase in phases:
-        if phase == "source":
-            driver.phase_source()
-        elif phase == "build":
-            driver.phase_build()
-        elif phase == "wheelhouse":
-            driver.phase_wheelhouse()
-        elif phase == "install":
-            driver.phase_install()
-        elif phase == "verify":
-            driver.phase_verify()
-        elif phase == "cases":
-            driver.phase_cases()
-    receipt = driver.write_receipt()
+    try:
+        if not full_run:
+            driver.resume_state()
+        for phase in phases:
+            getattr(driver, f"phase_{phase}")()
+    finally:
+        if work is not None:
+            work.cleanup()
+            driver.restored_dirs = [work.name]
+        receipt = driver.write_receipt(out_dir / "acceptance_receipt.json")
     failed = driver.failed_cases()
     print(
         json.dumps(

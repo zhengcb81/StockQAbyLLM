@@ -1,5 +1,14 @@
 # S6 P3-01 StockQA 进度
 
+## 2026-12-02 · P3-01E 总控接收
+
+前序 MCP 仓储候选 97adda57 在 Windows、Ubuntu 和文档 CI 通过，PR #22 已合并到远端 master 7e76170cc8ff42efda6bbf7fa0f6e024cb41032b。
+
+安装卡作者交付 7ea8c45，原回执在 7773f770 上运行。接收复验确认安装命令原先以缺少源码 pyproject 作为预期结果，冻结命令清单可以读到未提交改动，默认收据声称清理但临时 wheel、虚拟环境仍在。原回执保留为历史数据。三项 RED 已复现，修复后驱动单测 13 项通过。核对安装回执以合成源码 SHA 为准。
+
+真实 wheel 套件由 installed-wheel.yml 在包装及其入口变化或发布标签时分平台运行，每个平台只构建并运行一次。常规 CI 独立检查快速契约。安装态通过真实 pip-audit 执行依赖清点和隔离空目录扫描。公网漏洞库检查沿原有 Security 工作流执行。
+
+
 - TDD 已留证。C:/Temp/s6a/q31-proof/read-owner-red.xml 复现继承错误，frozen-pack-red.xml 复现原问组读失败，loan-red.xml 复现三种实际原事务提前结束。
 - SQLite 定向复验 36 通过，覆盖真实原文件字节，WAL 并发、v18 历史、关闭和重叠借用、原冻结问组。公开 API、结构和既有 S6 静态扫描 29 通过。历史原付费授权与比较复用 15 通过。资源与引用均来自隔离测试夹具。
 - 本机对应收据为 sqlite-native-final.xml、public-boundaries-final.xml、paid-reuse-final.xml，类型检查覆盖 130 源文件。上述收据在 C:/Temp/s6a/q31-proof。

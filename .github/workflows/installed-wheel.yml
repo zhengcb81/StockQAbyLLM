@@ -1,0 +1,48 @@
+name: Installed wheel
+
+on:
+  pull_request:
+    paths:
+      - 'pyproject.toml'
+      - 'requirements-lock.txt'
+      - 'src/cli/**'
+      - 'scripts/security_scan.py'
+      - 'tools/installed_acceptance/**'
+      - 'tests/integration/test_installed_acceptance.py'
+      - '.github/workflows/installed-wheel.yml'
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installed:
+    name: Install and exercise all published commands (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - name: Install the test launcher
+        run: python -m pip install pytest==9.1.1
+      - name: Exercise the isolated distribution once
+        env:
+          STOCKQA_INSTALL_RECEIPT: ${{ runner.temp }}/stockqa-installed.json
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+        run: python -m pytest -q -o addopts= tests/integration/test_installed_acceptance.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stockqa-installed-${{ runner.os }}
+          path: ${{ runner.temp }}/stockqa-installed.json

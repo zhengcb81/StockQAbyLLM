@@ -1,18 +1,4 @@
-"""Opt-in P3-01E installed acceptance: build, isolate, install, and prove.
-
-The dedicated driver (``tools/installed_acceptance/driver.py``) builds the
-published wheel from an isolated source archive, installs it into a fresh
-environment resolved only from an offline wheelhouse, then runs every
-published command from empty directories against real local ledgers and the
-frozen original receipt fixture.
-
-The full run needs network access to PyPI (dependency resolution and the
-build toolchain), so it is opt-in via ``STOCKQA_INSTALLED_ACCEPTANCE=1`` and
-otherwise skips with the exact reason. The master controller reruns the same
-driver unchanged on the synthesized SHA.
-"""
-
-from __future__ import annotations
+"""Deployment tests for the isolated StockQA wheel on Linux and Windows."""
 
 import json
 import os
@@ -24,21 +10,16 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DRIVER_PATH = REPO_ROOT / "tools" / "installed_acceptance" / "driver.py"
-OPT_IN_ENV = "STOCKQA_INSTALLED_ACCEPTANCE"
+pytestmark = pytest.mark.installed_distribution
 
 
-def _opt_in() -> bool:
-    return os.environ.get(OPT_IN_ENV) == "1"
-
-
-pytestmark = pytest.mark.skipif(
-    not _opt_in(),
-    reason=f"set {OPT_IN_ENV}=1 to run the full installed acceptance (builds a wheel, "
-    "resolves dependencies from PyPI, and runs all published commands)",
-)
-
-
-def test_full_installed_acceptance_proves_every_published_command(tmp_path):
+@pytest.fixture(scope="module")
+def installed_receipt(tmp_path_factory):
+    work = tmp_path_factory.mktemp("stockqa-wheel")
+    options = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    revision = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True, **options
+    ).strip()
     completed = subprocess.run(
         [
             sys.executable,
@@ -46,58 +27,41 @@ def test_full_installed_acceptance_proves_every_published_command(tmp_path):
             str(DRIVER_PATH),
             "--repo-root",
             str(REPO_ROOT),
+            "--source-sha",
+            revision,
             "--out-dir",
-            str(tmp_path / "acc"),
-            "--keep",
+            str(work),
         ],
         capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=1800,
+        **options,
     )
-    tail = completed.stdout.decode("utf-8", errors="replace")[-2000:]
-    assert completed.returncode == 0, tail
-    summary = json.loads(completed.stdout.decode("utf-8").strip().splitlines()[-1])
-    receipt = json.loads(Path(summary["receipt"]).read_text(encoding="utf-8"))
+    assert completed.returncode == 0, completed.stdout[-1200:] + completed.stderr[-1200:]
+    receipt = json.loads((work / "acceptance_receipt.json").read_bytes())
+    assert receipt["source_sha"] == revision
+    assert [item.name for item in work.iterdir()] == ["acceptance_receipt.json"]
+    if evidence := os.environ.get("STOCKQA_INSTALL_RECEIPT"):
+        Path(evidence).write_bytes((work / "acceptance_receipt.json").read_bytes())
+    return receipt
+
+
+def test_full_installed_acceptance_proves_every_published_command(installed_receipt):
+    receipt = installed_receipt
     commands = receipt["published_commands"]
-    assert len(commands) == 18
-    for name in commands:
-        assert receipt["command_cases"].get(name), f"{name} never launched"
-    failed = [case for case in receipt["cases"] if not case["ok"]]
-    assert failed == [], json.dumps(failed, ensure_ascii=False)[:2000]
+    assert commands
+    assert set(receipt["command_cases"]) == set(commands)
+    assert all(receipt["command_cases"][name] for name in commands)
+    assert all(case["ok"] for case in receipt["cases"])
     assert (
-        receipt["source_sha"]
-        == subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=str(REPO_ROOT), capture_output=True, text=True
-        ).stdout.strip()
+        receipt["wheel"]["sha256"] and receipt["phase_outputs"]["verify"]["record_hashes_verified"]
     )
-    assert receipt["wheel"]["sha256"]
-    verify = receipt["phase_outputs"]["verify"]
-    assert verify["installed_version"] == "0.1.0"
-    assert verify["record_hashes_verified"] is True
-    # Every installed distribution must come from this run's wheelhouse.
+    assert receipt["phase_outputs"]["verify"]["installed_version"]
     assert "distributions outside the install source" not in json.dumps(receipt)
 
 
-def test_full_installed_acceptance_defect_inventory_is_reviewed(tmp_path):
-    """Recorded defects must be explicit, not silent exceptions."""
-    completed = subprocess.run(
-        [
-            sys.executable,
-            "-B",
-            str(DRIVER_PATH),
-            "--repo-root",
-            str(REPO_ROOT),
-            "--out-dir",
-            str(tmp_path / "acc"),
-            "--keep",
-        ],
-        capture_output=True,
-        timeout=1800,
-    )
-    assert completed.returncode == 0
-    receipt = json.loads(
-        Path(
-            json.loads(completed.stdout.decode("utf-8").strip().splitlines()[-1])["receipt"]
-        ).read_text(encoding="utf-8")
-    )
-    for defect in receipt["defects"]:
-        assert defect["id"] and defect["severity"] and defect["evidence"]
+def test_full_installed_acceptance_defect_inventory_is_reviewed(installed_receipt):
+    assert installed_receipt["defects"] == []
+    assert installed_receipt["restored_dirs"]

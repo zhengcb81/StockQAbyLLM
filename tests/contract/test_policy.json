@@ -9,7 +9,7 @@
         "tests/smoke",
         "tests/unit"
       ],
-      "markexpr": "not live and not owner_composition and not windows_only"
+      "markexpr": "not live and not owner_composition and not installed_distribution and not windows_only"
     },
     "windows": {
       "roots": [
@@ -19,7 +19,7 @@
         "tests/smoke",
         "tests/unit"
       ],
-      "markexpr": "not live and not owner_composition"
+      "markexpr": "not live and not owner_composition and not installed_distribution"
     }
   }
 }

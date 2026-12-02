@@ -25,7 +25,7 @@ against real local ledgers. `--help` output is never treated as acceptance.
    11 quick-scan utilities against the real installed ledger (including a
    real consumer binding + original ACK settlement), and 3 tooling commands
    (`docs-build` builds a real site, `docs-serve` serves HTTP 200 on
-   loopback, `security-scan` records its installed behavior).
+   loopback, `security-scan` counts installed distributions with the actual auditor and performs an offline scan of an empty package directory).
 5. **F4 recovery** — a real startup failure publishes a native observation;
    `stockqa-feedback-owner` `runtime-history` proves the original run/attempt
    ids, phases, exit code and fee state; `triage` replays the original
@@ -48,16 +48,14 @@ python tools/installed_acceptance/driver.py \
     --out-dir <empty-temp-dir> \
     [--source-sha <full-commit-sha>] \
     [--keep] \
-    [--extras docs] \
+    [--extras docs,security] \
     [--phase all]
 ```
 
 - `--source-sha` pins the archived source to a specific full commit SHA
   instead of HEAD; the master controller passes the synthesized SHA here.
-- `--extras docs` (default) also installs the docs toolchain so `docs-build`
-  and `docs-serve` run their real behavior. `security-scan` needs its
-  optional `pip-audit` tool and is recorded at its installed contract level
-  (see the recorded defect about its pyproject lookup).
+- The default extras, `docs,security`, install the documentation tools and the real pip-audit command used by the offline cases.
+- A complete run preserves the receipt and removes its own scratch directory. Individual phases and `--keep` retain working files for replay.
 - Phase-resumable: `--phase` can be repeated against the same `--out-dir`;
   state (wheel, wheelhouse, source SHA) is restored from the previous
   receipt. A single `--phase all` invocation produces the cleanest receipt.
@@ -94,5 +92,4 @@ python tools/installed_acceptance/driver.py \
 
 The pytest wrappers live at `tests/unit/test_installed_acceptance_driver.py`
 (fast contracts, always on) and
-`tests/integration/test_installed_acceptance.py` (full driver run, opt-in via
-`STOCKQA_INSTALLED_ACCEPTANCE=1`).
+`tests/integration/test_installed_acceptance.py` (full deployment tier run once on both platforms by `installed-wheel.yml`). Run this module directly with `python -m pytest -q tests/integration/test_installed_acceptance.py`. The fast CI tier continues to execute the driver contracts.

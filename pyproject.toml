@@ -24,6 +24,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+security = ["pip-audit==2.10.0"]
 dev = [
     # Check tools are pinned to requirements-lock.txt so CI cannot drift.
     "pytest==9.1.1",
@@ -104,6 +105,7 @@ addopts = [
 ]
 markers = [
     "unit: Unit tests",
+    "installed_distribution: full clean-wheel deployment suite run by installed-wheel.yml on Linux and Windows",
     "integration: Integration tests",
     "slow: Slow running tests",
     "benchmark: Benchmark tests (requires pytest-benchmark)",
