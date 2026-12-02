@@ -157,6 +157,38 @@ def test_mcp_all_three_controls_are_separately_charged_and_reused_after_reopen(
     session.request.assert_not_called()
 
 
+@pytest.mark.parametrize("entry", ["stage", "binding"])
+def test_mcp_cold_read_preserves_the_original_ledger(tmp_path, monkeypatch, entry):
+    args, request, session, clock = _mcp_fixture(tmp_path, monkeypatch)
+    initial = _initialize(args, request)
+    _finish(args, _stage(args, request, "initialized"), {"initialized": True}, status=202)
+    _finish(
+        args,
+        _stage(args, request, "discovery"),
+        {"tool_name": "webSearchPrime", "input_schema_sha256": "a" * 64},
+    )
+    store = QuickScanWorkStore(args["store"].path, clock=lambda: clock[0])
+    read, key = (
+        (store.get_mcp_stage, initial["stage_id"])
+        if entry == "stage"
+        else (store.get_mcp_binding, initial["sequence_key"])
+    )
+    original = read(key)
+    original_budget = store.get_quick_scan_budget_status("q09-fixture")
+    before = store.path.read_bytes()
+    saved = store.path.rename(tmp_path / "mcp-original.sqlite")
+
+    with pytest.raises(sqlite3.OperationalError):
+        read(key)
+    assert not store.path.exists()
+
+    saved.rename(store.path)
+    assert read(key) == original
+    assert store.get_quick_scan_budget_status("q09-fixture") == original_budget
+    assert store.path.read_bytes() == before
+    session.request.assert_not_called()
+
+
 def test_mcp_unknown_control_holds_reservation_and_blocks_next_stage_without_replay(
     tmp_path, monkeypatch
 ):

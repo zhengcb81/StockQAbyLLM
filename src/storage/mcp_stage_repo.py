@@ -1,0 +1,562 @@
+"""Own the native MCP stage, dispatch, receipt and search binding rows."""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import AbstractContextManager, closing
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Callable, Protocol
+
+from src.config.quick_scan_external_values import (
+    WORK_FINGERPRINT_KEYS,
+    can_resume_unsent_external_operation,
+    external_operation_cache_key,
+    validate_external_hash,
+    validate_external_plan,
+    validate_external_receipt,
+)
+from src.config.quick_scan_search_policy import EXTERNAL_ENDPOINTS
+from src.core.quick_scan_external_match import (
+    MODEL_BUDGET_LABEL,
+    external_usage_accounted,
+)
+from src.core.quick_scan_mcp_protocol import (
+    STAGES,
+    is_mcp_stage_ready,
+    mcp_control_message,
+    validate_control_response,
+)
+from src.interfaces.json_fields import (
+    canonical_external_json,
+    digest_external_json,
+    strict_search_json,
+)
+from src.interfaces.quick_scan_work_values import (
+    BudgetAdmissionError,
+    Lease,
+    LeaseFencedError,
+    WorkConflictError,
+    budget_policy_projection,
+    cost_to_micros,
+    validate_transport_text,
+)
+from src.interfaces.sqlite_reader import SQLiteReadConnection
+from src.storage.budget_journal import ensure_policy, record_outcome
+from src.storage.prepaid_quota_repo import projection, record_tx, reserve_tx
+from src.storage.sqlite_engine import open_owned_read_snapshot
+from src.storage.work_item_repo import assert_work_lease, read_work_item
+
+if TYPE_CHECKING:
+    from src.storage.budget_ledger_repo import BudgetLedgerRepository
+
+
+def _result_binding(record: dict) -> str:
+    result = record["result"]
+    return digest_external_json(
+        {
+            "stage_id": record["stage_id"],
+            "metadata_sha256": record["metadata_sha256"],
+            "receipt_sha256": result["receipt_sha256"],
+            "control_sha256": result["control_sha256"],
+            "charge": result["charge"],
+            "recorded_at": result["recorded_at"],
+            "late": result["late"],
+        }
+    )
+
+
+def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
+    meta = strict_search_json(row["metadata_json"])
+    keys = {
+        "schema",
+        "context",
+        "stage",
+        "parent_stage_id",
+        "parent_result_sha256",
+        "message_sha256",
+        "lease_epoch",
+        "lease_token",
+        "created_at",
+    }
+    if (
+        not isinstance(meta, dict)
+        or set(meta) != keys
+        or meta["schema"] != "stockqa.mcp_control_intent/1.0.0"
+        or canonical_external_json(meta) != row["metadata_json"]
+        or digest_external_json(meta) != row["metadata_sha256"]
+        or row["stage"] not in STAGES
+        or meta["stage"] != row["stage"]
+    ):
+        raise ValueError("MCP metadata hash/binding mismatch")
+    if any(meta[key] != row[key] for key in ("lease_epoch", "lease_token", "created_at")):
+        raise ValueError("MCP frozen owner/time binding mismatch")
+    context = meta["context"]
+    if not isinstance(context, dict) or set(context) != {
+        "work_item_id",
+        "work_fingerprint",
+        "plan",
+        "route",
+        "search_policy_sha256",
+        "budget",
+    }:
+        raise ValueError("MCP context binding mismatch")
+    validate_external_plan(context["plan"])
+    validate_external_hash(context["search_policy_sha256"])
+    route = context["route"]
+    if (
+        route["provider"] != "zai_mcp_streamable"
+        or route["endpoint"] != EXTERNAL_ENDPOINTS["zai_mcp_streamable"]
+    ):
+        raise ValueError("MCP endpoint binding mismatch")
+    sequence_key = external_operation_cache_key(context)
+    stage_id = "MCP_" + digest_external_json({"sequence_key": sequence_key, "stage": row["stage"]})
+    budget_id = "DISPATCH_" + digest_external_json({"mcp_stage": stage_id})
+    message = mcp_control_message(row["stage"], stage_id)
+    if (
+        row["sequence_key"] != sequence_key
+        or row["stage_id"] != stage_id
+        or row["budget_attempt_id"] != budget_id
+        or meta["message_sha256"] != digest_external_json(message)
+    ):
+        raise ValueError("MCP message/identity binding mismatch")
+    work = connection.execute(
+        "SELECT * FROM work_item WHERE work_item_id=?", (row["work_item_id"],)
+    ).fetchone()
+    budget = connection.execute(
+        "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=?", (budget_id,)
+    ).fetchone()
+    if (
+        work is None
+        or budget is None
+        or context["work_item_id"] != row["work_item_id"]
+        or context["work_fingerprint"] != {key: work[key] for key in WORK_FINGERPRINT_KEYS}
+        or budget["work_attempt_id"] is not None
+        or budget["model_requested"] != MODEL_BUDGET_LABEL
+        or any(budget[key] != context["budget"][key] for key in ("policy_id", "policy_version"))
+        or budget["route_id"] != route["route_id"]
+        or budget["provider"] != route["provider"]
+        or budget["quota_group"] != route["quota_group"]
+    ):
+        raise ValueError("MCP durable budget/work binding mismatch")
+    index = STAGES.index(row["stage"])
+    if index == 0:
+        if meta["parent_stage_id"] is not None or meta["parent_result_sha256"] is not None:
+            raise ValueError("MCP initialization parent binding mismatch")
+    else:
+        parent_row = connection.execute(
+            "SELECT * FROM quick_scan_mcp_stage WHERE sequence_key=? AND stage=?",
+            (sequence_key, STAGES[index - 1]),
+        ).fetchone()
+        if parent_row is None:
+            raise ValueError("MCP parent binding missing")
+        parent = read_record(connection, parent_row)
+        if (
+            not is_mcp_stage_ready(parent, row["created_at"])
+            or meta["parent_stage_id"] != parent["stage_id"]
+            or meta["parent_result_sha256"] != _result_binding(parent)
+        ):
+            raise ValueError("MCP parent result binding mismatch")
+    dispatch = connection.execute(
+        "SELECT * FROM quick_scan_mcp_dispatch WHERE stage_id=?", (stage_id,)
+    ).fetchone()
+    raw = connection.execute(
+        "SELECT * FROM quick_scan_mcp_result WHERE stage_id=?", (stage_id,)
+    ).fetchone()
+    result = None
+    if raw is not None:
+        receipt = validate_external_receipt(
+            strict_search_json(raw["receipt_json"]), context, budget_id
+        )
+        control = validate_control_response(
+            strict_search_json(raw["control_json"]), row["stage"], receipt
+        )
+        charge = strict_search_json(raw["charge_json"])
+        if (
+            dispatch is None
+            or budget["status"] == "in_flight"
+            or raw["recorded_at"] < dispatch["sent_at"]
+            or canonical_external_json(receipt) != raw["receipt_json"]
+            or digest_external_json(receipt) != raw["receipt_sha256"]
+            or canonical_external_json(control) != raw["control_json"]
+            or digest_external_json(control) != raw["control_sha256"]
+            or canonical_external_json(charge) != raw["charge_json"]
+            or set(charge) != {"actual_cost_micros", "cost_source_ref"}
+        ):
+            raise ValueError("MCP result hash/binding mismatch")
+        if (
+            budget["status"] == "settled"
+            and projection(connection, budget_id) is None
+            and (
+                charge["actual_cost_micros"] != budget["actual_cost_micros"]
+                or charge["cost_source_ref"] != budget["cost_source_ref"]
+            )
+        ):
+            raise ValueError("MCP result ledger binding mismatch")
+        result = {
+            "receipt": receipt,
+            "receipt_sha256": raw["receipt_sha256"],
+            "control": control,
+            "control_sha256": raw["control_sha256"],
+            "charge": charge,
+            "recorded_at": raw["recorded_at"],
+            "late": bool(raw["late"]),
+        }
+    return {
+        **dict(row),
+        "metadata": meta,
+        "context": context,
+        "plan": context["plan"],
+        "message": message,
+        "budget": dict(budget),
+        "quota_accounting": projection(connection, budget_id),
+        "dispatch": None if dispatch is None else dict(dispatch),
+        "result": result,
+    }
+
+
+def validate_tables(connection: SQLiteReadConnection) -> None:
+    for row in connection.execute("SELECT * FROM quick_scan_mcp_stage"):
+        read_record(connection, row)
+
+
+def assert_no_unknown_scope(connection: SQLiteReadConnection, context: dict) -> None:
+    item = context["work_fingerprint"]
+    for row in connection.execute(
+        "SELECT s.* FROM quick_scan_mcp_stage s JOIN work_item w USING(work_item_id) WHERE w.entity_id=? AND w.scope=? AND w.scope_id=?",
+        (item["entity_id"], item["scope"], item["scope_id"]),
+    ):
+        record = read_record(connection, row)
+        terminal = connection.execute(
+            "SELECT terminal_outcome FROM quick_scan_budget_terminal WHERE budget_attempt_id=?",
+            (record["budget_attempt_id"],),
+        ).fetchone()
+        if not external_usage_accounted(record) or (
+            record.get("quota_accounting") is None
+            and (terminal is None or terminal[0] == "unknown")
+        ):
+            raise BudgetAdmissionError.for_rule("mcp_control_unresolved")
+
+
+def _required_stage(connection: SQLiteReadConnection, stage_id: str) -> sqlite3.Row:
+    row: sqlite3.Row | None = connection.execute(
+        "SELECT * FROM quick_scan_mcp_stage WHERE stage_id=?", (stage_id,)
+    ).fetchone()
+    if row is None:
+        raise KeyError("unknown MCP control stage")
+    return row
+
+
+class McpJournalOwner(Protocol):
+    @property
+    def path(self) -> Path: ...
+
+    def transaction(self) -> AbstractContextManager[sqlite3.Connection]: ...
+
+    def now(self) -> float: ...
+
+
+class McpStageRepository:
+    """Keep original control state and Q09 effects in the owner ledger."""
+
+    def __init__(
+        self,
+        path: Path,
+        transaction: Callable[[], AbstractContextManager[sqlite3.Connection]],
+        now: Callable[[], float],
+    ) -> None:
+        self.__path = path
+        self.__transaction = transaction
+        self.__now = now
+
+    @classmethod
+    def for_owner(cls, owner: McpJournalOwner) -> McpStageRepository:
+        """Adapt the established module contract to the native repository."""
+        return cls(owner.path, owner.transaction, owner.now)
+
+    def begin(
+        self,
+        work_item_id: str,
+        lease: "Lease",
+        *,
+        budget: "BudgetLedgerRepository",
+        build_context: Callable[..., dict],
+        assert_scope_resolved: Callable[[SQLiteReadConnection, dict], None],
+        stage: str,
+        policy: dict,
+        **request: Any,
+    ) -> dict:
+        if stage not in STAGES or request.get("provider") != "zai_mcp_streamable":
+            raise ValueError("unsupported MCP control route/stage")
+        normalized = budget_policy_projection(policy)
+        now = self.__now()
+        with self.__transaction() as connection:
+            context = build_context(
+                connection, work_item_id, lease, normalized=normalized, **request
+            )
+            sequence_key = external_operation_cache_key(context)
+            previous = connection.execute(
+                "SELECT * FROM quick_scan_mcp_stage WHERE sequence_key=? AND stage=?",
+                (sequence_key, stage),
+            ).fetchone()
+            if previous is not None:
+                record = read_record(connection, previous)
+                if can_resume_unsent_external_operation(record, work_item_id, lease):
+                    return {**record, "send_required": True}
+                if (
+                    not external_usage_accounted(record)
+                    or record["result"] is None
+                    or record["result"]["receipt"]["outcome"] == "unknown"
+                ):
+                    raise BudgetAdmissionError.for_rule("mcp_control_unresolved")
+                if now >= record["result"]["recorded_at"] + record["plan"]["ttl_seconds"]:
+                    raise BudgetAdmissionError.for_rule("mcp_control_stale_generation_required")
+                return {**record, "send_required": False}
+            parent = None
+            index = STAGES.index(stage)
+            if index:
+                parent_row = connection.execute(
+                    "SELECT * FROM quick_scan_mcp_stage WHERE sequence_key=? AND stage=?",
+                    (sequence_key, STAGES[index - 1]),
+                ).fetchone()
+                if parent_row is not None:
+                    parent = read_record(connection, parent_row)
+                if parent is None or not is_mcp_stage_ready(parent, now):
+                    raise BudgetAdmissionError.for_rule("mcp_parent_not_ready")
+            assert_scope_resolved(connection, context)
+            normalized = ensure_policy(connection, normalized, now=now)
+            stage_id = "MCP_" + digest_external_json({"sequence_key": sequence_key, "stage": stage})
+            budget_id = "DISPATCH_" + digest_external_json({"mcp_stage": stage_id})
+            meta = {
+                "schema": "stockqa.mcp_control_intent/1.0.0",
+                "context": context,
+                "stage": stage,
+                "parent_stage_id": None if parent is None else parent["stage_id"],
+                "parent_result_sha256": None if parent is None else _result_binding(parent),
+                "message_sha256": digest_external_json(mcp_control_message(stage, stage_id)),
+                "lease_epoch": lease.lease_epoch,
+                "lease_token": lease.lease_token,
+                "created_at": now,
+            }
+            if len(canonical_external_json(meta).encode("utf-8")) > 30000:
+                raise ValueError("MCP intent exceeds bound")
+            budget.reserve_in_transaction(
+                connection,
+                normalized_policy=normalized,
+                budget_attempt_id=budget_id,
+                work_attempt_id=None,
+                route_id=context["route"]["route_id"],
+                provider=context["route"]["provider"],
+                model_requested=MODEL_BUDGET_LABEL,
+                quota_group=context["route"]["quota_group"],
+                now=now,
+            )
+            reserve_tx(connection, budget_id, context, "protocol_control")
+            connection.execute(
+                "INSERT INTO quick_scan_mcp_stage (stage_id,sequence_key,stage,work_item_id,budget_attempt_id,lease_epoch,lease_token,metadata_json,metadata_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    stage_id,
+                    sequence_key,
+                    stage,
+                    work_item_id,
+                    budget_id,
+                    lease.lease_epoch,
+                    lease.lease_token,
+                    canonical_external_json(meta),
+                    digest_external_json(meta),
+                    now,
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM quick_scan_mcp_stage WHERE stage_id=?", (stage_id,)
+            ).fetchone()
+            return {**read_record(connection, row), "send_required": True}
+
+    def consume(self, stage_id: str, *, budget_attempt_id: str) -> None:
+        with self.__transaction() as connection:
+            row = _required_stage(connection, stage_id)
+            record = read_record(connection, row)
+            if (
+                record["budget_attempt_id"] != budget_attempt_id
+                or record["dispatch"] is not None
+                or record["budget"]["status"] != "in_flight"
+            ):
+                raise WorkConflictError("MCP send intent already consumed or mismatched")
+            assert_work_lease(
+                read_work_item(connection, row["work_item_id"]),
+                Lease(row["lease_token"], row["lease_epoch"]),
+                self.__now(),
+            )
+            connection.execute(
+                "INSERT INTO quick_scan_mcp_dispatch (stage_id,sent_at) VALUES (?,?)",
+                (stage_id, self.__now()),
+            )
+
+    def get(self, stage_id: str) -> dict:
+        with closing(open_owned_read_snapshot(self.__path)) as connection:
+            row = _required_stage(connection, stage_id)
+            return read_record(connection, row)
+
+    def record_result(
+        self,
+        stage_id: str,
+        *,
+        receipt: dict,
+        control: Any,
+        actual_cost: Any = None,
+        cost_source_ref: str | None = None,
+    ) -> dict:
+        micros = (
+            None
+            if actual_cost is None
+            else cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
+        )
+        if micros is not None:
+            cost_source_ref = validate_transport_text(
+                cost_source_ref, "cost_source_ref", maximum=300
+            )
+        elif cost_source_ref is not None:
+            raise ValueError("cost reference without exact MCP cost")
+        charge = {"actual_cost_micros": micros, "cost_source_ref": cost_source_ref}
+        now = self.__now()
+        with self.__transaction() as connection:
+            row = _required_stage(connection, stage_id)
+            record = read_record(connection, row)
+            safe = validate_external_receipt(
+                receipt, record["context"], record["budget_attempt_id"]
+            )
+            safe_control = validate_control_response(control, record["stage"], safe)
+            if record["result"] is not None:
+                before = record["result"]
+                if (
+                    before["receipt_sha256"] != digest_external_json(safe)
+                    or before["control_sha256"] != digest_external_json(safe_control)
+                    or before["charge"] != charge
+                ):
+                    raise WorkConflictError("MCP control already has a different result")
+                return record
+            if record["dispatch"] is None:
+                raise WorkConflictError("MCP result arrived before durable dispatch")
+            late = False
+            try:
+                assert_work_lease(
+                    read_work_item(connection, row["work_item_id"]),
+                    Lease(row["lease_token"], row["lease_epoch"]),
+                    now,
+                )
+            except LeaseFencedError:
+                late = True
+            record_outcome(
+                connection,
+                row["budget_attempt_id"],
+                outcome=safe["outcome"],
+                http_status_code=safe.get("http_status_code"),
+                now=now,
+                actual_cost_micros=micros,
+                cost_source_ref=cost_source_ref,
+            )
+            connection.execute(
+                "INSERT INTO quick_scan_mcp_result (stage_id,receipt_json,receipt_sha256,control_json,control_sha256,charge_json,recorded_at,late) VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    stage_id,
+                    canonical_external_json(safe),
+                    digest_external_json(safe),
+                    canonical_external_json(safe_control),
+                    digest_external_json(safe_control),
+                    canonical_external_json(charge),
+                    now,
+                    int(late),
+                ),
+            )
+            record_tx(
+                connection,
+                row["budget_attempt_id"],
+                receipt=safe,
+                receipt_sha256=digest_external_json(safe),
+                now=now,
+                category="protocol_control",
+            )
+            return read_record(connection, row)
+
+    def get_binding(self, sequence_key: str) -> dict:
+        with closing(open_owned_read_snapshot(self.__path)) as connection:
+            return read_mcp_search_binding(connection, sequence_key, now=self.__now())
+
+
+def read_mcp_search_binding(
+    connection: SQLiteReadConnection, sequence_key: str, *, now: float
+) -> dict:
+    validate_external_hash(sequence_key)
+    records = []
+    for stage in STAGES:
+        row = connection.execute(
+            "SELECT * FROM quick_scan_mcp_stage WHERE sequence_key=? AND stage=?",
+            (sequence_key, stage),
+        ).fetchone()
+        record = None if row is None else read_record(connection, row)
+        if record is None or not is_mcp_stage_ready(record, now):
+            raise BudgetAdmissionError.for_rule("mcp_parent_not_ready")
+        records.append(record)
+    initial, _, discovery = records
+    return {
+        "sequence_key": sequence_key,
+        **initial["result"]["control"],
+        **discovery["result"]["control"],
+        "stage_ids": [record["stage_id"] for record in records],
+        "stage_binding_sha256s": [_result_binding(record) for record in records],
+    }
+
+
+def bind_search(
+    connection: "sqlite3.Connection", operation_id: str, context: dict, *, now: float
+) -> None:
+    binding = read_mcp_search_binding(connection, external_operation_cache_key(context), now=now)
+    meta = {
+        "schema": "stockqa.mcp_search_binding/1.0.0",
+        "operation_id": operation_id,
+        "sequence_key": binding["sequence_key"],
+        "stage_ids": binding["stage_ids"],
+        "stage_binding_sha256s": binding["stage_binding_sha256s"],
+        "created_at": now,
+    }
+    connection.execute(
+        "INSERT INTO quick_scan_mcp_search_binding (operation_id,sequence_key,metadata_json,metadata_sha256,created_at) VALUES (?,?,?,?,?)",
+        (
+            operation_id,
+            binding["sequence_key"],
+            canonical_external_json(meta),
+            digest_external_json(meta),
+            now,
+        ),
+    )
+
+
+def read_search_binding(
+    connection: SQLiteReadConnection, operation: "sqlite3.Row", context: dict
+) -> dict:
+    row = connection.execute(
+        "SELECT * FROM quick_scan_mcp_search_binding WHERE operation_id=?",
+        (operation["operation_id"],),
+    ).fetchone()
+    if row is None:
+        raise ValueError("MCP search binding missing")
+    meta = strict_search_json(row["metadata_json"])
+    binding = read_mcp_search_binding(
+        connection, external_operation_cache_key(context), now=row["created_at"]
+    )
+    expected = {
+        "schema": "stockqa.mcp_search_binding/1.0.0",
+        "operation_id": operation["operation_id"],
+        "sequence_key": binding["sequence_key"],
+        "stage_ids": binding["stage_ids"],
+        "stage_binding_sha256s": binding["stage_binding_sha256s"],
+        "created_at": operation["created_at"],
+    }
+    if (
+        meta != expected
+        or canonical_external_json(meta) != row["metadata_json"]
+        or digest_external_json(meta) != row["metadata_sha256"]
+        or row["sequence_key"] != expected["sequence_key"]
+        or row["created_at"] != operation["created_at"]
+    ):
+        raise ValueError("MCP search control/intent binding mismatch")
+    return {"metadata": meta, "metadata_sha256": row["metadata_sha256"]}

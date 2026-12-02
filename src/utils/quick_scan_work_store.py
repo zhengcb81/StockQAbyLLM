@@ -96,6 +96,7 @@ from src.storage.delivery_outbox_repo import (
     read_delivery_row,
 )
 from src.storage.delivery_preparation_repo import DeliveryPreparationRepository
+from src.storage.mcp_stage_repo import McpStageRepository
 from src.storage.native_send_admission_repo import (
     bind_owner_refresh,
     guard_owner_refresh_send,
@@ -137,7 +138,6 @@ from src.utils.quick_scan_external_journal import (
     assert_scope_resolved,
     build_external_request_context,
 )
-from src.utils.quick_scan_mcp_journal import begin as begin_mcp
 from src.utils.quick_scan_owner_budget_continuation import (
     reserve_projection,
     risk_hold_total,
@@ -182,6 +182,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             self._now,
             ReservationChecks(read_original_binding, reserve_projection, risk_hold_total),
         )
+        self.__mcp = McpStageRepository(self.path, self.__writer.existing_transaction, self._now)
         self.__owner_decisions = NativeWorkDecisionRepository(
             self.path, self._transaction, self._now
         )
@@ -360,26 +361,21 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
     def begin_mcp_stage(
         self, work_item_id: str, lease: Lease, *, stage: str, **request: Any
     ) -> dict:
-        return begin_mcp(
-            self,
+        return self.__mcp.begin(
             work_item_id,
             lease,
             budget=self.__budget,
-            build_external_request_context=build_external_request_context,
+            build_context=partial(build_external_request_context, self),
             assert_scope_resolved=assert_scope_resolved,
             stage=stage,
             **request,
         )
 
     def get_mcp_stage(self, stage_id: str) -> dict:
-        from src.utils.quick_scan_mcp_journal import get
-
-        return get(self, stage_id)
+        return self.__mcp.get(stage_id)
 
     def consume_mcp_stage(self, stage_id: str, *, budget_attempt_id: str) -> None:
-        from src.utils.quick_scan_mcp_journal import consume
-
-        consume(self, stage_id, budget_attempt_id=budget_attempt_id)
+        self.__mcp.consume(stage_id, budget_attempt_id=budget_attempt_id)
 
     def record_mcp_stage(
         self,
@@ -390,10 +386,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         actual_cost: Optional[object] = None,
         cost_source_ref: Optional[str] = None,
     ) -> dict:
-        from src.utils.quick_scan_mcp_journal import record_result
-
-        return record_result(
-            self,
+        return self.__mcp.record_result(
             stage_id,
             receipt=receipt,
             control=control,
@@ -402,9 +395,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         )
 
     def get_mcp_binding(self, sequence_key: str) -> dict:
-        from src.utils.quick_scan_mcp_journal import get_binding
-
-        return get_binding(self, sequence_key)
+        return self.__mcp.get_binding(sequence_key)
 
     def lookup_external_search(
         self,

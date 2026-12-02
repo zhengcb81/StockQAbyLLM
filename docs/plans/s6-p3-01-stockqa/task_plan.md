@@ -248,12 +248,14 @@ The direct read dependency on the write-facade module remains open. Move the dur
 
 ## P3-01 latest measured boundary
 
-Published `e596620aef37b4efebb14482a4214235dfa2ed62` includes the reviewed terminal/checkpoint, provider-health and single-company orchestration releases. P3-01D has completed hosted validation. The prepaid quota candidate uses this source as its base. [Prepaid quota transaction evidence](review-prepaid-quota-ownership.md) captures the native regression, independent review scope and bounded test groups.
+Published `e596620aef37b4efebb14482a4214235dfa2ed62` includes the reviewed terminal/checkpoint, provider-health and single-company orchestration releases. P3-01D has completed hosted validation. The prepaid quota source `174fa7c35a7aba5a39085f803ae3080d415974e1` is the MCP candidate base. [Prepaid quota evidence](review-prepaid-quota-ownership.md) and [MCP stage ownership](review-mcp-stage-owner.md) capture the native regressions, independent review and bounded test groups.
 
 | M10 item | Latest measured candidate | Remaining |
 | --- | --- | --- |
 | Dependency cycles | 0 runtime SCC. | Keep the existing scan in the hosted suite. |
-| Native storage | AT-07 144 → 121. Raw SQL adapter exceptions 13 → 12. | Move the remaining external, MCP and native writer SQL behind their owning capabilities. |
-| Runtime imports and interfaces | 277 deferred imports, 51 alias/export findings, 14 context/registry findings, 3 contamination findings. | Continue retiring shared mutable authority and internal import paths. |
+| Native storage | AT-07 144 → 121 → 101. Raw SQL adapter exceptions 13 → 12 → 11. | Assign the external operation/use (24), continuation (13), feedback observation (10), question-pack (10) and saved publication (10) to their native owners, then inspect the remaining sites. |
+| Runtime imports and interfaces | 268 deferred imports, 48 alias/export findings, 14 context/registry findings, 3 contamination findings. | Continue retiring shared mutable authority and internal import paths. |
 | Module size | Single-company orchestration has a 307-line entry after formatting. | Remaining large runtime and ledger modules still exceed the published size objectives. |
 | Original read/replay and installed validation | Targeted native quota, MCP, history and repeat-send checks passed. | P3-01E installed proof remains with the separate owner. Complete the full installed entry and failure-replay matrix before declaring P3-01 complete. |
+
+The remaining closing work starts with external operation/use and continuation ownership. Feedback and native pack/publication can proceed on their own paths after defining ownership of shared callers. Recheck the legacy MCP metadata-size policy in the gate inventory. Exact independent B-01, B-02 and B-03, hosted CI and a released-owner cold composition close the card; the installed validation stays with P3-01E.

@@ -59,6 +59,12 @@ from src.storage.external_journal_reads import (
 from src.storage.external_request_repo import (
     build_external_request_context as read_external_request_context,
 )
+from src.storage.mcp_stage_repo import assert_no_unknown_scope as assert_mcp_scope
+from src.storage.mcp_stage_repo import (
+    bind_search,
+    read_mcp_search_binding,
+    read_search_binding,
+)
 from src.storage.prepaid_quota_repo import (
     projection,
     record_tx,
@@ -147,8 +153,6 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         raise ValueError("external operation durable binding mismatch")
     mcp = None
     if route["provider"] == "zai_mcp_streamable":
-        from src.utils.quick_scan_mcp_journal import read_search_binding
-
         mcp = read_search_binding(connection, row, context)
     raw = connection.execute(
         "SELECT * FROM quick_scan_external_result WHERE operation_id=?", (row["operation_id"],)
@@ -328,10 +332,6 @@ def _assert_no_unknown_scope(connection: SQLiteReadConnection, context: dict) ->
             raise BudgetAdmissionError.for_rule("external_pricing_bound_exceeded")
     # MCP control uncertainty must remain visible even when a caller changes
     # search route or budget identity. Both journals use this same Q09 owner.
-    from src.utils.quick_scan_mcp_journal import (
-        assert_no_unknown_scope as assert_mcp_scope,
-    )
-
     assert_mcp_scope(connection, context)
 
 
@@ -401,8 +401,6 @@ def begin(
             return {**record, "send_required": False}
         _assert_no_unknown_scope(connection, context)
         if provider == "zai_mcp_streamable":
-            from src.utils.quick_scan_mcp_journal import read_mcp_search_binding
-
             read_mcp_search_binding(connection, cache_key, now=now)
         budget_attempt_id = "DISPATCH_" + digest_external_json({"external_operation": operation_id})
         budget.reserve_in_transaction(
@@ -435,8 +433,6 @@ def begin(
             ),
         )
         if provider == "zai_mcp_streamable":
-            from src.utils.quick_scan_mcp_journal import bind_search
-
             bind_search(connection, operation_id, context, now=now)
         row = connection.execute(
             "SELECT * FROM quick_scan_external_operation WHERE operation_id=?", (operation_id,)

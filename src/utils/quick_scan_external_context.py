@@ -18,6 +18,7 @@ from src.core.quick_scan_external_match import (
     bind_external_candidate,
     external_usage_accounted,
 )
+from src.core.quick_scan_mcp_protocol import STAGES, is_mcp_stage_ready
 from src.utils.quick_scan_external_read import (
     build_external_question_context as build_external_question_context,
 )
@@ -163,7 +164,6 @@ def _settle_mcp_controls(
 ) -> bool:
     """Journal every control HTTP using Q09; return False only for paid known failure."""
     from src.providers.external_search_provider import ExternalSearchTransportError
-    from src.utils.quick_scan_mcp_journal import STAGES, is_mcp_stage_ready
     from src.utils.quick_scan_work_store import SendPermit
     from src.utils.quick_scan_work_transport import (
         QuickScanBudgetBinding,
