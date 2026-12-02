@@ -117,7 +117,8 @@ BASE_PYTEST_ARGS: Tuple[str, ...] = (
     "pytest_benchmark.plugin",
     "--benchmark-disable",
     "-m",
-    "not live and not owner_composition" + (" and not windows_only" if os.name != "nt" else ""),
+    "not live and not owner_composition and not installed_distribution"
+    + (" and not windows_only" if os.name != "nt" else ""),
     "--ignore=tests/live",
     "--ignore=tests/composition",
 )
