@@ -1,0 +1,49 @@
+{
+  "card": "SQA-G13 locale only",
+  "runtime_source": "99595fd24626d8c35dc9ed9bef1784649099bd9a",
+  "published_master": "6c8280764921cd139aa90ddb380b15d84bf0425b",
+  "pull_request": "https://github.com/zhengcb81/StockQAbyLLM/pull/24",
+  "author_source": "83ae8e30f098c7874f58d2d85a30165aadd7d69f",
+  "author_handoff": "64202dabc82d3646f6bf9b48319bd0dd2509d4f9",
+  "local": {
+    "author_candidate_failures": 21,
+    "author_candidate_controls": 46,
+    "passed": 296,
+    "optional_iqs_skipped": 4,
+    "wheel_sha256": "469d5eae1b2be985aea94f85abd511354bb16ccfd4e3198da81e26e792e847b2",
+    "installed_schemas": [
+      1,
+      2,
+      3
+    ],
+    "temp_removed": true,
+    "paid_requests": 0
+  },
+  "independent_review": {
+    "verdict": "ACCEPT",
+    "cases": 41,
+    "seconds": 25.19,
+    "scratch_removed": true
+  },
+  "official_workflows": [
+    [
+      "双平台 CI",
+      46994364679
+    ],
+    [
+      "文档检查",
+      46994364675
+    ]
+  ],
+  "formal_platform_count": {
+    "windows": 4261,
+    "ubuntu": 4257,
+    "subtests_each": 34
+  },
+  "scope": "language tag acceptance and vendor-native projection only",
+  "windows_hook_receipt": {
+    "initial_failure": "Git for Windows hook subprocess dropped empty GIT_CONFIG_VALUE_0 and GIT_CONFIG_VALUE_5",
+    "resolution": "same complete effective Git config transported losslessly for one private child",
+    "all_original_pre_commit_hooks_ran": true
+  }
+}

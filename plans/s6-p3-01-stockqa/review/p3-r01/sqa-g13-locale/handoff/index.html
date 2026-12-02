@@ -606,10 +606,21 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#2026-12-02" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2026-12-02 · 总控正式验收
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#_1" class="md-nav__link">
     <span class="md-ellipsis">
       
-        子项与父项状态
+        作者阶段记录
       
     </span>
   </a>
@@ -620,7 +631,7 @@
   <a href="#_2" class="md-nav__link">
     <span class="md-ellipsis">
       
-        基线与版本
+        子项与父项状态
       
     </span>
   </a>
@@ -629,6 +640,17 @@
       
         <li class="md-nav__item">
   <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        基线与版本
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_4" class="md-nav__link">
     <span class="md-ellipsis">
       
         改动内容
@@ -661,7 +683,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_4" class="md-nav__link">
+  <a href="#_5" class="md-nav__link">
     <span class="md-ellipsis">
       
         独审与复验
@@ -672,7 +694,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_5" class="md-nav__link">
+  <a href="#_6" class="md-nav__link">
     <span class="md-ellipsis">
       
         复现
@@ -703,12 +725,18 @@
 
 
 <h1 id="sqa-g13">SQA-G13 子项 · 外部检索的语言标签 — 交接报告<a class="headerlink" href="#sqa-g13" title="Permanent link">&para;</a></h1>
-<h2 id="_1">子项与父项状态<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<h2 id="2026-12-02">2026-12-02 · 总控正式验收<a class="headerlink" href="#2026-12-02" title="Permanent link">&para;</a></h2>
+<p>本子项通过并入 <code>master</code> 的 <code>6c8280764921cd139aa90ddb380b15d84bf0425b</code>。冻结源码 <code>99595fd24626d8c35dc9ed9bef1784649099bd9a</code>，作者源 <code>83ae8e30</code> 及交接提交 <code>64202dab</code> 保留在合并历史。<a href="https://github.com/zhengcb81/StockQAbyLLM/pull/24">PR #24</a></p>
+<p>接收复验发现，原放宽版还会拒绝不同大小写、可合法展开的扩展和私用标签。其 35 字符上限来自 RFC 对存在有限缓冲区时的最低兼容要求。现在按实际结构验真，不改变账本冻结字符串，不新增字符数量门禁。三版 schema 由测试与同一份语法对齐。<a href="https://www.rfc-editor.org/rfc/rfc5646.html#section-4.4">RFC 5646 第 2.1 节和第 4.4 节</a></p>
+<p>Brave 在边界只接收到其公开枚举支持的市场和语言。脚本或地区无对应时沿同一语言选取最接近的支持项，市场不支持则用 <code>ALL</code>。语言无支持项时省略语言参数，并明确记录会落入供应商默认。没有新增能力探测、重试或付费调用。其它供应商继续沿原有传输协议。<a href="https://api-dashboard.search.brave.com/openapi.json">Brave OpenAPI</a></p>
+<p>实测旧候选 21 项误拒、46 项基线对照通过。新候选定向 296 项通过，4 项既有 IQS 可选协同检查没有发现 checkout，照旧跳过。正式 CI 的 Windows 与 Ubuntu 分别通过 4261、4257 项，各另有 34 个子测试。各测试使用合成凭据和离线 HTTP 对照，已清理独立测试目录。在项目外从本次实体 wheel 验证了三个配置版本和公开入口，三个标签分别为 54、14、10 字符。独审见 <a href="../owner-acceptance.json">接收收据</a>。<a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46994364679">双平台 CI</a> · <a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46994364675">文档检查</a></p>
+<h2 id="_1">作者阶段记录<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<h2 id="_2">子项与父项状态<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>子项</strong>：SQA-G13 · 外部检索的语言标签（冻结计划 locale 从 <code>[a-z]{2}-[A-Z]{2}</code> 放宽为 RFC 5646 结构化标签；Brave 适配器按供应商字段表达）</li>
 <li><strong>父项其余 OPEN</strong>：SQA-G13 的摘要条数、响应大小、token、pack、其他 G13 子项继续 OPEN；费用、已付授权、重试、去重、安装和其他仓库仍由原 owner 处理。门禁台账见 company-wiki <code>docs/plans/ecosystem-quality-audit-2026-11-27/p3-runtime-gate-relaxation.md</code>（SQA-G13 RELAX 行），整卡见 <code>harness_lanes/p3-r01-stockqa-remediation.md</code> 所述 PWF。</li>
 </ul>
-<h2 id="_2">基线与版本<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
+<h2 id="_3">基线与版本<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>原基线</strong>：<code>4b53ea2f257fe32aeb6d99aea643f4f3c7e7b4f3</code>（业务基线 <code>36828c48141fd5cbdcad2577e04be3de6c882ed5</code> 合并 PR #23 之后仅更新 4 份安装卡文档；起点未快进，业务文件比对一致）</li>
 <li><strong>功能提交</strong>：<code>df3c2beb4f98573c2b96cc511c23dd23d85d60d8</code> — Carry RFC 5646 locale labels through frozen external plans（7 文件，+404/−11）</li>
@@ -716,7 +744,7 @@
 <li><strong>最终源码</strong>：<code>83ae8e3</code>，分支 <code>codex/s6-p3-r01-stockqa-remediation</code>，发布线 <code>master</code></li>
 <li><strong>分支与候选</strong>：已推送 origin（<code>69ac40f</code>，含本报告）；PR 创建入口：https://github.com/zhengcb81/StockQAbyLLM/pull/new/codex/s6-p3-r01-stockqa-remediation — 由 ROOT 接收并协调并线到 master</li>
 </ul>
-<h2 id="_3">改动内容<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h2>
+<h2 id="_4">改动内容<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
 <tr>
@@ -769,13 +797,13 @@
 <li>静态检查（black 26.5.1 / isort 7.0.0 / mypy 1.19.0 / bandit 1.9.3，与 <code>requirements-lock.txt</code> 同版本）：black、isort（<code>--profile black</code>，CONTRIBUTING 约定）、bandit exit 0；mypy 改动文件 0 错误，39 个错误为基线既有（分布在 4 个既有测试文件，经 import 链带入，stash 对比确认）</li>
 <li>pre-commit hooks 全部通过（trim whitespace、black、isort、mypy、detect secrets 等）</li>
 </ul>
-<h2 id="_4">独审与复验<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
+<h2 id="_5">独审与复验<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>第一轮独审（df3c2be，独立 agent 通读完整 diff 并复跑）</strong>：通过；1 项非阻塞发现——jsonschema 以 Python <code>re.search</code> 实现 pattern，<code>$</code> 匹配结尾换行前，<code>load_search_policy</code> 会放行 <code>en-US\n</code>（下游 <code>validate_external_plan</code> fullmatch 拒绝、fail-closed 零请求，但违反"schema 与解析器同判"）。</li>
 <li><strong>作者修复（83ae8e3）</strong>：三份 schema pattern 改为 <code>^(?:BODY)(?!\n)$</code>，测试参数化补入 <code>en-US\n</code>。</li>
 <li><strong>复验（83ae8e3，另一位独立 agent）</strong>：pytest 272 passed, 4 skipped, exit 0；同判抽查 <code>en-US\n</code>→<code>SearchPolicyRejected</code> 且 <code>parse_external_locale</code>→<code>None</code>（同判），<code>en-US</code>/<code>zh-Hant-TW</code>/<code>es-419</code> 均 ACCEPTED；工区干净。<strong>通过交接。</strong></li>
 </ul>
-<h2 id="_5">复现<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h2>
+<h2 id="_6">复现<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">cd</span><span class="w"> </span>C:/Temp/s6a/qa-r01
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>git<span class="w"> </span>checkout<span class="w"> </span>83ae8e30f098c7874f58d2d85a30165aadd7d69f
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>python<span class="w"> </span>-B<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>-q<span class="w"> </span>-p<span class="w"> </span>no:cacheprovider<span class="w"> </span>--basetemp<span class="o">=</span><span class="s2">"C:/Temp/s6a/locale-repro-tmp"</span><span class="w"> </span><span class="se">\</span>

@@ -606,6 +606,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        检索语言根因
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#2026-12-02" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -617,7 +628,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#_1" class="md-nav__link">
+  <a href="#_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         预算、冷读和封存边界
@@ -1083,6 +1094,8 @@
 
 
 <h1 id="s6-p3-01-stockqa">S6 P3-01 StockQA 所属读边界发现<a class="headerlink" href="#s6-p3-01-stockqa" title="Permanent link">&para;</a></h1>
+<h2 id="_1">检索语言根因<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<p>之前将标签大小写和有限缓冲区的最低要求当成检索许可，也误把供应商字段当成通用地区值。现有动作仅共享结构解析，把 Brave 的已公开能力留在适配器，账本保留实际冻结值和已付动作。<a href="../review/p3-r01/sqa-g13-locale/handoff/">SQA-G13 检索语言交接</a></p>
 <h2 id="2026-12-02">2026-12-02 安装验收的四个根因<a class="headerlink" href="#2026-12-02" title="Permanent link">&para;</a></h2>
 <ul>
 <li>冻结的 Git 源码和当前工作区混用，会把未提交的命令清单或夹具记到旧的源码版本。验收从同一份 Git 归档读取命令、依赖声明和业务夹具。</li>
@@ -1100,7 +1113,7 @@
 <li>仓库活跃的内容过滤分支及其根目录 PWF 与本卡隔离。逐步拆分其余工作存储、日志与业务适配器还在父计划。</li>
 <li>二次独审发现持有借用端口的程序仍能拿到原 SQLite 句柄，子视图可越过已经关闭的父借用，光标可在权限结束后读取。引擎改为持有父只读能力并派生受约束子借用。光标读取、迭代和状态查询共同检查能力寿命。子借用不能恢复或结束原写连接事务。</li>
 </ul>
-<h2 id="_1">预算、冷读和封存边界<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
+<h2 id="_2">预算、冷读和封存边界<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
 <ul>
 <li>独立预留先提交策略、再预留费用。原生 SQLite trace 拿到两组 BEGIN/COMMIT。第二步拒绝未知路线后，原库字节改变，旧支付记录虽存在，其预算策略却意外更新。修复后配置与预留同事务，原账本及冷读结算保持原样。</li>
 <li>已验证研究 checkpoint 的封存需要先读取一条都在 checkpoint 里的发布记录，原入口却从应用层借写连接。应用现在消费原公开 checkpoint，写入 owner 对实际事务状态继续核实。</li>
