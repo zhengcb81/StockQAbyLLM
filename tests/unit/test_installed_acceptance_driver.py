@@ -219,3 +219,71 @@ def test_default_cleanup_preserves_output_and_caller_files(monkeypatch, tmp_path
     assert json.loads((target / "acceptance_receipt.json").read_text(encoding="utf-8"))[
         "restored_dirs"
     ]
+
+
+def test_install_provenance_handles_equivalent_names_and_checks_archive_hash(tmp_path):
+    archive = tmp_path / "owner_lib-1.0-py3-none-any.whl"
+    archive.write_bytes(b"controlled local wheel")
+    digest = driver.sha256_file(archive)
+    rows = [{"name": "Owner.Lib", "version": "1.0"}]
+    record = {
+        "metadata": {"name": "Owner-Lib", "version": "1.0"},
+        "download_info": {
+            "url": archive.resolve().as_uri(),
+            "archive_info": {"hashes": {"sha256": digest}},
+        },
+    }
+    manifest = {archive.name: digest}
+    assert driver.installed_sources(rows, [record], tmp_path, manifest) == {
+        "owner-lib": archive.name
+    }
+    record["download_info"]["archive_info"]["hashes"]["sha256"] = "unrelated"
+    with pytest.raises(ValueError, match="archive"):
+        driver.installed_sources(rows, [record], tmp_path, manifest)
+
+
+def test_failed_phase_is_reproducible_after_cleanup(tmp_path, monkeypatch):
+    def fail(_driver):
+        raise OSError("injected install failure")
+
+    monkeypatch.setattr(driver.Driver, "phase_source", fail)
+    monkeypatch.setattr(
+        sys, "argv", ["driver", "--repo-root", str(tmp_path), "--out-dir", str(tmp_path)]
+    )
+    with pytest.raises(OSError, match="injected install failure"):
+        driver.main()
+    receipt = json.loads((tmp_path / "acceptance_receipt.json").read_bytes())
+    assert receipt["failure"]["phase"] == "source"
+    assert receipt["failure"]["type"] == "OSError"
+    assert "injected install failure" in receipt["failure"]["message"]
+    assert list(tmp_path.iterdir()) == [tmp_path / "acceptance_receipt.json"]
+
+
+@pytest.mark.parametrize("timed_out", [False, True])
+def test_capture_preserves_failing_child_receipt_and_context(tmp_path, timed_out):
+    import subprocess
+
+    from tools.installed_acceptance.capture import capture_run
+
+    destination = tmp_path / "captured.json"
+    code = (
+        'import pathlib, time; pathlib.Path("acceptance_receipt.json").write_text("exact bytes"); '
+        'print("failure context", flush=True); '
+        + ("time.sleep(15)" if timed_out else "raise SystemExit(17)")
+    )
+    with pytest.raises(
+        subprocess.TimeoutExpired if timed_out else subprocess.CalledProcessError
+    ) as caught:
+        capture_run(
+            [sys.executable, "-c", code],
+            cwd=tmp_path,
+            work=tmp_path,
+            destination=destination,
+            timeout=2 if timed_out else 10,
+        )
+    assert destination.read_bytes() == b"exact bytes"
+    diagnostic = json.loads((tmp_path / "stockqa-installed-failure.json").read_bytes())
+    assert "failure context" in diagnostic["stdout"]
+    assert diagnostic["timeout_s"] == (2 if timed_out else None)
+    if not timed_out:
+        assert caught.value.returncode == diagnostic["exit_code"] == 17

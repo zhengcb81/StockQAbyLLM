@@ -37,6 +37,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from base64 import urlsafe_b64encode
@@ -259,6 +260,8 @@ class Driver:
         self.out_dir = out_dir.resolve()
         self.keep = keep
         self.restored_dirs: list[str] = []
+        self.failure = None
+        self.active_phase = None
         self.extras = extras
         self.source_sha_override = source_sha
         self.started = now_iso()
@@ -332,9 +335,13 @@ class Driver:
             "notes": self.notes,
             "phase_outputs": self.phases_done,
             "restored_dirs": self.restored_dirs,
+            "active_phase": self.active_phase,
+            "failure": self.failure,
         }
         path = path or self.out_dir / "acceptance_receipt.json"
-        path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending = path.with_suffix(".pending")
+        pending.write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
+        pending.replace(path)
         return path
 
     def failed_cases(self) -> list[dict]:
@@ -543,6 +550,8 @@ class Driver:
                 "install",
                 "--no-index",
                 "--no-cache-dir",
+                "--report",
+                str(self.out_dir / "pip-install-report.json"),
                 "--find-links",
                 str(self.wheelhouse),
                 spec,
@@ -565,18 +574,10 @@ class Driver:
             raise RuntimeError(
                 f"version binding broken: wheel {built_version} vs installed {installed_version}"
             )
-        wheelhouse_files = [
-            name.lower().replace("_", "-") for name in self.phases_done["wheelhouse"]["files"]
-        ]
-        outside = []
-        for name, row in dists.items():
-            if name in {"pip", "setuptools", "wheel"}:
-                continue  # environment bootstrap tooling, never imported by commands
-            prefix = f"{name.replace('_', '-').lower()}-{row['version']}-"
-            if not any(item.startswith(prefix) for item in wheelhouse_files):
-                outside.append(f"{name}=={row['version']}")
-        if outside:
-            raise RuntimeError(f"distributions outside the install source: {outside}")
+        report = json.loads((self.out_dir / "pip-install-report.json").read_bytes())
+        sources = installed_sources(
+            listing, report["install"], self.wheelhouse, self.phases_done["wheelhouse"]["files"]
+        )
         run_tool([python_in_venv(install_venv), "-m", "pip", "check"])
         missing_scripts = [
             name for name in self.published_commands if not script_path(install_venv, name).exists()
@@ -605,6 +606,7 @@ class Driver:
             "distributions": {name: row["version"] for name, row in sorted(dists.items())},
             "console_scripts_present": sorted(self.published_commands),
             "record_hashes_verified": True,
+            "distribution_archives": sources,
             "import_probe": imported_from,
             "site_dir": site_dir,
         }
@@ -2741,6 +2743,36 @@ def verify_record_hashes(site_dir: Path, package_name: str, version: str) -> lis
     return errors
 
 
+def installed_sources(installed, records, wheelhouse: Path, manifest):
+    """Match each installed distribution to pip's local archive and its digest."""
+
+    def key(name):
+        return re.sub(r"[-_.]+", "-", name).lower()
+
+    sources = {}
+    for record in records:
+        info = record["download_info"]
+        link = urllib.parse.urlsplit(info["url"])
+        archive = Path(urllib.request.url2pathname(link.path)).resolve()
+        digest = info["archive_info"]["hashes"]["sha256"]
+        if (
+            link.scheme != "file"
+            or link.netloc not in {"", "localhost"}
+            or archive.parent != wheelhouse.resolve()
+            or manifest.get(archive.name) != digest
+        ):
+            raise ValueError(f"install archive is outside the recorded wheelhouse: {archive.name}")
+        md = record["metadata"]
+        sources[key(md["name"])] = (md["version"], archive.name)
+    for row in installed:
+        name = key(row["name"])
+        if name in {"pip", "setuptools", "wheel"} and name not in sources:
+            continue
+        if name not in sources or sources[name][0] != row["version"]:
+            raise ValueError(f"missing installation provenance for {name}=={row['version']}")
+    return {name: archive for name, (_version, archive) in sources.items()}
+
+
 def wheel_version(wheel_path: Path) -> str:
     return wheel_path.stem.split("-")[1]
 
@@ -2840,7 +2872,17 @@ def main() -> int:
         if not full_run:
             driver.resume_state()
         for phase in phases:
+            driver.active_phase = phase
+            driver.write_receipt(out_dir / "acceptance_receipt.json")
             getattr(driver, f"phase_{phase}")()
+        driver.active_phase = None
+    except Exception as exc:
+        driver.failure = {
+            "phase": driver.active_phase,
+            "type": type(exc).__name__,
+            "message": str(exc),
+        }
+        raise
     finally:
         if work is not None:
             work.cleanup()

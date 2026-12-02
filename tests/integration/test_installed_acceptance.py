@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tools.installed_acceptance.capture import capture_run
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DRIVER_PATH = REPO_ROOT / "tools" / "installed_acceptance" / "driver.py"
 pytestmark = pytest.mark.installed_distribution
@@ -20,7 +22,7 @@ def installed_receipt(tmp_path_factory):
     revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True, **options
     ).strip()
-    completed = subprocess.run(
+    capture_run(
         [
             sys.executable,
             "-B",
@@ -32,19 +34,13 @@ def installed_receipt(tmp_path_factory):
             "--out-dir",
             str(work),
         ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=1800,
-        **options,
+        cwd=REPO_ROOT,
+        work=work,
+        destination=os.environ.get("STOCKQA_INSTALL_RECEIPT"),
     )
-    assert completed.returncode == 0, completed.stdout[-1200:] + completed.stderr[-1200:]
     receipt = json.loads((work / "acceptance_receipt.json").read_bytes())
     assert receipt["source_sha"] == revision
     assert [item.name for item in work.iterdir()] == ["acceptance_receipt.json"]
-    if evidence := os.environ.get("STOCKQA_INSTALL_RECEIPT"):
-        Path(evidence).write_bytes((work / "acceptance_receipt.json").read_bytes())
     return receipt
 
 

@@ -19,7 +19,12 @@ def run_pip_audit(strict: bool = False, *, dry_run: bool = False, path: Path | N
         command.extend(["--dry-run", "--verbose"])
     if path is not None:
         command.extend(["--path", str(path)])
-    result = subprocess.run(command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    result = subprocess.run(
+        command,
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
     return result.returncode
 
 

@@ -45,4 +45,4 @@ jobs:
         if: always()
         with:
           name: stockqa-installed-${{ runner.os }}
-          path: ${{ runner.temp }}/stockqa-installed.json
+          path: ${{ runner.temp }}/stockqa-installed*.json
