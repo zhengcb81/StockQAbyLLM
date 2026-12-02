@@ -287,3 +287,35 @@ def test_capture_preserves_failing_child_receipt_and_context(tmp_path, timed_out
     assert diagnostic["timeout_s"] == (2 if timed_out else None)
     if not timed_out:
         assert caught.value.returncode == diagnostic["exit_code"] == 17
+
+
+def test_isolated_guard_allows_direct_python_module_and_keeps_guard(tmp_path):
+    import subprocess
+
+    instance = driver.Driver(REPO_ROOT, tmp_path, keep=True, extras=[])
+    env = instance.child_env(tmp_path, stub=None)
+    code = """
+import json, os, subprocess, sys
+argv = [sys.executable, "-m", "json.tool"]
+sys.audit("os.posix_spawn", sys.executable, argv, os.environ.copy())
+try:
+    sys.audit("os.posix_spawn", sys.executable, [sys.executable, "-I", "-m", "json.tool"], dict(os.environ))
+except PermissionError:
+    pass
+else:
+    raise RuntimeError("unguarded child accepted")
+child = subprocess.run(argv, input='{"guarded": true}', text=True, capture_output=True)
+assert child.returncode == 0 and json.loads(child.stdout) == {"guarded": True}
+"""
+    run = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=driver.CREATE_NO_WINDOW,
+    )
+    assert run.returncode == 0, run.stderr
+    assert not (tmp_path / "network-attempts.jsonl").exists()

@@ -183,7 +183,16 @@ def audit(event, args):
         if not (_inside(args[0]) and _inside(args[1])):
             _append("write-attempts.jsonl", {"path": os.fsdecode(args[0])[:300]})
             raise PermissionError("write outside the owned acceptance root")
-    if event in {"os.system", "os.exec", "os.posix_spawn"}:
+    if event == "os.posix_spawn":
+        executable, argv, child_env = args
+        env = {os.fsdecode(k): os.fsdecode(v) for k, v in child_env.items()}
+        guard_keys = ("PYTHONPATH", "STOCKQA_ACC_OWNED", "STOCKQA_ACC_MARK")
+        direct_module = len(argv) > 2 and os.fsdecode(argv[1]) == "-m"
+        same_interpreter = os.path.normcase(os.fsdecode(executable)) == os.path.normcase(sys.executable)
+        if direct_module and same_interpreter and all(env.get(k) == os.environ[k] for k in guard_keys):
+            return
+        raise PermissionError("child process must inherit the isolated Python guard")
+    if event in {"os.system", "os.exec"}:
         raise PermissionError("shell execution is forbidden in this acceptance run")
 
 
