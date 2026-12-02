@@ -108,7 +108,7 @@ def _policy_document_with_locale(locale, *, version="1.1.0"):
 
 
 @pytest.mark.parametrize("version", ["1.1.0", "1.2.0", "1.3.0"])
-@pytest.mark.parametrize("locale", ["zh-Hant-TW", "en", "es-419"])
+@pytest.mark.parametrize("locale", ["en-US", "en", "zh-Hant-TW", "es-419", "de-CH-1901"])
 def test_all_three_policy_versions_admit_script_numeric_and_variant_labels(
     tmp_path, monkeypatch, version, locale
 ):
