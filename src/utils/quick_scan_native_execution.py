@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from src.storage.research_intent_repo import original_task_work_ids
+from src.config.llm_config import LLMConfig
+from src.providers import llm_client
+from src.storage.refresh_admission_inputs import read_admission_snapshot
 from src.utils.quick_scan_refresh_admission import (
     AdmissionRejected,
     RefreshAdmissionService,
@@ -83,6 +84,43 @@ def _work_entry(store, bundle, item, work):
     return dict(kind="work", item=item, work_item_id=work["work_item_id"], specification=spec)
 
 
+def _registered_selection(store, bundle, subject, registration):
+    # read_registration has already checked the original inputs, work rows and receipt.
+    manifest = bundle["manifest"]
+    questions = {row["id"] for row in manifest["questions"]}
+    works, references = {}, {}
+    for spec, row in zip(
+        registration["inputs"]["specifications"], registration["receipt"]["items"]
+    ):
+        binding = spec["owner_refresh_binding"]
+        if (
+            spec["entity_id"] != subject["entity_id"]
+            or binding["subject_key"] != bundle["owner"].config["subject_key"]
+        ):
+            continue
+        qid = spec["question_id"]
+        if (
+            qid not in questions
+            or qid in works
+            or binding["manifest_raw_sha256"] != manifest["manifest_sha256"]
+        ):
+            raise AdmissionRejected("original_registration_scope_mismatch")
+        works[qid] = store.get_item(row["work_item_id"])
+    for ref in registration["inputs"].get("references", []):
+        if ref["subject_ref"] != subject:
+            continue
+        qid = ref["question_id"]
+        if qid not in questions or qid in works or qid in references:
+            raise AdmissionRejected("original_registration_scope_mismatch")
+        item = _question(bundle, qid)
+        if item["subject_ref"] != subject or ref["field_id"] != item["field_id"]:
+            raise AdmissionRejected("original_registration_reference_mismatch")
+        references[qid] = dict(kind="reference", item=item, reference=ref)
+    if not works and not references:
+        raise AdmissionRejected("original_registration_scope_mismatch")
+    return works, references
+
+
 def _run_identity(store, entries, task):
     common = None
     for entry in entries.values():
@@ -101,21 +139,24 @@ def _run_identity(store, entries, task):
     return (task["raw"]["run_id"] if task else "run-" + token), "scan-" + token
 
 
-def _new_route(budget, model_config, provider):
-    from src.config.llm_config import LLMConfig
-    from src.providers import llm_client
-
+def _new_route(budget, model_config, provider, *, original=None, recorded_routes=()):
     config = model_config or LLMConfig()
     targets = []
     for route in budget["routes"]:
         if route.get("eligible", True) is not True or route.get("external_metering") is not None:
             continue
         alias = route["provider_config_ref"]
+        if original is not None and route["model"] != original["model"]:
+            continue
+        if recorded_routes and (route["id"], alias, route["model"]) not in recorded_routes:
+            continue
         actual = config.get_provider_config(alias)
         if actual is None:
             continue
         _, vendor, _ = llm_client.resolve_search_endpoint(actual["base_url"], route["model"], alias)
         if provider is not None and provider not in {alias, vendor}:
+            continue
+        if original is not None and vendor != original["provider"]:
             continue
         targets.append(
             dict(
@@ -135,6 +176,7 @@ def prepare_original_execution(
     config_path,
     confirmation_id,
     *,
+    session_factory,
     input_paths=None,
     task_bundle=None,
     process_env=None,
@@ -144,8 +186,6 @@ def prepare_original_execution(
     provider=None,
     located=None,
 ):
-    from src.utils.quick_scan_refresh_execution import ApprovedRefreshSession
-
     service = RefreshAdmissionService(
         config_path, process_env=process_env, recovery_only=True, native_execution=True
     )
@@ -165,16 +205,11 @@ def prepare_original_execution(
                 and name in paths
                 and paths[name].resolve() != Path(supplied).resolve()
             ):
-                from src.storage.refresh_admission_inputs import read_admission_snapshot
-
                 if read_admission_snapshot(supplied)[1] != originals[name]:
                     raise AdmissionRejected("original_execution_input_mismatch")
     store = service.store
     task_sha = task["task_sha256"] if task else None
-    original_ids: tuple[str, ...] = ()
-    if task_sha:
-        with closing(store.connect()) as connection:
-            original_ids = original_task_work_ids(connection, task_sha)
+    original_ids = store.research_intents().work_ids_for_task(task_sha) if task_sha else ()
     if task is not None and recovery_only and not original_ids:
         raise AdmissionRejected("original_task_work_missing")
     pinned = [store.get_item(wid) for wid in original_ids]
@@ -203,25 +238,14 @@ def prepare_original_execution(
         qids = [row["id"] for row in bundle["manifest"]["questions"]]
     # A historical identifier can locate an actual subset in old IQS calls.
     # A task with its own coordinates always selects its own members.
-    registration = (
-        service.read_registration(confirmation_id) if confirmation_id and not task else None
-    )
-    if registration:
-        specs = registration["inputs"]["specifications"]
-        matching = {
-            spec["question_id"]
-            for spec in specs
-            if spec["entity_id"] == subject["entity_id"]
-            and spec["owner_refresh_binding"]["manifest_raw_sha256"]
-            == bundle["manifest"]["manifest_sha256"]
-        }
-        if matching:
-            qids = [qid for qid in qids if qid in matching]
-            by_question = {
-                row["question_id"]: store.get_item(row["work_item_id"])
-                for row in registration["receipt"]["items"]
-                if row["question_id"] in matching
-            }
+    registration = None
+    references = {}
+    if confirmation_id and task is None:
+        registration = service.read_registration(confirmation_id)
+        if registration is None:
+            raise AdmissionRejected("original_registration_missing")
+        by_question, references = _registered_selection(store, bundle, subject, registration)
+        qids = [qid for qid in qids if qid in by_question or qid in references]
     items = {qid: _question(bundle, qid) for qid in qids}
     if task and any(
         item["subject_ref"] != subject
@@ -232,7 +256,7 @@ def prepare_original_execution(
         for qid, item in items.items()
     ):
         raise AdmissionRejected("original_task_subject_or_period_mismatch")
-    if not by_question:
+    if not by_question and registration is None:
         scopes = {
             qid: {key: item["subject_ref"][key] for key in ("scope", "scope_id")}
             for qid, item in items.items()
@@ -248,13 +272,16 @@ def prepare_original_execution(
         entry = _work_entry(store, bundle, items[qid], work)
         if entry is not None:
             entries[qid] = entry
-        elif original_ids or recovery_only:
+        elif original_ids or recovery_only or registration is not None:
             raise AdmissionRejected("original_work_input_mismatch")
-    run_id, scan_id = _run_identity(store, entries, task)
+    if registration is None:
+        run_id, scan_id = _run_identity(store, entries, task)
+    else:
+        run_id, scan_id = registration["inputs"]["run_id"], registration["inputs"]["scan_id"]
     spent_only = (
         bool(entries)
         and (task is None or bool(original_ids))
-        and set(entries) == set(qids)
+        and set(entries) == set(qids) - references.keys()
         and all(
             by_question[qid]["status"] not in {"pending", "leased"}
             or store.list_attempts(by_question[qid]["work_item_id"])
@@ -263,14 +290,36 @@ def prepare_original_execution(
     )
     cold = recovery_only or spent_only
     now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    if cold:
-        if not entries:
-            raise AdmissionRejected("paid_recovery_original_response_required")
+    if cold and not entries:
+        raise AdmissionRejected("paid_recovery_original_response_required")
+    if not cold:
+        service.budget = safe_read(service.config["budget_policy_file"])
+    original_route = None
+    if cold or (registration is not None and entries):
         first = next(iter(entries.values()))["specification"]["owner_refresh_binding"]
         vendor, model = first["provider"], first["model"]
         targets = first.get("ordered_route_targets")
+        if targets is None:
+            recorded_routes = {
+                (attempt["route_id"], attempt["provider"], attempt["model_requested"])
+                for entry in entries.values()
+                for attempt in store.list_attempts(entry["work_item_id"])
+                if attempt["phase"] in {"send_intent", "uncertain", "response_available"}
+            }
+            if not cold:
+                targets = _new_route(
+                    service.budget,
+                    model_config,
+                    provider,
+                    original=first,
+                    recorded_routes=recorded_routes,
+                )
+            elif len(recorded_routes) == 1:
+                rid, alias, requested = next(iter(recorded_routes))
+                original_route = dict(
+                    route_id=rid, provider_config_ref=alias, model=requested, provider=vendor
+                )
     else:
-        service.budget = safe_read(service.config["budget_policy_file"])
         targets = _new_route(service.budget, model_config, provider)
         vendor, model = targets[0]["provider"], targets[0]["model"]
     native = bundle["owner"].prepare(
@@ -284,7 +333,9 @@ def prepare_original_execution(
         ordered_route_targets=targets,
         **({"recovery_entries": entries} if cold else {}),
     )
-    if not cold:
+    if registration is not None and not cold:
+        entries.update(references)
+    elif not cold:
         specs = []
         for qid, item in items.items():
             planned = native.fields[qid]
@@ -311,19 +362,6 @@ def prepare_original_execution(
                 )
                 native.projection[qid] = store.get_item(row["work_item_id"])
     work_entries = [entry for entry in entries.values() if entry["kind"] == "work"]
-    original_route = None
-    if cold and targets is None:
-        historical_routes = {
-            (attempt["route_id"], attempt["provider"], attempt["model_requested"])
-            for entry in work_entries
-            for attempt in store.list_attempts(entry["work_item_id"])
-            if attempt["phase"] in {"send_intent", "uncertain", "response_available"}
-        }
-        if len(historical_routes) == 1:
-            rid, alias, requested = next(iter(historical_routes))
-            original_route = dict(
-                route_id=rid, provider_config_ref=alias, model=requested, provider=vendor
-            )
     record = {
         "inputs": {
             "run_id": run_id,
@@ -333,7 +371,9 @@ def prepare_original_execution(
         },
         "receipt": {"items": [{"work_item_id": entry["work_item_id"]} for entry in work_entries]},
     }
-    return ApprovedRefreshSession(
+    if registration is not None:
+        record["inputs"]["references"] = [entry["reference"] for entry in references.values()]
+    session = session_factory(
         service,
         None,
         {canonical_sha256(subject): bundle},
@@ -346,3 +386,6 @@ def prepare_original_execution(
         recovery_only=cold,
         allow_unknown_only=allow_unknown_only or cold,
     )
+    if registration is not None:
+        session.original_registered_question_count = len(qids)
+    return session

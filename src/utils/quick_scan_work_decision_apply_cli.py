@@ -11,6 +11,8 @@ from src.utils.logger import (
     record_execution_failure,
 )
 
+from . import quick_scan_saved_research_publication as saved_research
+from .quick_scan_c06_authority import load_c06_authority
 from .quick_scan_owner_refresh import OwnerRefreshRejected
 from .quick_scan_refresh_consent import OwnerConsentEndpoint
 from .quick_scan_work_decision_authority import StockWikiWorkDecisionAuthority
@@ -51,11 +53,8 @@ def _apply_confirmed_decision(args):
     request = inspected["request"]["decision_request"]
     store = QuickScanWorkStore(args.ledger)
     if request["kind"] == "publish_saved_research":
-        from .quick_scan_c06_authority import load_c06_authority
-        from .quick_scan_saved_research_publication import publish_saved_research
-
         cap = inspected["publication_capability"]
-        result = publish_saved_research(
+        result = saved_research.publish_saved_research(
             store,
             Path(cap["task_bundle"]["path"]).read_bytes(),
             sdk_id=cap["native_sdk_id"],
@@ -111,21 +110,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.request:
-            from .quick_scan_saved_research_publication import (
-                apply_saved_research_inspection,
-            )
-
             if args.saved_research_task or args.saved_research_deployment:
                 raise ValueError("publication_source_cannot_be_overridden")
-            result = apply_saved_research_inspection(
+            result = saved_research.apply_saved_research_inspection(
                 args.ledger, args.request, args.owner_workspace
             )
         elif args.intent or args.saved_research_task or args.saved_research_deployment:
-            from .quick_scan_saved_research_publication import (
-                apply_saved_research_intent,
-            )
-
-            result = apply_saved_research_intent(
+            result = saved_research.apply_saved_research_intent(
                 args.ledger,
                 args.intent,
                 args.saved_research_task,

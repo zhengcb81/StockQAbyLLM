@@ -981,8 +981,10 @@ class LLMProvider(BaseLLMProvider):
                         execution_metadata,
                     )
 
+            except QuickScanBudgetDeferredError as error:
+                error.attempts[:0] = transport_attempts
+                raise
             except (
-                QuickScanBudgetDeferredError,
                 QuickScanWorkPersistenceError,
                 QuickScanWorkUncertainError,
             ):

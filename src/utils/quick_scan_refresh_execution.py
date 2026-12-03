@@ -7,6 +7,7 @@ and uncertain work never become a fresh generation under an old action.
 
 import copy
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from json import JSONDecodeError
@@ -24,6 +25,7 @@ from src.interfaces.quick_scan_work_values import (
 from src.storage.refresh_admission_inputs import read_admission_snapshot
 
 from .logger import record_execution_failure
+from .quick_scan_native_execution import prepare_original_execution
 from .quick_scan_owner_refresh import public_observation_reference
 from .quick_scan_refresh_admission import (
     AdmissionRejected,
@@ -167,8 +169,6 @@ def prepare_execution(
     **source,
 ):
     """Restore physical work or prepare new work from the same deployed originals."""
-    from .quick_scan_native_execution import prepare_original_execution
-
     return prepare_original_execution(
         config_path,
         confirmation_id,
@@ -176,6 +176,7 @@ def prepare_execution(
         process_env=process_env,
         recovery_only=recovery_only,
         allow_unknown_only=allow_unknown_only,
+        session_factory=ApprovedRefreshSession,
         **source,
     )
 
@@ -236,7 +237,7 @@ class ApprovedRefreshSession:
         self.allow_unknown_only = allow_unknown_only
         self.recovery_work_item_ids = list(getattr(service, "recovery_work_item_ids", []))
         self.remaining_work_item_ids = list(getattr(service, "remaining_work_item_ids", []))
-        self._policy_check = None
+        self._policy_check: Callable[[], None] | None = None
         self._execution_controls = None
         self._refresh_states()
         if self.recovery_only:
@@ -343,6 +344,9 @@ class ApprovedRefreshSession:
     def check(self):
         """Check the original work binding immediately before its native send."""
         self.validate_session()
+        policy_check: Callable[[], None] | None = getattr(self, "_policy_check", None)
+        if policy_check is not None:
+            policy_check()
 
     def _assert_paid_responses(self):
         if not getattr(self, "recovery_work_item_ids", None):
@@ -1128,6 +1132,13 @@ class ApprovedRefreshSession:
         if selected is not None:
             self._ordered_vendor_routes = self._ordered_route_config(config_file, selected)
 
+            def check_target_endpoints():
+                current = self._ordered_route_config(config_file, selected)
+                if current != self._ordered_vendor_routes:
+                    raise AdmissionRejected("refresh_execution_target_configuration_changed")
+
+            self._policy_check = check_target_endpoints
+
     @staticmethod
     def _ordered_route_config(config_file, selected):
         from src.providers.llm_client import resolve_search_endpoint
@@ -1144,7 +1155,7 @@ class ApprovedRefreshSession:
                 if provider != target["provider"]:
                     raise ValueError("original provider type changed")
                 projection[target["route_id"]] = dict(
-                    provider=provider, base_url=base_url, endpoint=endpoint, protocol=protocol
+                    provider=provider, endpoint=endpoint, protocol=protocol
                 )
         except (KeyError, TypeError, ValueError, RuntimeError) as error:
             raise AdmissionRejected("refresh_execution_target_configuration_unavailable") from error
@@ -1157,7 +1168,8 @@ class ApprovedRefreshSession:
             }:
                 raise AdmissionRejected("refresh_execution_target_route_not_approved")
             return
-        if provider != self.plan["provider"] or model != self.plan["model"]:
+        primary = self.plan if self.proof is None else self.proof["preview"]
+        if (provider, model) != (primary["provider"], primary["model"]):
             raise AdmissionRejected("refresh_execution_primary_route_changed")
 
     def binding(self, qid):
@@ -1368,9 +1380,8 @@ class ApprovedRefreshSession:
             != canonical_bytes(self.entries[qid]["item"]["subject_ref"])
         ):
             raise AdmissionRejected("refresh_execution_dispatch_scope_not_approved")
-        # Subject registration records the original identity, not paid dispatch.
-        # Its native CLI remains mandatory; transport checks current send
-        # permission separately before it can commit a physical send intent.
+        # The native owner binds this subject to the physical attempt. Transport
+        # consumes the resulting receipt when it records the send intent.
         self.validate_session()
         return self.native.register_subject_dispatch(request)
 

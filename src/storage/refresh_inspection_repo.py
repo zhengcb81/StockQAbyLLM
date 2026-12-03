@@ -7,6 +7,7 @@ from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.budget_journal import active_capacity
 from src.storage.budget_ledger_repo import read_budget_policy
 from src.storage.owner_decision_history_repo import read_native_owner_work_decision
+from src.storage.owner_exposure_repo import risk_hold_total
 
 
 @dataclass(frozen=True)
@@ -67,8 +68,6 @@ def refresh_capacity(connection: SQLiteReadConnection, policy_id: str, group: st
     }
     risk = 0
     if "quick_scan_owner_continuation_cell" in tables:
-        from src.utils.quick_scan_owner_budget_continuation import risk_hold_total
-
         risk = risk_hold_total(connection, policy_id)
     return (
         active_capacity(

@@ -436,20 +436,21 @@ def record_outcome(
     )
 
 
-def attempt_failure_is_settled(connection: SQLiteReadConnection, attempt_id: str) -> bool:
-    """Check the original terminal ledger fact within the caller's snapshot."""
-    return (
-        connection.execute(
-            "SELECT 1 FROM quick_scan_budget_attempt b "
-            "JOIN quick_scan_budget_terminal t USING(budget_attempt_id) "
-            "LEFT JOIN quick_scan_question_pack_send s USING(budget_attempt_id) "
-            "LEFT JOIN quick_scan_question_pack_member m ON m.pack_id=s.pack_id "
-            "WHERE (b.work_attempt_id=? OR m.attempt_id=?) AND b.status='settled' "
-            "AND t.terminal_outcome='confirmed_failure' LIMIT 1",
-            (attempt_id, attempt_id),
-        ).fetchone()
-        is not None
-    )
+def attempt_failure_is_settled(
+    connection: SQLiteReadConnection, attempt_id: str, *, allow_unmetered: bool = False
+) -> bool:
+    """Check the original single or pack charge, including pre-budget work."""
+    row = connection.execute(
+        "SELECT b.status,t.terminal_outcome FROM quick_scan_budget_attempt b "
+        "LEFT JOIN quick_scan_budget_terminal t USING(budget_attempt_id) "
+        "LEFT JOIN quick_scan_question_pack_send s USING(budget_attempt_id) "
+        "LEFT JOIN quick_scan_question_pack_member m ON m.pack_id=s.pack_id "
+        "WHERE b.work_attempt_id=? OR m.attempt_id=? LIMIT 1",
+        (attempt_id, attempt_id),
+    ).fetchone()
+    if row is None:
+        return allow_unmetered
+    return bool(row["status"] == "settled" and row["terminal_outcome"] == "confirmed_failure")
 
 
 def company_request_count(connection, work_ids):

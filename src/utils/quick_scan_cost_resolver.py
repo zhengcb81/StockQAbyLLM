@@ -12,6 +12,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from src.interfaces.quick_scan_work_values import cost_to_micros
+
 _RATE_FIELDS = (
     "input_per_million_tokens",
     "cached_input_per_million_tokens",
@@ -237,8 +239,6 @@ class ExternalSearchCostResolver:
 
     def verify_recorded_charge(self, record: dict) -> None:
         """Verify any price or prepaid proof present; the original receipt can precede an invoice."""
-        from src.interfaces.quick_scan_work_values import cost_to_micros
-
         result = record["result"]
         receipt = result["receipt"]
         if record.get("quota_accounting") is not None:

@@ -60,7 +60,7 @@ def session(tmp_path):
     )
     scopes = {qid: dict(scope="entity", scope_id=identity["entity_id"]) for qid in qids}
     counts = Counter()
-    state = {"revoked": False, "revoke_after_registrations": None}
+    state = {"revoked": False, "after_registration": None}
     current = {
         "anchor_version": 1,
         "expected_decision_id": "route_" + "a" * 64,
@@ -78,8 +78,8 @@ def session(tmp_path):
 
     def register(_current, request):
         counts["register"] += 1
-        if counts["register"] == state["revoke_after_registrations"]:
-            state["revoked"] = True
+        if state["after_registration"] is not None:
+            state["after_registration"](counts["register"])
         return _owner_receipt(request, clock[0])
 
     native = OwnerRefreshSession(
@@ -150,7 +150,7 @@ def session(tmp_path):
     proof = dict(
         request=dict(protocol="iqs.refresh_request/1.0.0"),
         confirmation=dict(confirmation_id="rc2_" + "a" * 64),
-        preview={},
+        preview=dict(provider="mimo", model="mimo-v2.6-flash"),
         owner_policy={},
     )
 
@@ -251,11 +251,11 @@ def _single(session, *, handle=None, **changes):
         yield _begin(**changes)
 
 
-def test_two_question_pack_uses_two_registrations_and_one_live_check(session):
+def test_two_question_pack_registers_both_members_without_legacy_permission(session):
     with _start(session, ("IQS_01", "IQS_02")) as handle:
         before_consume = session.counts.copy()
         handle.consume_for_post()
-    assert session.counts == Counter(current_permissions=1, register=2)
+    assert session.counts == Counter(register=2)
     assert session.counts == before_consume
 
 
@@ -530,7 +530,7 @@ def test_mixed_original_paid_checkpoint_and_pending_resume(
         == before["checkpoint"]["attempt_id"]
     )
     assert len(f.sent) == 2  # Original paid POST plus only the previously pending question.
-    assert session.counts == Counter(current_permissions=1, register=1)
+    assert session.counts == Counter(register=1)
     assert _paid_snapshot(f, session) == before
 
 
@@ -571,11 +571,39 @@ def test_original_paid_reads_ignore_new_dispatch_projection_and_permission(
     assert session.counts == Counter()
 
 
-def test_revocation_before_intent_releases_unsent_without_budget_or_unknown(session):
-    session.state["revoke_after_registrations"] = 2
+def _bind_target_endpoint(session):
+    config = session.store.path.with_name("models.json")
+    target = dict(
+        route_id="pack-route",
+        provider="mimo",
+        provider_config_ref="mimo-fixture",
+        model="mimo-v2.6-flash",
+        quota_group="pack-quota",
+    )
+
+    def configure(url):
+        config.write_text(
+            json.dumps({"providers": {"mimo-fixture": {"base_url": url}}}), encoding="utf8"
+        )
+
+    configure("https://api.xiaomimimo.com/v1")
+    session.owner.proof["request"]["protocol"] = "iqs.refresh_request/1.6.0"
+    session.owner.proof["preview"]["ordered_route_targets"] = [target]
+    session.owner.assert_executor_policy(config, _policy(), executor_store=session.store)
+    return configure
+
+
+def test_vendor_change_before_intent_releases_unsent_without_budget_or_unknown(session):
+    configure = _bind_target_endpoint(session)
+
+    def change_after_last_member(count):
+        if count == 2:
+            configure("https://api.openai.com/v1/responses")
+
+    session.state["after_registration"] = change_after_last_member
     with pytest.raises(transport.QuickScanWorkPersistenceError) as caught:
         with _start(session, ("IQS_01", "IQS_02")):
-            pytest.fail("revoked owner cannot obtain a send permit")
+            pytest.fail("a rebound vendor cannot obtain a send permit")
     assert caught.value.diagnostic["released_unsent"] is True
     for qid in ("IQS_01", "IQS_02"):
         wid = session.owner.entries[qid]["work_item_id"]
@@ -584,20 +612,21 @@ def test_revocation_before_intent_releases_unsent_without_budget_or_unknown(sess
     assert session.store.get_quick_scan_budget_status("pack-transport")["requests"] == 0
 
 
-def test_same_native_permit_survives_later_revocation_but_next_send_rechecks(session):
+def test_issued_permit_preserves_its_response_and_next_send_checks_vendor(session):
+    configure = _bind_target_endpoint(session)
     with _start(session, ("IQS_01", "IQS_02")) as handle:
-        session.state["revoked"] = True
+        configure("https://api.openai.com/v1/responses")
         handle.consume_for_post()
-        # A known response is persisted locally even though future sends are revoked.
+        # The committed request owns its response after the endpoint changes.
         handle.record_response(http_status_code=200, request_id="req-fixture", receipt=_response())
     before = session.store.get_attempt_response(handle.attempt_id)
     with pytest.raises(transport.QuickScanWorkPersistenceError) as caught:
         with _start(
             session, ("IQS_04",), execution_attempt_id="22222222-2222-4222-8222-222222222222"
         ):
-            pytest.fail("the next send must recheck revocation")
+            pytest.fail("the next send must check its current vendor")
     assert caught.value.diagnostic["released_unsent"] is True
-    assert session.counts == Counter(current_permissions=2, register=3)
+    assert session.counts == Counter(register=3)
     assert session.store.get_attempt_response(handle.attempt_id) == before
     assert session.store.get_quick_scan_budget_status("pack-transport")["requests"] == 1
 
@@ -664,15 +693,16 @@ def test_identical_frozen_contract_is_validated_once_but_changed_bytes_are_not_r
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("failure", ["permission", "ordinary", "busy"])
+@pytest.mark.parametrize("failure", ["vendor_changed", "ordinary", "busy"])
 def test_single_preintent_failure_returns_exact_original_work_without_fee(
     session, monkeypatch, failure
 ):
     store = session.store
     wid = session.owner.entries["IQS_01"]["work_item_id"]
     original = store.mark_send_intent
-    if failure == "permission":
-        session.state["revoked"] = True
+    if failure == "vendor_changed":
+        configure = _bind_target_endpoint(session)
+        configure("https://api.openai.com/v1/responses")
     else:
         error = RuntimeError("synthetic pre-intent failure")
         if failure == "busy":
@@ -700,7 +730,8 @@ def test_single_preintent_failure_returns_exact_original_work_without_fee(
         store.release_unsent(wid, old_lease)
     fresh = store.claim(wid, lease_seconds=60)
     assert fresh.lease_epoch == old_lease.lease_epoch + 1
-    session.state["revoked"] = False
+    if failure == "vendor_changed":
+        configure("https://api.xiaomimimo.com/v1")
     monkeypatch.setattr(store, "mark_send_intent", original)
     with _single(
         session,

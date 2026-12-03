@@ -748,6 +748,21 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
                 (work_item_id,),
             ).fetchone()
+            prior_send = previous
+            if previous is not None and previous["phase"] == "abandoned_unsent":
+                prior_send = connection.execute(
+                    "SELECT attempt_id,phase FROM attempt WHERE work_item_id=? AND send_intent_at IS NOT NULL "
+                    "ORDER BY ordinal DESC LIMIT 1",
+                    (work_item_id,),
+                ).fetchone()
+            if (
+                prior_send is not None
+                and prior_send["phase"] == "confirmed_failure"
+                and not attempt_failure_is_settled(
+                    connection, prior_send["attempt_id"], allow_unmetered=True
+                )
+            ):
+                raise BudgetAdmissionError.for_rule("original_request_cost_pending")
             bound = read_original_binding(connection, work_item_id)
             if (
                 bound is not None

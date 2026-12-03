@@ -25,6 +25,15 @@ PATH_KEYS = ROOT_KEYS | {
 CONFIG_KEYS = PATH_KEYS | {"protocol", "consumer_id"}
 
 
+def read_inspection_json(path: Path):
+    """Read the JSON document shared by the refresh inspection and publication CLIs."""
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError("refresh_input_too_large")
+    return strict_json_loads(raw.decode("utf-8-sig"))
+
+
 def verified_admission_path(path: Path | str, *, directory: bool = False) -> Path:
     """Check before resolve/open, including Windows junction ancestors."""
     path = Path(path).absolute()

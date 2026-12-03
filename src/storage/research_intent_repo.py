@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Callable
 
 from src.interfaces.quick_scan_work_values import (
@@ -52,6 +54,10 @@ class ResearchIntentQueries:
     def response(self, task_sha256: str, intent_sha256: str) -> dict | None:
         with closing(self.__connect_read()) as connection:
             return read_original_intent_response(connection, task_sha256, intent_sha256)
+
+    def work_ids_for_task(self, task_sha256: str) -> tuple[str, ...]:
+        with closing(self.__connect_read()) as connection:
+            return original_task_work_ids(connection, task_sha256)
 
     def receipt_anchor(
         self, task_sha256: str, intent_sha256: str, attempt_id: str
@@ -151,9 +157,6 @@ def research_intent_hashes_for_sdk(
 
 def original_task_work_ids(connection: SQLiteReadConnection, task_sha256: str) -> tuple[str, ...]:
     """Read the original task's physical members, including starts without a response."""
-    import json
-    from hashlib import sha256
-
     intents = connection.execute(
         "SELECT intent_sha256 FROM quick_scan_research_intent WHERE task_sha256=?",
         (task_sha256,),

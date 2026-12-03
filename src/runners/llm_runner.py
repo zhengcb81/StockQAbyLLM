@@ -94,6 +94,7 @@ from src.storage.atomic_output import atomic_write_text
 from src.storage.identity_snapshot import (
     load_identity_snapshot as load_identity_snapshot,
 )
+from src.utils import quick_scan_refresh_execution
 from src.utils.llm_integration import OrderedSearchProviderCascade
 from src.utils.logger import (
     ObservedArgumentParser,
@@ -104,6 +105,7 @@ from src.utils.logger import (
 )
 from src.utils.quick_scan_cost_resolver import QuickScanCostResolver
 from src.utils.quick_scan_owner_refresh_api import (
+    adapt_owner_refresh,
     owner_input_sources,
     owner_recovery_authority,
     owner_routing_policy,
@@ -111,6 +113,7 @@ from src.utils.quick_scan_owner_refresh_api import (
     validate_owner_refresh_session,
 )
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
+from src.utils.quick_scan_refresh_admission import locate_execution_inputs, safe_read
 from src.utils.quick_scan_result_proof import result_proof_port_for_store
 from src.utils.quick_scan_work_store import QuickScanWorkStore, WorkConflictError
 from src.utils.quick_scan_work_transport import bind_quick_scan_budget
@@ -2137,27 +2140,22 @@ class LLMRunner:
         Returns:
             退出码（0 表示成功，1 表示失败）
         """
-        legacy_arguments = (
-            refresh_confirmation_id,
-            spend_authorization,
-            c06_authority,
-            owner_refresh_config,
-        )
+        legacy_arguments = (refresh_confirmation_id, spend_authorization)
         if any(value is not None for value in legacy_arguments):
             self.logger.warning("StockQA received deprecated refresh or spending options.")
         spend_authorization = None
-        c06_authority = owner_refresh_config = None
+        if not (identity_snapshot or question_manifest or native_task_bundle or seal_deliveries):
+            # An ordinary question has no identity-bound C06 publication.
+            c06_authority = None
+        if not (question_manifest or native_task_bundle):
+            owner_refresh_config = None
         native_source = None
         if native_task_bundle is not None and not refresh_admission_config:
             raise ValueError("native_execution_deployment_required")
-        if refresh_admission_config and (native_task_bundle or question_manifest):
-            from src.utils.quick_scan_refresh_admission import (
-                locate_execution_inputs,
-                safe_read,
-            )
-
+        scoped_input = bool(refresh_admission_config and (native_task_bundle or question_manifest))
+        if scoped_input and (not recover_checkpoints or shared_company_config is not None):
             native_source = locate_execution_inputs(
-                safe_read(refresh_admission_config),
+                safe_read(cast(str, refresh_admission_config)),
                 manifest=question_manifest,
                 task_bundle=native_task_bundle,
             )
@@ -2180,10 +2178,10 @@ class LLMRunner:
             c06_authority, owner_refresh_config = str(paths["c06_authority"]), str(
                 paths["owner_config"]
             )
-        else:
+        elif not scoped_input:
             refresh_confirmation_id = None
         if recover_checkpoints:
-            if not seal_deliveries or batch_file or native_source is None:
+            if not seal_deliveries or batch_file or not scoped_input:
                 raise ValueError("received_checkpoint_original_task_required")
             if shared_company_config is not None:
                 if not company or not require_search:
@@ -2215,20 +2213,18 @@ class LLMRunner:
                     native_source=native_source,
                 )
             from src.providers.llm_provider import final_answer_diagnostic_policy
-            from src.utils.quick_scan_owner_refresh_api import adapt_owner_refresh
-            from src.utils.quick_scan_refresh_execution import prepare_execution
 
             policy = final_answer_diagnostic_policy(
                 Path.cwd() / "llm_apis.json", recovery_only=True
             )
             session = adapt_owner_refresh(
-                prepare_execution(
+                quick_scan_refresh_execution.prepare_execution(
                     refresh_admission_config,
                     refresh_confirmation_id,
                     recovery_only=True,
-                    located=native_source,
+                    **({"task_bundle": native_task_bundle} if native_task_bundle else {}),
                     input_paths={
-                        "questions.json": config,
+                        "questions.json": None if config == "config.json" else config,
                         "identity.json": identity_snapshot,
                         "manifest.json": question_manifest,
                         "authority.json": c06_authority,
@@ -2236,6 +2232,11 @@ class LLMRunner:
                     },
                 )
             )
+            if (
+                entity_id is not None
+                and owner_input_sources(session).identity_payload()["entity_id"] != entity_id
+            ):
+                raise ValueError("original_execution_subject_mismatch")
             result = owner_recovery_authority(session).recover_received_checkpoints(
                 capture_policy=policy
             )
@@ -2291,9 +2292,7 @@ class LLMRunner:
             if company or batch_file:
                 raise ValueError("--seal-deliveries 不能与 company/batch 同时使用")
             if native_source is not None:
-                from src.utils.quick_scan_refresh_execution import prepare_execution
-
-                selected = prepare_execution(
+                selected = quick_scan_refresh_execution.prepare_execution(
                     refresh_admission_config,
                     refresh_confirmation_id,
                     recovery_only=True,
@@ -2301,7 +2300,7 @@ class LLMRunner:
                     located=native_source,
                 )
                 return self._run_seal_deliveries(c06_authority=c06_authority, selected=selected)
-            return self._run_seal_deliveries(c06_authority=None)
+            return self._run_seal_deliveries(c06_authority=c06_authority)
 
         if company and batch_file:
             raise ValueError("不能同时使用 company 和 batch_file 参数")
@@ -2457,7 +2456,6 @@ class LLMRunner:
             runtime_projection,
             validate_owner_refresh_session,
         )
-        from src.utils.quick_scan_refresh_execution import prepare_runtime_execution
 
         draft = draft_company_run_request(
             company=company,
@@ -2541,7 +2539,7 @@ class LLMRunner:
                 request,
                 shared_document=shared_document,
                 runtime_authority=c06_authority,
-                prepare_runtime_execution=prepare_runtime_execution,
+                prepare_runtime_execution=quick_scan_refresh_execution.prepare_runtime_execution,
             )
             if request.shared_company_recovery_only:
                 if (

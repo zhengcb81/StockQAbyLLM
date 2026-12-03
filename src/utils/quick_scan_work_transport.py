@@ -84,9 +84,10 @@ class QuickScanWorkUncertainError(UncertainTransportOutcome):
 class QuickScanBudgetDeferredError(RuntimeError):
     """A durable budget or concurrency gate denied this dispatch."""
 
-    def __init__(self, reason: str, *, diagnostic=None):
+    def __init__(self, reason: str, *, diagnostic=None, attempt_receipt: dict | None = None):
         self.reason = reason
         self.diagnostic = dict(diagnostic or {})
+        self.attempts = [sanitize_transport_receipt(attempt_receipt)] if attempt_receipt else []
         super().__init__(reason)
 
 
@@ -535,6 +536,10 @@ class QuickScanSendAttempt:
             ) from error
         if outcome == "unknown":
             raise QuickScanWorkUncertainError(self.attempt_id, safe)
+        if self.budget_binding is not None and self.budget_attempt_id and actual_cost is None:
+            raise QuickScanBudgetDeferredError(
+                "original_request_cost_pending", attempt_receipt=safe
+            )
 
     def _late_budget_details(
         self,

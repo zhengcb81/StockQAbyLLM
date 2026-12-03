@@ -495,10 +495,12 @@ def test_reactivated_epoch_resumes_exact_original_binding_without_rewrite(tmp_pa
     assert handle["claimed"] is True
     assert store.get_owner_refresh_binding(row["work_item_id"]) == before
     assert store.list_attempts(row["work_item_id"]) == []
-    session.check()  # The current-permission check belongs at native send intent.
-    session.service.bridge.inspect.assert_called_once_with(
-        session.proof["confirmation"]["confirmation_id"], mode="current_permissions"
+    session.service.read_registration.reset_mock()
+    session.check()
+    session.service.read_registration.assert_called_once_with(
+        session.proof["confirmation"]["confirmation_id"]
     )
+    session.service.bridge.inspect.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -519,7 +521,7 @@ def test_reactivated_epoch_resumes_exact_original_binding_without_rewrite(tmp_pa
         "backwards_epoch",
         "boolean_epoch",
         "foreign_store",
-        "no_permission",
+        "registration_changed_after_claim",
     ],
 )
 def test_epoch_resume_requires_current_exact_registered_action_and_native_context(
@@ -560,25 +562,22 @@ def test_epoch_resume_requires_current_exact_registered_action_and_native_contex
         session.plan["anchor_version"] = session.native.current["anchor_version"] = True
     elif fault == "foreign_store":
         lifecycle._store = QuickScanWorkStore(tmp_path / "foreign.sqlite")
-    else:
-        session.service.bridge.inspect = Mock(side_effect=ValueError("synthetic revoked"))
     result = lifecycle.before_question(question)
-    assert result["claimed"] is (fault == "no_permission")
-    if fault == "no_permission":
+    assert result["claimed"] is (fault == "registration_changed_after_claim")
+    if fault == "registration_changed_after_claim":
+        session.service.read_registration.return_value = None
         from src.utils.http_client import http_client_manager
 
-        post = Mock(side_effect=AssertionError("revoked permission cannot reach HTTP"))
+        post = Mock(side_effect=AssertionError("a changed registration cannot reach HTTP"))
         monkeypatch.setattr(http_client_manager, "get_sync_session", post)
         session.service.bridge.inspect.assert_not_called()
-        with pytest.raises(ValueError, match="synthetic revoked"):
+        with pytest.raises(AdmissionRejected, match="refresh_execution_original_action_changed"):
             session.check()
-        session.service.bridge.inspect.assert_called_once_with(
-            session.proof["confirmation"]["confirmation_id"], mode="current_permissions"
-        )
+        session.service.bridge.inspect.assert_not_called()
         post.assert_not_called()
     assert store.get_owner_refresh_binding(row["work_item_id"]) == before
     assert store.get_item(row["work_item_id"])["status"] == (
-        "leased" if fault == "no_permission" else "pending"
+        "leased" if fault == "registration_changed_after_claim" else "pending"
     )
     assert store.list_attempts(row["work_item_id"]) == []
 
@@ -1104,98 +1103,137 @@ def test_paid_session_initialization_rejects_unknown_send_without_reclassifying_
 
 
 def test_paid_prepare_keeps_original_mixed_scope_but_materializes_work_only(tmp_path, monkeypatch):
-    """Real registered_scope/prepare path; native consent is a component seam."""
+    """Reopen a native receive and a cached reference from the same legacy registration."""
+    import json
     from types import SimpleNamespace as NS
 
-    import src.utils.quick_scan_refresh_execution as mod
-
-    item, bundle, record = materials()
-    reference = copy.deepcopy(item)
-    reference.update(
-        question_id="IQS_10",
-        field_id="reference-field",
-        decision="reuse",
-        reuse_observation_id="obs-original",
+    from src.storage.refresh_admission_inputs import ROOT_KEYS
+    from src.utils.quick_scan_owner_refresh import OwnerRefreshClient
+    from src.utils.quick_scan_refresh_admission import (
+        RefreshAdmissionService,
+        execution_input_paths,
     )
-    bundle["manifest"]["questions"].append(dict(id="IQS_10", field_id="reference-field"))
-    bundle["questions"]["IQS_10"] = Question("Original cached question", question_id="IQS_10")
-    context = bundle["authority"]["observation_context"]["questions"]
-    context["IQS_10"] = copy.deepcopy(context["IQS_05"])
-    context["IQS_10"]["metadata"]["field_id"] = "reference-field"
-    record["inputs"]["references"] = [
-        dict(
-            subject_ref=reference["subject_ref"],
-            question_id="IQS_10",
-            field_id="reference-field",
-            observation_id="obs-original",
-            payload_sha256="f" * 64,
-        )
-    ]
-    proof = dict(
-        confirmation={"confirmation_id": "original-confirmation"},
-        request={"source_query": {"payload": {"information_cutoff": "2026-10-10"}}},
-        preview=dict(
-            items=[item, reference], provider="openai", model="fixture-model", scope_sha256="a" * 64
+    from src.utils.quick_scan_refresh_batch import register_refresh_action
+    from src.utils.quick_scan_refresh_execution import prepare_execution
+    from tests.unit.test_quick_scan_question_pack_transport import FIX
+
+    _, seeded, store, work, question = original_ready_session(tmp_path, monkeypatch)
+    bundle = seeded.bundle
+    spec = seeded.record["inputs"]["specifications"][0]
+    binding = spec["owner_refresh_binding"]
+    subject = seeded.proof["preview"]["items"][0]["subject_ref"]
+    qid, ref_qid = question.question_id, "IQS_02"
+    cached_rows = store.find_work_items(entity_id=spec["entity_id"], question_ids=[ref_qid])
+    cached = store.get_answer_checkpoint(cached_rows[ref_qid][0]["work_item_id"])
+    reference = dict(
+        subject_ref=subject,
+        question_id=ref_qid,
+        field_id=bundle["authority"]["observation_context"]["questions"][ref_qid]["metadata"][
+            "field_id"
+        ],
+        observation_id="fixture-cached-observation",
+        payload_sha256=canonical_sha256(cached["payload"]),
+    )
+    deployed_roots = {key: str(tmp_path) for key in ROOT_KEYS}
+    paths = execution_input_paths(tmp_path / "inputs", subject)
+    paths["manifest"].parent.mkdir(parents=True)
+    paths["manifest"].write_bytes((FIX / "quick_scan_c06_manifest_v2_fixture.json").read_bytes())
+    assert (
+        hashlib.sha256(paths["manifest"].read_bytes()).hexdigest() == binding["manifest_raw_sha256"]
+    )
+    for role, document in {
+        "questions": {"questions": list(bundle["questions"])},
+        "identity_snapshot": bundle["identity"],
+        "c06_authority": bundle["authority"],
+        "owner_config": deployed_roots,
+    }.items():
+        paths[role].write_text(json.dumps(document), encoding="utf8")
+    deployment = tmp_path / "deployment.json"
+    deployment.write_text(
+        json.dumps(
+            dict(
+                deployed_roots,
+                protocol="stockqa.refresh_admission_config/1.0.0",
+                consumer_id="fixture",
+                work_store=str(store.path),
+                execution_inputs_root=str(tmp_path / "inputs"),
+                budget_policy_file=str(tmp_path / "unused-current-budget.json"),
+                runs_dir=str(tmp_path),
+            )
         ),
+        encoding="utf8",
     )
-    before = copy.deepcopy((proof, record, bundle["manifest"]))
-    paths = {}
-    bundle["snapshots"] = {}
-    for name in (
-        "manifest.json",
-        "identity.json",
-        "authority.json",
-        "owner-config.json",
-        "questions.json",
-    ):
-        path = tmp_path / name
-        path.write_bytes(b"{}")
-        paths[name] = path
-        bundle["snapshots"][name] = ({}, b"{}")
-    calls = []
+    action = dict(
+        confirmation_id="rc2_" + "a" * 64,
+        preview_id="rv1_" + "b" * 64,
+        confirmation_sha256="c" * 64,
+        scope_sha256="d" * 64,
+        policy_sha256="e" * 64,
+        execution_inputs_sha256="f" * 64,
+    )
+    receipt = register_refresh_action(
+        store,
+        [spec],
+        action=action,
+        run_id="ORIGINAL",
+        scan_id="ORIGINAL_SCAN",
+        references=[reference],
+        recheck=lambda mode: None,
+    )
+    assert receipt["items"][0]["work_item_id"] == work["work_item_id"]
+    attempt_id = store.get_answer_checkpoint(work["work_item_id"])["attempt_id"]
+    before = store.get_attempt_response(attempt_id)
+    assert before and store.get_subject_dispatch_receipt(attempt_id)
+    budget = store.get_quick_scan_budget_status("pack-transport")
+    attempts = store.list_attempts(work["work_item_id"])
 
-    def native_prepare(*args, recovery_entries, **kwargs):
-        calls.append(copy.deepcopy(recovery_entries))
-        field = dict(
-            field_id="IQS_05",
-            decision="resume_existing_work",
-            generation=1,
-            reuse_observation_id=None,
-        )
-        return NS(
-            plan={"fields": [field]},
-            fields={"IQS_05": field},
-            scope_bindings={"IQS_05": {"scope": "entity", "scope_id": "ENT_SYNTHETIC"}},
-            projection={"IQS_05": {"work_item_id": "WORK_SYNTHETIC"}},
-        )
-
-    bundle["owner"] = NS(prepare=native_prepare)
-    service = NS(
-        read_registered=lambda *a, **kw: (proof, {"one": bundle}, record),
-        store=NS(
-            get_item=lambda wid: {"work_item_id": wid, "status": "leased", "generation": 1},
-            list_attempts=lambda wid: [{"attempt_id": "A", "phase": "response_available"}],
-            get_attempt_response=lambda aid: {"receipt": {}},
-        ),
+    # Use the native paid materializer with the old run's inputs. The current
+    # StockWiki deployment and its CLI are outside this offline component test.
+    owner = object.__new__(OwnerRefreshClient)
+    owner.config = dict(
+        subject_key=binding["subject_key"],
+        scope=work["scope"],
+        scope_id=work["scope_id"],
+        ttl_hours=24,
     )
-    # The selected key must be the canonical subject ref, as in actual admission.
-    key = canonical_sha256(item["subject_ref"])
-    service.read_registered = lambda *a, **kw: (proof, {key: bundle}, record)
-    monkeypatch.setattr(mod, "RefreshAdmissionService", lambda *a, **kw: service)
-    monkeypatch.setattr(ApprovedRefreshSession, "check", lambda self: None)
-    session = mod.prepare_execution(
-        "registered.json", "original-confirmation", input_paths=paths, recovery_only=True
+    bundle["owner"] = owner
+    monkeypatch.setattr(RefreshAdmissionService, "_bundle", lambda service, ref, **kw: bundle)
+    monkeypatch.setattr(
+        owner, "_call", lambda *args: pytest.fail("paid recovery requested a new owner action")
     )
-    assert list(calls[0]) == ["IQS_05"] and list(session.entries) == ["IQS_05"]
-    assert (proof, record, bundle["manifest"]) == before
+    session = prepare_execution(
+        deployment,
+        action["confirmation_id"],
+        input_paths={"manifest.json": paths["manifest"]},
+        recovery_only=True,
+    )
+    assert list(session.entries) == [qid] and session.native.recovery_only
+    assert session.record["inputs"]["references"] == [reference]
+    assert session.record["inputs"]["run_id"] == "ORIGINAL"
     report = session.dispatch_scope_report(
-        NS(results=[NS(question=NS(question_id="IQS_05"), answer=NS(status="unknown"))])
+        NS(results=[NS(question=question, answer=NS(status="unknown"))])
     )
     assert report["scope_label"] == "registered_paid_work_subset"
     assert report["original_registered_question_count"] == 2
     assert report["recovered_work_question_count"] == 1
     assert report["whole_manifest_answered"] is False
     assert report["original_cached_references_retained"] is True
+    for bad_confirmation, reason in [
+        ("rc2_" + "0" * 64, "original_registration_missing"),
+        (action["confirmation_id"], "original_registration_scope_mismatch"),
+    ]:
+        if bad_confirmation == action["confirmation_id"]:
+            changed = paths["manifest"].read_bytes() + b"\n"
+            paths["manifest"].write_bytes(changed)
+            bundle["manifest"]["manifest_sha256"] = hashlib.sha256(changed).hexdigest()
+        with pytest.raises(AdmissionRejected, match=reason):
+            prepare_execution(
+                deployment, bad_confirmation, input_paths={"manifest.json": paths["manifest"]}
+            )
+    assert store.get_attempt_response(attempt_id) == before
+    assert store.list_attempts(work["work_item_id"]) == attempts
+    assert store.get_quick_scan_budget_status("pack-transport") == budget
+    assert store.find_work_items(entity_id=spec["entity_id"], question_ids=[ref_qid]) == cached_rows
 
 
 def test_paid_snapshot_and_report_keep_mixed_work_read_only(monkeypatch):

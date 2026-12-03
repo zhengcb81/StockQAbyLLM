@@ -16,6 +16,7 @@ from pathlib import Path
 
 from src.storage import research_checkpoint_repo
 from src.storage.attempt_repo import read_final_checkpoint_response
+from src.storage.refresh_admission_inputs import read_inspection_json
 from src.storage.research_delivery_authority import (
     require_checkpoint_publisher,
 )
@@ -27,6 +28,7 @@ from src.storage.research_intent_repo import (
     research_intent_hashes_for_sdk,
 )
 from src.storage.work_ledger_queries import ReadOnlyWorkView
+from src.utils.quick_scan_c06_authority import load_c06_authority
 from src.utils.quick_scan_component_api import supports_public_api_operations
 from src.utils.quick_scan_delivery_package import build_complete_checkpoint_package
 
@@ -300,8 +302,6 @@ def _original_authority_path(task_path, reference):
 
 
 def _original_c06_authority(task, *, authority_file, task_path):
-    from .quick_scan_c06_authority import load_c06_authority
-
     reference = task["raw"]["native_inputs"]["authority.json"]
     if task_path is not None:
         authority_file = _original_authority_path(task_path, reference)
@@ -334,9 +334,7 @@ def _workspace_deployment(workspace, source_path):
 
 
 def apply_saved_research_inspection(ledger, inspection_path, workspace):
-    from .quick_scan_refresh_inspect_cli import read
-
-    inspected = read(inspection_path)
+    inspected = read_inspection_json(inspection_path)
     if inspected.get("protocol") != "stockwiki.work_decision_inspection/1.3.0":
         _reject("publication_source_required")
     source = inspected.get("publication_source")
@@ -366,11 +364,9 @@ def apply_saved_research_inspection(ledger, inspection_path, workspace):
 
 
 def apply_saved_research_intent(ledger, intent_path, task_path, deployment_path):
-    from .quick_scan_refresh_inspect_cli import read
-
     if not intent_path or not task_path:
         _reject("original_task_and_ledger_required")
-    intent = read(intent_path)
+    intent = read_inspection_json(intent_path)
     if set(intent) != {"kind", "sdk_id", "idempotency_key"} or intent.get("kind") != KIND:
         _reject("original_intent_invalid")
     return _apply_saved_task(
@@ -485,8 +481,6 @@ def _read_publication(
     reader, bundle, sdk_id, action_key, *, expected_request=None, deployment=None
 ):
     """Resolve the same recorded work for both inspection and local publication."""
-    from .quick_scan_refresh_inspect_cli import read
-
     if not isinstance(action_key, str) or not action_key or len(action_key) > 160:
         _reject("action_key_invalid")
     if (
@@ -509,7 +503,9 @@ def _read_publication(
         }:
             _reject("executor_original_request_mismatch")
     if deployment is not None:
-        native_dependencies(read(deployment) if isinstance(deployment, Path) else deployment)
+        native_dependencies(
+            read_inspection_json(deployment) if isinstance(deployment, Path) else deployment
+        )
     before = derive_publication(
         reader, bundle, sdk_id=sdk_id, idempotency_key=action_key, reuse_saved=True
     )

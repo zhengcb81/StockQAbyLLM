@@ -17,6 +17,7 @@ from src.providers.external_search_provider import (
     ExternalSearchTransportError,
 )
 from src.utils.quick_scan_cost_resolver import ExternalSearchCostResolver
+from src.utils.quick_scan_external_context import build_shared_external_budget_policy
 from src.utils.quick_scan_work_store import SendPermit
 from src.utils.quick_scan_work_transport import (
     QuickScanBudgetBinding,
@@ -158,15 +159,13 @@ def test_fetch_policy_rejects_unsafe_or_document_urls(tmp_path, monkeypatch, url
 def _begin(store, item, lease, p):
     provider = ExternalSearchProvider(p, p.admitted[0])
     route = provider.route
-    budget = _journal_budget()
-    budget["budget"]["currency"] = "CNY"
-    budget["policy_version"] = route["kind"] + "/" + route["route_id"]
-    budget["routes"][0].update(
-        id=route["route_id"],
-        provider_config_ref=route["kind"],
-        quota_group=route["dispatch"]["quota_group"],
+    model_policy = _journal_budget()
+    model_policy["budget"]["currency"] = "CNY"
+    model_policy["routes"][0].update(
+        id="fixture-answer", provider_config_ref="answer", model="answer-model"
     )
-    budget["quota_groups"][0]["id"] = route["dispatch"]["quota_group"]
+    budget = build_shared_external_budget_policy(model_policy, p)
+    store.configure_quick_scan_budget(budget)
     plan = execution_query_plans(p)[0]
     op = store.begin_external_search(
         item["work_item_id"],

@@ -13,6 +13,7 @@ from contextlib import closing
 from pathlib import Path
 
 from src.interfaces.quick_scan_work_values import budget_policy_projection
+from src.storage.owner_exposure_repo import registered_cells_for_acceptance
 from src.storage.refresh_inspection_repo import (
     read_control_decision,
     read_refresh_policy,
@@ -452,8 +453,6 @@ def inspect_refresh(
             and room,
         )
         if continuation_ref is not None:
-            from src.storage.owner_exposure_repo import registered_cells_for_acceptance
-
             cells = registered_cells_for_acceptance(
                 connection, request["policy_id"], continuation_ref
             )

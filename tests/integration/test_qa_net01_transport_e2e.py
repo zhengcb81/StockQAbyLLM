@@ -281,6 +281,10 @@ def test_uncertain_or_unpriced_primary_never_blindly_sends_backup(
     status = store.get_quick_scan_budget_status("quick-scan-test-policy")
     assert status["requests"] == 1 and status["unreconciled_attempts"] == 1
     assert status["reserved_micros"] > 0
+    if failure == "unpriced":
+        _, restarted, _ = invoke(monkeypatch, tmp_path, files, failure="none", assert_intent=False)
+        assert restarted.post.call_count == 0
+        assert store.get_quick_scan_budget_status("quick-scan-test-policy") == status
 
 
 def test_one_explicit_format_repair_keeps_final_http_receipt_hash(monkeypatch, tmp_path, capsys):

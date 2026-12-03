@@ -1333,23 +1333,26 @@ class OrderedSearchProviderCascade(SearchProvider):
                         else:
                             results = provider.search(question.text)
                 except QuickScanBudgetDeferredError as error:
-                    route_trace[-1]["decision"] = "budget_deferred"
                     route_trace[-1]["budget_reason"] = error.reason
-                    return finish(
-                        [
-                            SearchResult(
-                                title="Quick-scan budget deferred",
-                                snippet="本次请求未发送：预算或并发账本要求等待容量释放或费用核对。",
-                                source="quick_scan_budget",
-                                status="insufficient_evidence",
-                                metadata={"failure_type": "budget_deferred"},
-                            )
-                        ],
-                        route,
-                        provider,
-                        route_trace,
-                        sent_attempts,
-                    )
+                    results = [
+                        SearchResult(
+                            title="Quick-scan budget deferred",
+                            snippet=(
+                                "供应商已返回拒绝，该笔费用待核。"
+                                if error.attempts
+                                else "预算或并发账本要求等待容量释放或费用核对。"
+                            ),
+                            source="quick_scan_budget",
+                            status="insufficient_evidence",
+                            metadata={
+                                "failure_type": "budget_deferred",
+                                "attempts": error.attempts,
+                            },
+                        )
+                    ]
+                    if not error.attempts:
+                        route_trace[-1]["decision"] = "budget_deferred"
+                        return finish(results, route, provider, route_trace, sent_attempts)
                 except Exception:
                     if self.health_store is not None and probe_token is not None:
                         self.health_store.probe_failed(
@@ -1476,7 +1479,8 @@ class OrderedSearchProviderCascade(SearchProvider):
                             for item in route_trace[:-1]
                         )
                         if (
-                            retry_after <= self.MAX_INLINE_RETRY_AFTER_SECONDS
+                            "budget_reason" not in route_trace[-1]
+                            and retry_after <= self.MAX_INLINE_RETRY_AFTER_SECONDS
                             and not already_waited_for_route
                             and request_count < self.max_attempts
                         ):
@@ -1509,7 +1513,10 @@ class OrderedSearchProviderCascade(SearchProvider):
                     remaining = self._count_eligible_routes(
                         index + 1, self.disabled_routes, self.cooled_quota_groups
                     )
-                    if request_count + 1 + remaining <= self.max_attempts:
+                    if (
+                        "budget_reason" not in route_trace[-1]
+                        and request_count + 1 + remaining <= self.max_attempts
+                    ):
                         route_trace[-1]["decision"] = "provider_server_retry"
                         continue
                 if (
@@ -1524,6 +1531,9 @@ class OrderedSearchProviderCascade(SearchProvider):
                             "unknown_reset_cooldown_seconds"
                         ],
                     )
+                if "budget_reason" in route_trace[-1]:
+                    route_trace[-1]["decision"] = "budget_deferred"
+                    return finish(results, route, provider, route_trace, sent_attempts)
                 break
 
         if last_failure is not None and last_failure_route is not None:
@@ -1571,7 +1581,7 @@ class OrderedSearchProviderCascade(SearchProvider):
     @staticmethod
     def _fallback_failure_category(result: SearchResult) -> Optional[str]:
         """Classify only explicit final HTTP failures; never infer from answer quality."""
-        if result.status != "error":
+        if result.status != "error" and result.metadata.get("failure_type") != "budget_deferred":
             return None
         if result.metadata.get("failure_type") == "outcome_uncertain":
             return None

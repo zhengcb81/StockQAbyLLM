@@ -378,3 +378,7 @@ The wider mixed module suite reached the private launcher's ceiling and was excl
 服务端源码冻结树为 fa6ced7ef70d664d2ab114d30590341938aa6992。[首次登记的现行消费者](C:/Users/郑曾波/Projects/invest-quick-scan/scripts/iqs_scan/workbench/dashboard_prepare.py:1138) · [旧登记状态读取](C:/Users/郑曾波/Projects/invest-quick-scan/scripts/iqs_scan/workbench/dashboard_execution.py:490)。
 
 冻结后增量 mypy 报告 4 个文件共 6 项。补足原请求、物理成员和 SQLite 行的类型，费用预留先在写事务绑定原任务，预览直接复用同一已停机 SQL 谓词。费用规则、SQL 条件和执行次序照旧。4 个原报错文件在同一类型复验中通过，业务验收沿用上述公开链。[原类型回执](C:/Temp/s6a/gr01-qa-native-typecheck.log) · [四文件复验](C:/Temp/s6a/gr01-qa-native-typecheck-final.log)。
+
+## 2026-12-03 · GR-01 hosted CI batch
+
+Hosted CI on 8d1e3b15 found 34 failures on Windows and 35 on Ubuntu. Grouped remediation keeps physical dispatch identity with the original attempt, resolves previous C06 work from its actual source inputs, and moves raw reads and dependency imports to their owning boundaries. The transport group passed 22 checks. The runtime group passed 205 of 207 on its first run, then passed the two affected tests after aligning the fixtures with the actual structured budget outcome and registered subject. The combined architecture assertions passed. The two explicitly historical IQS acquisition endpoints remain compatible until Stage 2.

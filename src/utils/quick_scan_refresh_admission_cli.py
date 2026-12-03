@@ -10,6 +10,8 @@ from src.utils.logger import (
     record_execution_failure,
 )
 
+from .quick_scan_refresh_execution import prepare_execution
+
 
 @observed_command
 def main(argv=None):
@@ -52,8 +54,6 @@ def main(argv=None):
                 "API_requests": 0,
             }
         elif args.native_task_bundle or args.question_manifest:
-            from .quick_scan_refresh_execution import prepare_execution
-
             if args.confirmation_id is not None:
                 print("StockQA received a deprecated confirmation_id.", file=sys.stderr)
             session = prepare_execution(
