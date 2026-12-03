@@ -44,6 +44,7 @@ from .quick_scan_refresh_consent import OwnerConsentEndpoint, RefreshConsentClie
 from .quick_scan_result_outbox import (
     canonical_bytes,
     canonical_sha256,
+    strict_json_loads,
 )
 from .quick_scan_work_store import SCHEMA_VERSION, QuickScanWorkStore
 
@@ -61,6 +62,61 @@ def execution_input_paths(inputs_root, subject_ref):
     """Return the original admission input locations for a frozen subject."""
     directory = Path(inputs_root) / ("subject_" + canonical_sha256(subject_ref))
     return {role: directory / filename for role, filename in _INPUT_FILENAMES.items()}
+
+
+def locate_execution_inputs(deployment, *, manifest=None, task_bundle=None):
+    """Locate owner files in the configured input store for an original task or manifest."""
+    root = verified_admission_path(deployment["execution_inputs_root"], directory=True)
+    task = None
+    if task_bundle is not None:
+        task = read_admission_snapshot(task_bundle)[0]
+        raw = task["raw"]
+        binding = raw["owner_binding"]
+        subject = binding["subject_ref"]
+        references = raw["native_inputs"]
+        if (
+            canonical_sha256(raw) != task["task_sha256"]
+            or canonical_sha256(references) != binding["original_inputs_sha256"]
+            or binding["native_scope"] != {k: subject[k] for k in ("scope", "scope_id")}
+            or references.get("authority.json") != binding["authority_ref"]
+            or set(references) != set(BUNDLE_FILES)
+        ):
+            raise AdmissionRejected("original_task_source_mismatch")
+        paths = execution_input_paths(root, subject)
+    else:
+        if manifest is None:
+            raise AdmissionRejected("original_task_or_manifest_required")
+        directory = verified_admission_path(manifest).parent
+        if directory.parent != root:
+            raise AdmissionRejected("original_task_inputs_outside_deployment")
+        # The original context supplies the subject. An attached file cannot
+        # select executable code, a ledger or an unrelated subject directory.
+        context = read_admission_snapshot(directory / "authority.json")[0]["observation_context"]
+        subjects = {
+            canonical_sha256(row["subject_binding"]["subject_ref"]): row["subject_binding"][
+                "subject_ref"
+            ]
+            for row in context["questions"].values()
+        }
+        matches = [ref for digest, ref in subjects.items() if directory.name == "subject_" + digest]
+        if len(matches) != 1:
+            raise AdmissionRejected("original_subject_input_location_mismatch")
+        subject = matches[0]
+        paths = execution_input_paths(root, subject)
+    originals = {path.name: read_admission_snapshot(path)[1] for path in paths.values()}
+    if manifest is not None and read_admission_snapshot(manifest)[1] != originals["manifest.json"]:
+        raise AdmissionRejected("original_execution_manifest_mismatch")
+    if task is not None:
+        for name, data in originals.items():
+            claimed = references[name]
+            if claimed.get("sha256") != hashlib.sha256(data).hexdigest() or claimed.get(
+                "bytes"
+            ) != len(data):
+                raise AdmissionRejected("original_task_source_mismatch")
+    owner = strict_json_loads(originals["owner-config.json"].decode("utf8"))
+    if any(Path(owner[key]).resolve() != Path(deployment[key]).resolve() for key in ROOT_KEYS):
+        raise AdmissionRejected("refresh_admission_owner_deployment_mismatch")
+    return subject, paths, originals, task
 
 
 def match_question(item, bundle, *, information_cutoff):
@@ -95,7 +151,13 @@ def match_question(item, bundle, *, information_cutoff):
 
 class RefreshAdmissionService:
     def __init__(
-        self, config_path, *, process_env=None, recovery_only=False, allow_unknown_only=False
+        self,
+        config_path,
+        *,
+        process_env=None,
+        recovery_only=False,
+        allow_unknown_only=False,
+        native_execution=False,
     ):
         self.recovery_only = recovery_only
         self.allow_unknown_only = allow_unknown_only
@@ -122,16 +184,18 @@ class RefreshAdmissionService:
             (None, None) if recovery_only else read_admission_snapshot(c["budget_policy_file"])
         )
         self.environment = process_env
-        self.endpoint = OwnerConsentEndpoint({k: c[k] for k in ROOT_KEYS}, process_env=process_env)
-        self.bridge = RefreshConsentClient(
-            self.endpoint,
-            work_store=c["work_store"],
-            budget_policy_file=c["budget_policy_file"],
-            consumer_id=c["consumer_id"],
-        )
-        # Use original methods without invoking the creating/migrating initializer.
         self.store = QuickScanWorkStore.for_existing_ledger(Path(c["work_store"]))
-        self._ledger_ready()
+        if not native_execution:
+            self.endpoint = OwnerConsentEndpoint(
+                {k: c[k] for k in ROOT_KEYS}, process_env=process_env
+            )
+            self.bridge = RefreshConsentClient(
+                self.endpoint,
+                work_store=c["work_store"],
+                budget_policy_file=c["budget_policy_file"],
+                consumer_id=c["consumer_id"],
+            )
+            self._ledger_ready()
 
     def _ledger_ready(self):
         path = verified_admission_path(self.store.path)
@@ -168,7 +232,7 @@ class RefreshAdmissionService:
         with closing(self.store.connect()) as connection:
             return cast(dict | None, journal.read_record(connection, confirmation_id))
 
-    def _bundle(self, ref, policy):
+    def _bundle(self, ref, policy=None, *, originals=None):
         from src.config.json_config_manager import JSONConfigManager
 
         from .quick_scan_c06_authority import load_c06_authority
@@ -180,7 +244,12 @@ class RefreshAdmissionService:
         paths = execution_input_paths(self.config["execution_inputs_root"], ref)
         directory = paths["manifest"].parent
         verified_admission_path(directory, directory=True)
-        snapshots = {path.name: read_admission_snapshot(path) for path in paths.values()}
+        snapshots = {
+            path.name: (
+                read_admission_snapshot(path) if originals is None else (None, originals[path.name])
+            )
+            for path in paths.values()
+        }
         identity_filename = paths["identity_snapshot"].name
         identity = parse_identity_snapshot(
             snapshots[identity_filename][1], expected_entity_id=ref["entity_id"]
@@ -210,7 +279,8 @@ class RefreshAdmissionService:
             or owner.config["scope"] != ("segment" if ref["scope"] == "segment" else "entity")
             or owner.config["scope_id"]
             != (ref["scope_id"] if ref["scope"] == "segment" else ref["entity_id"])
-            or owner.config["ttl_hours"] != policy["ttl_hours"]
+            or policy is not None
+            and owner.config["ttl_hours"] != policy["ttl_hours"]
         ):
             raise AdmissionRejected("refresh_admission_owner_deployment_mismatch")
         return dict(

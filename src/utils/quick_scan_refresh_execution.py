@@ -19,15 +19,12 @@ from src.interfaces.quick_scan_work_values import (
     NativeCheckpointReadError,
 )
 from src.interfaces.quick_scan_work_values import (
-    budget_policy_projection as _budget_policy_projection,
-)
-from src.interfaces.quick_scan_work_values import (
     canonical_bindings as _canonical_bindings,
 )
 from src.storage.refresh_admission_inputs import read_admission_snapshot
 
 from .logger import record_execution_failure
-from .quick_scan_owner_refresh import OwnerRefreshRejected, public_observation_reference
+from .quick_scan_owner_refresh import public_observation_reference
 from .quick_scan_refresh_admission import (
     AdmissionRejected,
     RefreshAdmissionService,
@@ -161,121 +158,26 @@ def registered_scope(items, bundle, record, *, information_cutoff):
 
 def prepare_execution(
     config_path,
-    confirmation_id,
+    confirmation_id=None,
     *,
-    input_paths,
+    input_paths=None,
     process_env=None,
     recovery_only=False,
     allow_unknown_only=False,
+    **source,
 ):
-    """Trusted original runner calls this after full manifest/context validation."""
-    try:
-        service = RefreshAdmissionService(
-            config_path,
-            process_env=process_env,
-            recovery_only=recovery_only,
-            allow_unknown_only=allow_unknown_only,
-        )
-        proof, bundles, record = service.read_registered(
-            confirmation_id, recovery_only=recovery_only
-        )
-    except (AdmissionRejected, OwnerRefreshRejected) as current_error:
-        if recovery_only:
-            raise
-        # Today's dispatch configuration can be missing or changed after a
-        # successful request. The native paid read independently verifies
-        # current authority and an original persisted response before replay.
-        service = RefreshAdmissionService(config_path, process_env=process_env, recovery_only=True)
-        try:
-            proof, bundles, record = service.read_registered(confirmation_id, recovery_only=True)
-        except AdmissionRejected as recovery_error:
-            if recovery_error.reason in {
-                "paid_recovery_registered_work_required",
-                "paid_recovery_original_response_required",
-            }:
-                raise current_error from recovery_error
-            raise
-        recovery_only = True
-    expected = {
-        "manifest.json",
-        "identity.json",
-        "authority.json",
-        "owner-config.json",
-        "questions.json",
-    }
-    if set(input_paths) != expected:
-        raise AdmissionRejected("refresh_execution_complete_inputs_required")
-    raw = {name: read_admission_snapshot(path)[1] for name, path in input_paths.items()}
-    selected = {
-        key: bundle
-        for key, bundle in bundles.items()
-        if all(bundle["snapshots"][name][1] == raw[name] for name in expected)
-    }
-    if not selected:
-        raise AdmissionRejected("refresh_execution_invocation_not_registered")
-    # One invocation can cover entity/security fields of the same full bundle.
-    # Different bundles must use their own original invocation; no name join.
-    bundle = next(iter(selected.values()))
-    items = [
-        item
-        for item in proof["preview"]["items"]
-        if canonical_sha256(item["subject_ref"]) in selected
-    ]
-    entries = registered_scope(
-        items,
-        bundle,
-        record,
-        information_cutoff=proof["request"]["source_query"]["payload"]["information_cutoff"],
-    )
-    ordered = proof["request"].get("protocol") == "iqs.refresh_request/1.6.0"
-    for entry in entries.values():
-        if entry["kind"] != "work":
-            continue
-        binding = entry["specification"]["owner_refresh_binding"]
-        if (
-            (binding["protocol"] == "stockqa.owner_refresh_binding/5.0.0") != ordered
-            or ordered
-            and canonical_bytes(binding["ordered_route_targets"])
-            != canonical_bytes(proof["preview"]["ordered_route_targets"])
-        ):
-            raise AdmissionRejected("refresh_execution_ordered_binding_mismatch")
-    if recovery_only:
-        # Reuse references are already retained in the original journal/store.
-        # This invocation preserves paid work only; today's cache TTL is irrelevant.
-        entries = {qid: entry for qid, entry in entries.items() if entry["kind"] == "work"}
-    native_options = {"recovery_entries": entries} if recovery_only else {}
-    if ordered:
-        native_options.update(
-            ordered_route_targets=copy.deepcopy(proof["preview"]["ordered_route_targets"]),
-            cache_clock=proof["owner_policy"].get("cache_clock", "information_as_of"),
-        )
-    native = bundle["owner"].prepare(
-        bundle["manifest"],
-        service.store,
-        identity=bundle["identity"],
-        provider=proof["preview"]["provider"],
-        model=proof["preview"]["model"],
-        now=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-        observation_context=bundle["authority"]["observation_context"],
-        **native_options,
-    )
-    session = ApprovedRefreshSession(
-        service,
-        proof,
-        bundles,
-        bundle,
-        record,
-        entries,
-        native,
-        input_paths,
-        raw,
+    """Restore physical work or prepare new work from the same deployed originals."""
+    from .quick_scan_native_execution import prepare_original_execution
+
+    return prepare_original_execution(
+        config_path,
+        confirmation_id,
+        input_paths=input_paths,
+        process_env=process_env,
         recovery_only=recovery_only,
         allow_unknown_only=allow_unknown_only,
+        **source,
     )
-    session.original_registered_question_count = len(items)
-    if recovery_only:
-        session.check()
-    return session
 
 
 @dataclass(frozen=True)
@@ -387,6 +289,10 @@ class ApprovedRefreshSession:
 
     @property
     def ordered_route_targets(self):
+        if getattr(self, "proof", None) is None:
+            return copy.deepcopy(
+                getattr(getattr(self, "native", None), "ordered_route_targets", None)
+            )
         if (
             getattr(self, "proof", {}).get("request", {}).get("protocol")
             != "iqs.refresh_request/1.6.0"
@@ -423,6 +329,9 @@ class ApprovedRefreshSession:
         Input bytes, identity and question contracts were authenticated when this
         session was loaded. Getters and paid persistence retain that frozen scope.
         """
+        if self.proof is None:
+            self.native.validate_session()
+            return
         if (
             self._matching_original_registration(self.proof["confirmation"]["confirmation_id"])
             is None
@@ -432,30 +341,8 @@ class ApprovedRefreshSession:
             self._assert_paid_responses()
 
     def check(self):
-        """Authenticate current permission at the original native send-intent boundary."""
+        """Check the original work binding immediately before its native send."""
         self.validate_session()
-        if getattr(self, "recovery_only", False):
-            return
-        if (
-            self.proof["request"]["protocol"]
-            in {"iqs.refresh_request/1.2.0", "iqs.refresh_request/1.3.0"}
-            and self.needs_new_dispatch
-        ):
-            controls = getattr(self, "_execution_controls", None)
-            if not isinstance(controls, dict):
-                raise AdmissionRejected("refresh_execution_approved_controls_required")
-            self.assert_execution_controls(**controls)
-        current = self.service.bridge.inspect(
-            self.proof["confirmation"]["confirmation_id"],
-            mode="current_permissions",
-        )
-        if any(
-            canonical_bytes(current[key]) != canonical_bytes(self.proof[key])
-            for key in ("confirmation", "preview", "owner_policy")
-        ):
-            raise AdmissionRejected("refresh_execution_current_permission_changed")
-        if self._policy_check is not None:
-            self._policy_check()
 
     def _assert_paid_responses(self):
         if not getattr(self, "recovery_work_item_ids", None):
@@ -466,7 +353,8 @@ class ApprovedRefreshSession:
                 wid = entry["work_item_id"]
                 attempts = self.service.store.list_attempts(wid)
                 if (
-                    attempts
+                    self.service.store.get_item(wid)["status"] not in {"uncertain", "pending"}
+                    and attempts
                     and attempts[-1].get("phase") == "response_available"
                     and self.service.store.get_attempt_response(attempts[-1]["attempt_id"])
                     is not None
@@ -501,19 +389,24 @@ class ApprovedRefreshSession:
 
         if store is not self.service.store or qid not in self.entries:
             reject()
-        confirmation = self.proof["confirmation"]["confirmation_id"]
-        record = self._matching_original_registration(confirmation)
-        if record is None or record["inputs"]["action"]["confirmation_id"] != confirmation:
-            reject()
-        items = [item for item in self.proof["preview"]["items"] if item["question_id"] == qid]
-        if len(items) != 1:
-            reject()
-        cutoff = self.proof["request"]["source_query"]["payload"]["information_cutoff"]
-        approved = registered_scope(items, self.bundle, record, information_cutoff=cutoff)[qid]
-        if approved["kind"] != "work" or canonical_bytes(approved) != canonical_bytes(
-            self.entries[qid]
-        ):
-            reject()
+        if self.proof is None:
+            approved = self.entries[qid]
+            if approved["kind"] != "work":
+                reject()
+        else:
+            confirmation = self.proof["confirmation"]["confirmation_id"]
+            record = self._matching_original_registration(confirmation)
+            if record is None or record["inputs"]["action"]["confirmation_id"] != confirmation:
+                reject()
+            items = [item for item in self.proof["preview"]["items"] if item["question_id"] == qid]
+            if len(items) != 1:
+                reject()
+            cutoff = self.proof["request"]["source_query"]["payload"]["information_cutoff"]
+            approved = registered_scope(items, self.bundle, record, information_cutoff=cutoff)[qid]
+            if approved["kind"] != "work" or canonical_bytes(approved) != canonical_bytes(
+                self.entries[qid]
+            ):
+                reject()
         spec, work_id = approved["specification"], approved["work_item_id"]
         actual = store.get_item(work_id)
         persisted = store.get_owner_refresh_binding(work_id)
@@ -543,7 +436,7 @@ class ApprovedRefreshSession:
             reject()
         if getattr(self, "recovery_only", False):
             return
-        cutoff = self.proof["request"]["source_query"]["payload"]["information_cutoff"]
+        cutoff = self.plan["information_cutoff"]
         old, current = original_binding["anchor_version"], self.plan["anchor_version"]
         if (
             type(old) is not int
@@ -571,8 +464,8 @@ class ApprovedRefreshSession:
                 reject()
         if (
             original_binding["information_cutoff"] != cutoff
-            or original_binding["provider"] != self.proof["preview"]["provider"]
-            or original_binding["model"] != self.proof["preview"]["model"]
+            or original_binding["provider"] != self.plan["provider"]
+            or original_binding["model"] != self.plan["model"]
         ):
             reject()
         if original_binding[
@@ -1152,9 +1045,24 @@ class ApprovedRefreshSession:
         # Claiming this approved local work does not reserve or send an HTTP.
         # Current permission remains mandatory at the physical intent boundary.
         self.validate_session()
+        original: dict[str, str | dict[str, str]] = (
+            {
+                "native_bindings": {
+                    row["work_item_id"]: canonical_sha256(
+                        row["specification"]["owner_refresh_binding"]
+                    )
+                    for row in self.entries.values()
+                    if row["kind"] == "work"
+                }
+            }
+            if self.proof is None
+            else {
+                "confirmation_id": self.proof["confirmation"]["confirmation_id"],
+                "expected_input_sha256": canonical_sha256(self.record["inputs"]),
+            }
+        )
         result = self.service.store.claim_refresh_action_batch(
-            confirmation_id=self.proof["confirmation"]["confirmation_id"],
-            expected_input_sha256=canonical_sha256(self.record["inputs"]),
+            **original,
             work_item_ids=[self.entries[qid]["work_item_id"] for qid in question_ids],
             run_id=run_id,
             scan_id=scan_id,
@@ -1164,7 +1072,7 @@ class ApprovedRefreshSession:
         return [dict(claimed=True, reason="claimed", **handle) for handle in result]
 
     def assert_execution_controls(self, *, pack_size, thinking_enabled, max_output_tokens):
-        if self.proof["request"]["protocol"] not in {
+        if self.proof is None or self.proof["request"]["protocol"] not in {
             "iqs.refresh_request/1.2.0",
             "iqs.refresh_request/1.3.0",
         }:
@@ -1214,28 +1122,11 @@ class ApprovedRefreshSession:
             raise AdmissionRejected("refresh_execution_original_ledger_required")
         if getattr(self, "recovery_only", False):
             return  # No current model configuration or budget is used by a saved response.
-        expected = _budget_policy_projection(self.service.budget)
-        if canonical_bytes(_budget_policy_projection(policy)) != canonical_bytes(expected):
-            raise AdmissionRejected("refresh_execution_confirmed_model_policy_required")
+        # Current cash, concurrency and route prices are read by reserve_attempt
+        # in the same transaction that will actually create the physical request.
         selected = self.ordered_route_targets
-        original_routes = None
-        if selected is not None and not getattr(self, "recovery_only", False):
-            original_routes = self._ordered_route_config(config_file, selected)
-            self._ordered_vendor_routes = copy.deepcopy(original_routes)
-        if policy_reader is not None or original_routes is not None:
-
-            def check_policy():
-                if policy_reader is not None and canonical_bytes(
-                    _budget_policy_projection(policy_reader())
-                ) != canonical_bytes(expected):
-                    raise AdmissionRejected("refresh_execution_model_policy_changed")
-                if (
-                    original_routes is not None
-                    and self._ordered_route_config(config_file, selected) != original_routes
-                ):
-                    raise AdmissionRejected("refresh_execution_model_configuration_changed")
-
-            self._policy_check = check_policy
+        if selected is not None:
+            self._ordered_vendor_routes = self._ordered_route_config(config_file, selected)
 
     @staticmethod
     def _ordered_route_config(config_file, selected):
@@ -1266,7 +1157,7 @@ class ApprovedRefreshSession:
             }:
                 raise AdmissionRejected("refresh_execution_target_route_not_approved")
             return
-        if provider != self.proof["preview"]["provider"] or model != self.proof["preview"]["model"]:
+        if provider != self.plan["provider"] or model != self.plan["model"]:
             raise AdmissionRejected("refresh_execution_primary_route_changed")
 
     def binding(self, qid):
@@ -1317,8 +1208,8 @@ class ApprovedRefreshSession:
                     received_receipt.get("provider"),
                     received_attempt["model_requested"],
                 ) != (
-                    self.proof["preview"]["provider"],
-                    self.proof["preview"]["model"],
+                    self.plan["provider"],
+                    self.plan["model"],
                 ):
                     raise AdmissionRejected("paid_recovery_original_target_response_required")
                 received_routes[received_attempt["route_id"]] = dict(
@@ -1338,6 +1229,21 @@ class ApprovedRefreshSession:
                 else list(received_routes)
             )
             return [copy.deepcopy(received_routes[rid]) for rid in order if rid in received_routes]
+        if self.proof is None:
+            policy = self.service.budget if policy is None else policy
+            if policy["policy_id"] != self.service.budget["policy_id"]:
+                raise AdmissionRejected("original_budget_ledger_required")
+            by_id = {route["id"]: route for route in policy["routes"]}
+            selected = []
+            for target in self.ordered_route_targets or ():
+                row = by_id.get(target["route_id"])
+                if row is None or any(
+                    row.get(key) != target[key]
+                    for key in ("model", "quota_group", "provider_config_ref")
+                ):
+                    raise AdmissionRejected("budget_route_not_in_policy")
+                selected.append(copy.deepcopy(row))
+            return selected
         if self.ordered_route_targets is not None:
             expected = self.proof["owner_policy"]
             vendors = getattr(self, "_ordered_vendor_routes", None)
@@ -1403,7 +1309,7 @@ class ApprovedRefreshSession:
                     raise AdmissionRejected("refresh_execution_target_route_unavailable")
                 result.append(copy.deepcopy(matches[0]))
             return result
-        if self.proof["request"]["protocol"] != "iqs.refresh_request/1.3.0":
+        if self.proof is None or self.proof["request"]["protocol"] != "iqs.refresh_request/1.3.0":
             return copy.deepcopy(policy["routes"])
         expected = self.proof["owner_policy"]
         qa = expected["qa"]
@@ -1483,6 +1389,20 @@ class ApprovedRefreshSession:
             original_cached_references_retained=True,
         )
 
+    def _original_scope_reference(self):
+        if self.proof is not None:
+            return {
+                "confirmation_id": self.proof["confirmation"]["confirmation_id"],
+                "scope_sha256": self.proof["preview"]["scope_sha256"],
+            }
+        return {
+            "run_id": self.record["inputs"]["run_id"],
+            "scan_id": self.record["inputs"]["scan_id"],
+            "work_item_ids": [
+                entry["work_item_id"] for entry in self.entries.values() if entry["kind"] == "work"
+            ],
+        }
+
     def dispatch_scope_report(self, batch):
         """Explicit subset denominator; never claim financial correctness."""
         from src.core.models import REUSABLE_ANSWER_STATUSES
@@ -1498,10 +1418,9 @@ class ApprovedRefreshSession:
         complete = len(answered) == len(requested)
         return dict(
             protocol="stockqa.refresh_execution/1.0.0",
-            mode="approved_scope_answers",
+            mode="original_scope_answers" if self.proof is None else "approved_scope_answers",
             **self._recovery_scope_metadata(),
-            confirmation_id=self.proof["confirmation"]["confirmation_id"],
-            scope_sha256=self.proof["preview"]["scope_sha256"],
+            **self._original_scope_reference(),
             reported_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             requested_question_ids=requested,
             requested_question_count=len(requested),
@@ -1593,8 +1512,7 @@ class ApprovedRefreshSession:
             protocol="stockqa.refresh_execution/1.0.0",
             mode="original_references_and_recovery",
             **self._recovery_scope_metadata(),
-            confirmation_id=self.proof["confirmation"]["confirmation_id"],
-            scope_sha256=self.proof["preview"]["scope_sha256"],
+            **self._original_scope_reference(),
             requested_question_ids=self.requested_question_ids,
             manifest_question_count=len(self.bundle["manifest"]["questions"]),
             observation_references=observations,

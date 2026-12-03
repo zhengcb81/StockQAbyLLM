@@ -5,8 +5,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Mapping
 
-from src.interfaces.quick_scan_work_values import budget_policy_projection
-from src.utils.quick_scan_result_outbox import canonical_bytes, canonical_sha256
+from src.utils.quick_scan_result_outbox import canonical_sha256
 
 
 class OwnerRoutingPolicy:
@@ -25,10 +24,8 @@ class OwnerRoutingPolicy:
         owner = self.__owner
         if not self.__approved:
             raise ValueError("owner_refresh_approved_budget_policy_required")
-        if canonical_bytes(budget_policy_projection(policy)) != canonical_bytes(
-            budget_policy_projection(owner.service.budget)
-        ):
-            raise ValueError("approved_budget_policy_required")
+        if policy.get("policy_id") != owner.service.budget.get("policy_id"):
+            raise ValueError("original_budget_ledger_required")
 
     def routing_fingerprints(self) -> dict[str, str]:
         plan = getattr(self.__owner, "plan", {})

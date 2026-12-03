@@ -10,7 +10,7 @@ import pytest
 
 from src.utils import quick_scan_owner_budget_continuation as api
 from src.utils import quick_scan_owner_budget_continuation_v15 as v15
-from src.utils.quick_scan_work_store import BudgetAdmissionError
+from src.utils.quick_scan_work_store import WorkConflictError
 from tests.unit.test_owner_budget_continuation import control as old_control
 from tests.unit.test_owner_budget_continuation import original
 
@@ -217,10 +217,10 @@ def test_current_original_default_caps_and_no_caller_authority(original):
     store, policy = original
     # All structural control checks can pass without granting a native send.
     assert api.validate_control(control(original))
-    with pytest.raises(BudgetAdmissionError, match="reconciliation_required"):
+    with pytest.raises(WorkConflictError, match="budget attempt already reserved"):
         store.reserve_budget_attempt(
             policy,
-            budget_attempt_id="DISPATCH_renamed_task",
+            budget_attempt_id="DISPATCH_unknown",
             route_id="route",
             provider="fixture",
             model_requested="fixture-model",

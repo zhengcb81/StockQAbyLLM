@@ -53,17 +53,22 @@ def original(tmp_path, request):
     return store, policy
 
 
-def test_old_default_still_pauses(original):
+def test_ordinary_new_work_keeps_two_pending_charges_reserved(original):
     store, policy = original
-    with pytest.raises(BudgetAdmissionError, match="reconciliation_required"):
-        store.reserve_budget_attempt(
-            policy,
-            budget_attempt_id="DISPATCH_new",
-            route_id="route",
-            provider="fixture",
-            model_requested="fixture-model",
-            quota_group="group",
-        )
+    store.reserve_budget_attempt(
+        policy,
+        budget_attempt_id="DISPATCH_new",
+        route_id="route",
+        provider="fixture",
+        model_requested="fixture-model",
+        quota_group="group",
+    )
+    totals = store.get_quick_scan_budget_status(policy["policy_id"])
+    assert (totals["requests"], totals["unreconciled_attempts"], totals["reserved_micros"]) == (
+        3,
+        2,
+        300000,
+    )
 
 
 def test_snapshot_is_readonly_and_does_not_price_unknown(original):

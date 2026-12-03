@@ -789,7 +789,7 @@ def bind_quick_scan_budget(
 ) -> Iterator[None]:
     """Bind the current immutable policy to the shared durable budget owner."""
     try:
-        store.configure_quick_scan_budget(policy)
+        store.configure_quick_scan_budget(policy, update_existing=False)
     except Exception as error:
         raise QuickScanBudgetDeferredError("budget_policy_unavailable") from error
 
@@ -1849,7 +1849,17 @@ def _begin_quick_scan_send(
             )
         if budget is None:
             raise RuntimeError("begin_quick_scan_send: budget ledger is not bound")
-        budget_attempt_id = "DISPATCH_" + uuid.uuid4().hex
+        # The SDK can reuse an execution label for distinct requests. Bind both
+        # the label and the actual request, keeping an identical retry on its original reservation.
+        if execution_attempt_id:
+            input_digest = request_payload_sha256 or prompt_sha256
+            execution_key = uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"stockqa:budget-execution:{execution_attempt_id}:{input_digest}",
+            )
+        else:
+            execution_key = uuid.uuid4()
+        budget_attempt_id = "DISPATCH_" + execution_key.hex
         deadline = time.monotonic() + _CAPACITY_WAIT_SECONDS
         while True:
             stage = "owner_guard"

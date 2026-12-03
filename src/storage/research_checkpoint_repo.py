@@ -7,6 +7,10 @@ from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import read_final_checkpoint_response
 from src.storage.c06_observation_repo import read_observation_context
 from src.storage.owner_decision_history_repo import derive_original_physical_receipt
+from src.storage.research_intent_repo import (
+    read_original_intent_response,
+    research_intent_hashes_for_sdk,
+)
 from src.storage.research_output_repo import read_visible_output
 from src.utils.quick_scan_result_outbox import canonical_sha256, strict_json_loads
 
@@ -31,6 +35,40 @@ WORK_KEYS = (
 
 def reject_saved_research(reason: str) -> NoReturn:
     raise ValueError("saved_research_" + reason)
+
+
+def native_publication_proof(request):
+    return {
+        "method": "native_owner_request",
+        "request": request,
+        "request_sha256": canonical_sha256(request),
+    }
+
+
+def _validate_native_source(connection, request):
+    source = request["publication"]
+    members = source["members"]
+    sdk = source["native_sdk_id"]
+    task = source["task_sha256"]
+    intent = source["native_intent_sha256"]
+    if research_intent_hashes_for_sdk(connection, task, sdk) != (intent,):
+        reject_saved_research("checkpoint_original_task_invalid")
+    original = read_original_intent_response(connection, task, intent)
+    if not original or not original["native_receipt"] or not members:
+        reject_saved_research("checkpoint_original_members_invalid")
+    if (
+        sorted(member["work_item_id"] for member in members) != original["work_item_ids"]
+        or [member["question_id"] for member in members] != source["question_ids"]
+        or request["work_item_id"] != members[0]["work_item_id"]
+        or request["attempt_id"] != members[0]["attempt_id"]
+        or request["physical"] != members[0]["physical"]
+        or any(
+            member["physical"]["execution_attempt_id"] != sdk
+            or member["physical"]["subject_binding"]["subject_ref"] != source["subject_ref"]
+            for member in members
+        )
+    ):
+        reject_saved_research("checkpoint_original_members_invalid")
 
 
 def saved_research_provenance(member, native, response):
@@ -93,15 +131,20 @@ def validate_saved_research_checkpoint(
         reject_saved_research("checkpoint_original_work_invalid")
     publication = payload.get("publication", {})
     request = publication.get("request", {})
-    grant = publication.get("grant", {})
-    if (
-        request.get("kind") != KIND
-        or request.get("purpose") != PURPOSE
-        or grant.get("request_sha256") != canonical_sha256(request)
-        or not isinstance(grant.get("confirmation_id"), str)
-        or not grant["confirmation_id"].startswith("rc1_")
-    ):
+    if request.get("kind") != KIND or request.get("purpose") != PURPOSE:
         reject_saved_research("checkpoint_publication_proof_invalid")
+    if "method" in publication:
+        if publication != native_publication_proof(request):
+            reject_saved_research("checkpoint_publication_proof_invalid")
+        _validate_native_source(connection, request)
+    else:
+        grant = publication.get("grant", {})
+        if (
+            grant.get("request_sha256") != canonical_sha256(request)
+            or not isinstance(grant.get("confirmation_id"), str)
+            or not grant["confirmation_id"].startswith("rc1_")
+        ):
+            reject_saved_research("checkpoint_publication_proof_invalid")
     members = request["publication"]["members"]
     member = next((m for m in members if m["work_item_id"] == item["work_item_id"]), None)
     if (

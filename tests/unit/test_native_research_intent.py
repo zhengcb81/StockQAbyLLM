@@ -224,10 +224,9 @@ def test_cold_v25_research_proof_preserves_old_paid_attempt(tmp_path, transport)
     original = get_intent_response(store, "a" * 64, "b" * 64)
     with closing(sqlite3.connect(store.path)) as connection:
         # v25 predates the provided-context field and v27 recovery table.
-        connection.execute(
-            "ALTER TABLE quick_scan_research_intent DROP COLUMN provided_context_json"
-        )
-        connection.execute("DROP TABLE quick_scan_research_visible_output_recovery")
+        from tests.c06_legacy_fixture import remove_c06_additions
+
+        remove_c06_additions(connection, after_version=25)
         connection.execute("PRAGMA user_version=25")
         connection.commit()
     baseline = store.path.read_bytes()

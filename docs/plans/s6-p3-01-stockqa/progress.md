@@ -1,5 +1,16 @@
 # S6 P3-01 StockQA 进度
 
+## 2026-12-03 · SQA-G11 预算切片候选
+
+本轮节点已完成模型预算、付费搜索与 MCP 三类入口的现状核对。独审已复现两处通过公司范围互相阻断的路径和一条正确的零发送复用路径。设计与后续测试统一以 [本仓发现](findings.md) 的矩阵为准。分支保留已实施的模型与预算所有者改动；整组统一实施与正式发布仍开放。
+
+旧版 SDK 标识碰撞与历史库迁移曾在扩大回归时暴露；使用同一历史夹具、区分同 SDK 标识下的不同实际请求后，原失败组和预算隔离共 19 项通过。完整付款流程的前一轮曾为 17 败、486 过、2 跳过，本节点记录该结果和后续定向进展，未据此宣称整轮再验通过。
+
+
+- 旧 owner 和同一个隔离 SQLite 复现了跨公司误拒、已连接的旧进程恢复 11 美元/12 次覆盖新配置 2 美元/1 次，以及同执行号被授予两张可消费许可。全程使用本地账本与伪供应商回执，真实网络账单为零。独审使用原生旧客户端和新进程，不依赖 pytest mock。
+- 两个已固化的回归先红后绿。迁移覆盖 v22/v25/v26/v27 和原收据，金额/次数/在途槽位各自记账。公开执行号的反例在修复前确实失败，不同作业使用相同 prompt 的正例一同保留。
+- 实施与测试在独立分支 `codex/s6-g8-qa-budget`；最终版本、独审和托管结果在正式并线后补入本节。
+
 ## 2026-12-02 · SQA-G13 检索语言发布
 
 `master` 已合并 `6c8280764921cd139aa90ddb380b15d84bf0425b`。本机 296 项通过、4 项既有可选 IQS 测试跳过，正式双平台及独审记录见 [SQA-G13 检索语言交接](review/p3-r01/sqa-g13-locale/handoff.md)。[双平台 CI](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46994364679) · [文档检查](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/46994364675)
@@ -350,3 +361,20 @@ The wider mixed module suite reached the private launcher's ceiling and was excl
 - Two actual SQLite failures on published 5cef158 demonstrate that read-only lookup opens a writer and can recreate a missing original. Lookup by original operation or request and context-use reads now use one mode-ro transaction in the storage owner. Scope/recovery decisions and the original charge projection share that snapshot.
 - The exact candidate passed 237 native cases, 10 subtests, and a separate four-case recomposition against the published IQS consumer. The four native-suite skips were run explicitly with the IQS checkout. No real provider or write to an original was used. Independent review checked the original state, wire, charge and stale/unknown branch.
 - [Native RED](C:/Temp/s6a/qa-extern-journal-red-exact.xml) · [Native green](C:/Temp/s6a/qa-extern-journal-owner-native.xml) · [IQS](C:/Temp/s6a/qa-extern-journal-iqs.xml)
+
+## GR-01 StockQA 原生费用与请求身份
+
+- 前序暂存树 0b38245686b4 的 30 个路径保持原有修改。初次 5 个新反例覆盖原 Brave 未计费资料、另一道题的预留、现金及预付 MCP、同一来源的实际费率。原 SQLite 在目标范围中继续保有 invoice、现金占位、调用数与原发出尝试。[首轮 RED](C:/Temp/s6a/gr01-qa-red.xml)。
+- 真实 SQLite 与原生适配/协调器的第一轮为 346 项通过、10 个子测试通过、4 项需要显式 IQS 工区。供应商 HTTP 在临时夹具内回放。v28 的历史 MCP 控制响应可只读重开，升级到 v29 后由同一会话继续流程。[首轮验收](C:/Temp/s6a/gr01-qa-external-and-service.xml)。
+- 普通 CLI 一次接收多项旧字段时仅记一项弃用诊断。该题已有原结果可按实体、题目、范围或原 work ID 查询。[原参数对照](C:/Temp/s6a/gr01-qa-old-args-accepted.xml)。
+
+### GR-01 服务端执行、复用与冻结
+
+- 费用候选树 d729ca7fe6eff2e03be26614ebdd4ed6047294b3 归入原账本事务、独立来源费率与原请求防重。账本原调价/调限组通过 61 项和 15 个子测试，真实来源费率与交付范围组通过 40 项。[当前账本](C:/Temp/s6a/gr01-qa-active-policy-final.xml) · [费率和交付范围](C:/Temp/s6a/gr01-qa-fare-scope-results.xml)
+- 指定部署与原工作可用 stockqa refresh-admission CLI 的 --config、--native-task-bundle（或已部署 --question-manifest）定位。main_with_llm.py 使用 --refresh-admission-config 与相同原任务；普通执行不需历史确认、费用同意或另外的 owner/authority 路径。原作业恢复用 --seal-deliveries --recover-checkpoints，封存用 --seal-deliveries，共享恢复追加 --company、--require-search、--shared-company-config。旧 IQS 的 --config 与 --confirmation-id（没有 task/manifest）首次登记和 registered-permissions 仍在过渡使用，Stage 2 切换后一起删除。
+- 公开执行、原生报价、物理 pack、共享引擎选择的一组 112 项中 111 项通过。真实 CATL 输入、恢复和封存已通过时，最后一步共享报告暴露旧确认别名依赖。修复后以原 102 笔账本、原任务两个物理成员和原五份输入完整重开，整个公开链通过；全程真实新收支为零。[整组原始回执](C:/Temp/s6a/gr01-qa-native-public-batch.xml) · [完整原件链复验](C:/Temp/s6a/gr01-qa-native-shared-recovery.xml)
+- 基线 3cd08f63fdd094f90b2f0454abe43923e2160d86；归档阶段的候选树交总控与 StockWiki 进行公开联合、托管 CI 和发布。本地没有合并或改变任何生产数据。
+
+服务端源码冻结树为 fa6ced7ef70d664d2ab114d30590341938aa6992。[首次登记的现行消费者](C:/Users/郑曾波/Projects/invest-quick-scan/scripts/iqs_scan/workbench/dashboard_prepare.py:1138) · [旧登记状态读取](C:/Users/郑曾波/Projects/invest-quick-scan/scripts/iqs_scan/workbench/dashboard_execution.py:490)。
+
+冻结后增量 mypy 报告 4 个文件共 6 项。补足原请求、物理成员和 SQLite 行的类型，费用预留先在写事务绑定原任务，预览直接复用同一已停机 SQL 谓词。费用规则、SQL 条件和执行次序照旧。4 个原报错文件在同一类型复验中通过，业务验收沿用上述公开链。[原类型回执](C:/Temp/s6a/gr01-qa-native-typecheck.log) · [四文件复验](C:/Temp/s6a/gr01-qa-native-typecheck-final.log)。

@@ -15,7 +15,8 @@ from src.interfaces.quick_scan_work_values import validate_transport_text as _sa
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import freeze_resolution
 from src.storage.uncertain_budget_repo import (
-    continuation_exclusion,
+    STOPPED_ATTEMPT_PREDICATE,
+    bind_dispatch_task,
     normalize_independent_task,
 )
 
@@ -46,41 +47,50 @@ class ReservationChecks:
     risk_hold: Callable[[sqlite3.Connection, str], int]
 
 
-def ensure_policy(connection: sqlite3.Connection, normalized: dict, *, now: float) -> dict:
-    """Reuse the Q09 policy owner inside a caller's atomic intent transaction."""
+def ensure_policy(
+    connection: sqlite3.Connection,
+    normalized: dict,
+    *,
+    now: float,
+    update_existing: bool = False,
+) -> dict:
+    """Bootstrap a missing budget. Explicit configuration may revise future admissions."""
+    contracts = json.dumps(normalized["route_contracts"], sort_keys=True, separators=(",", ":"))
     previous = connection.execute(
-        "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?",
+        "SELECT currency,route_contracts_json,policy_snapshot_sha256 FROM quick_scan_budget_policy WHERE policy_id=?",
         (normalized["policy_id"],),
     ).fetchone()
-    attempts = connection.execute(
-        "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=?",
-        (normalized["policy_id"],),
-    ).fetchone()[0]
     if previous is not None:
-        if previous["currency"] != normalized["currency"] and attempts:
-            raise BudgetPolicyConflict("currency cannot change after budget attempts")
+        if previous["policy_snapshot_sha256"] == normalized["policy_snapshot_sha256"]:
+            if previous["route_contracts_json"] is None:
+                connection.execute(
+                    "UPDATE quick_scan_budget_policy SET route_contracts_json=? WHERE policy_id=?",
+                    (contracts, normalized["policy_id"]),
+                )
+                return normalized
+            if previous["route_contracts_json"] == contracts:
+                return normalized
+        if not update_existing and (
+            previous["policy_snapshot_sha256"] != normalized.get("legacy_metering_snapshot_sha256")
+        ):
+            # An old native snapshot can acquire its metering fields once, with
+            # identical policy version, routes and monetary limits. Other revisions
+            # still require configuration by the owner.
+            return normalized
         if (
-            previous["policy_version"] != normalized["policy_version"]
+            previous["currency"] != normalized["currency"]
             and connection.execute(
-                "SELECT COUNT(*) FROM quick_scan_budget_attempt "
-                "WHERE policy_id=? AND status!='settled'",
+                "SELECT 1 FROM quick_scan_budget_attempt WHERE policy_id=? LIMIT 1",
                 (normalized["policy_id"],),
-            ).fetchone()[0]
+            ).fetchone()
         ):
-            raise BudgetPolicyConflict(
-                "policy version cannot change while attempts are active or unreconciled"
-            )
-        if (
-            previous["policy_version"] == normalized["policy_version"]
-            and previous["policy_snapshot_sha256"] != normalized["policy_snapshot_sha256"]
-        ):
-            raise BudgetPolicyConflict("policy version has conflicting contents")
+            raise BudgetPolicyConflict("currency cannot change after budget attempts")
     connection.execute(
         "INSERT INTO quick_scan_budget_policy (policy_id,policy_version,currency,"
         "pricing_basis,pricing_ref,max_cost_micros,max_requests,"
         "max_cost_per_attempt_micros,max_in_flight_total,quota_group_limits_json,"
-        "route_limits_json,policy_snapshot_sha256,updated_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
+        "route_limits_json,route_contracts_json,policy_snapshot_sha256,updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
         "ON CONFLICT(policy_id) DO UPDATE SET policy_version=excluded.policy_version,"
         "currency=excluded.currency,pricing_basis=excluded.pricing_basis,"
         "pricing_ref=excluded.pricing_ref,max_cost_micros=excluded.max_cost_micros,"
@@ -88,8 +98,9 @@ def ensure_policy(connection: sqlite3.Connection, normalized: dict, *, now: floa
         "max_cost_per_attempt_micros=excluded.max_cost_per_attempt_micros,"
         "max_in_flight_total=excluded.max_in_flight_total,"
         "quota_group_limits_json=excluded.quota_group_limits_json,"
-        "route_limits_json=excluded.route_limits_json,"
-        "policy_snapshot_sha256=excluded.policy_snapshot_sha256,updated_at=excluded.updated_at",
+        "route_limits_json=excluded.route_limits_json,route_contracts_json=excluded.route_contracts_json,"
+        "policy_snapshot_sha256=excluded.policy_snapshot_sha256,updated_at=excluded.updated_at,"
+        "policy_revision=quick_scan_budget_policy.policy_revision+1",
         (
             normalized["policy_id"],
             normalized["policy_version"],
@@ -102,11 +113,79 @@ def ensure_policy(connection: sqlite3.Connection, normalized: dict, *, now: floa
             normalized["max_in_flight_total"],
             normalized["group_limits_json"],
             normalized["route_limits_json"],
+            contracts,
             normalized["policy_snapshot_sha256"],
             now,
         ),
     )
     return normalized
+
+
+def current_budget_route(
+    connection: SQLiteReadConnection,
+    submitted: dict,
+    route_id: str,
+) -> sqlite3.Row:
+    """Compare the actual charged route with the active policy inside the ledger transaction."""
+    current: sqlite3.Row | None = connection.execute(
+        "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (submitted["policy_id"],)
+    ).fetchone()
+    if current is None:
+        raise BudgetAdmissionError.for_rule("budget_policy_not_configured")
+    if current["route_contracts_json"] is None:
+        if current["policy_snapshot_sha256"] != submitted["policy_snapshot_sha256"]:
+            raise BudgetAdmissionError.for_rule("budget_route_binding_unavailable")
+        contracts = submitted["route_contracts"]
+    else:
+        contracts = json.loads(current["route_contracts_json"])
+    actual = contracts.get(route_id)
+    claimed = submitted["route_contracts"].get(route_id)
+    if actual is None or claimed is None or actual["identity"] != claimed["identity"]:
+        raise BudgetAdmissionError.for_rule("budget_route_not_in_policy")
+    shared_terms = (
+        ("currency",)
+        if "external_tariff_sha256" in actual
+        else ("currency", "pricing_basis", "pricing_ref")
+    )
+    if actual != claimed or any(current[key] != submitted[key] for key in shared_terms):
+        raise BudgetAdmissionError.for_rule("budget_pricing_changed")
+    if actual.get("external_request_cap_micros", 0) > current["max_cost_per_attempt_micros"]:
+        raise BudgetAdmissionError.for_rule("budget_cost_limit")
+    return current
+
+
+def budget_totals(connection: SQLiteReadConnection, policy_id: str) -> sqlite3.Row:
+    """Use the same recorded charges and pending reservations for admission and reporting."""
+    row: sqlite3.Row = connection.execute(
+        "SELECT COALESCE(SUM(CASE WHEN status='settled' THEN actual_cost_micros ELSE 0 END),0) "
+        "AS spent,COALESCE(SUM(CASE WHEN status!='settled' THEN reserved_cost_micros ELSE 0 END),0) "
+        "AS reserved,COALESCE(SUM(request_counted),0) AS requests,"
+        "COALESCE(SUM(in_flight),0) AS in_flight,"
+        "SUM(CASE WHEN status IN ('response_unpriced','failure_unpriced','outcome_uncertain') "
+        "THEN 1 ELSE 0 END) AS unreconciled "
+        "FROM quick_scan_budget_attempt WHERE policy_id=?",
+        (policy_id,),
+    ).fetchone()
+    return row
+
+
+def active_capacity(
+    connection: SQLiteReadConnection,
+    policy_id: str,
+    quota_group: str,
+    route_id: str,
+    *,
+    supports_seals: bool = True,
+) -> tuple[int, int, int]:
+    """Read occupied slots after applying original stopped-process and task receipts."""
+    exclusion = STOPPED_ATTEMPT_PREDICATE if supports_seals else "0"
+    row = connection.execute(
+        "SELECT COUNT(*),COALESCE(SUM(quota_group=?),0),COALESCE(SUM(route_id=?),0) "
+        "FROM quick_scan_budget_attempt WHERE policy_id=? AND in_flight=1 "
+        f"AND NOT ({exclusion})",  # nosec B608 - constant native predicates only
+        (quota_group, route_id, policy_id),
+    ).fetchone()
+    return row[0], row[1], row[2]
 
 
 def reserve_attempt(
@@ -135,16 +214,12 @@ def reserve_attempt(
     model_requested = _safe_text(model_requested, "model_requested", maximum=200)
     quota_group = _safe_text(quota_group, "quota_group", maximum=200)
     policy_id = normalized_policy["policy_id"]
-    current = connection.execute(
-        "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (policy_id,)
-    ).fetchone()
-    if current is None:
-        raise BudgetAdmissionError.for_rule("budget_policy_not_configured")
-    if (
-        current["policy_version"] != normalized_policy["policy_version"]
-        or current["policy_snapshot_sha256"] != normalized_policy["policy_snapshot_sha256"]
-    ):
-        raise BudgetAdmissionError.for_rule("budget_policy_version_stale")
+    if connection.execute(
+        "SELECT 1 FROM quick_scan_budget_attempt WHERE budget_attempt_id=? OR work_attempt_id=?",
+        (budget_attempt_id, work_attempt_id),
+    ).fetchone():
+        raise WorkConflictError("budget attempt already reserved; inspect the original attempt")
+    current = current_budget_route(connection, normalized_policy, route_id)
     route_identity = normalized_policy["route_identity"].get(route_id)
     if route_identity != {
         "quota_group": quota_group,
@@ -155,7 +230,10 @@ def reserve_attempt(
     task = normalize_independent_task(independent_task)
     if task is not None and work_attempt_id is not None:
         raise BudgetAdmissionError.for_rule("research_continuation_cannot_bind_owner_work")
-    exclusion = continuation_exclusion(connection, policy_id, task)
+    bind_dispatch_task(connection, policy_id, task)
+    in_flight, group_active, route_active = active_capacity(
+        connection, policy_id, quota_group, route_id
+    )
     try:
         owner_projection = checks.owner_exposure(
             connection,
@@ -171,38 +249,13 @@ def reserve_attempt(
         )
     except ValueError as error:
         raise BudgetAdmissionError(str(error)) from error
-    extra_risk_hold = 0
-    extra_params: tuple = ()
-    if owner_projection is not None:
-        if task is not None:
-            raise BudgetAdmissionError.for_rule("owner_exposure_cannot_mix_research_task")
-        excluded = tuple(owner_projection["excluded_refs"])
-        exclusion = "0"
-        if excluded:
-            # Only '?' placeholders are built here; all ids stay bound params.
-            exclusion = "budget_attempt_id IN (" + ",".join("?" for _ in excluded) + ")"
-            extra_params = excluded
-    # Holds are conservative capacity reservations, never fabricated cash.
+    if owner_projection is not None and task is not None:
+        raise BudgetAdmissionError.for_rule("owner_exposure_cannot_mix_research_task")
     try:
         extra_risk_hold = checks.risk_hold(connection, policy_id)
     except ValueError as error:
         raise BudgetAdmissionError(str(error)) from error
-    unreconciled = connection.execute(
-        "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=? "  # nosec B608
-        "AND status IN ('response_unpriced','failure_unpriced','outcome_uncertain') "
-        f"AND NOT ({exclusion}) "
-        "AND budget_attempt_id NOT IN (SELECT budget_attempt_id FROM quick_scan_quota_proof)",
-        (policy_id, *extra_params),
-    ).fetchone()[0]
-    if unreconciled:
-        raise BudgetAdmissionError.for_rule("budget_reconciliation_required")
-    totals = connection.execute(
-        "SELECT COALESCE(SUM(CASE WHEN status='settled' THEN actual_cost_micros ELSE 0 END),0) "
-        "AS spent,COALESCE(SUM(CASE WHEN status!='settled' THEN reserved_cost_micros ELSE 0 END),0) "
-        "AS reserved,COALESCE(SUM(request_counted),0) AS requests "
-        "FROM quick_scan_budget_attempt WHERE policy_id=?",
-        (policy_id,),
-    ).fetchone()
+    totals = budget_totals(connection, policy_id)
     if (
         totals["spent"]
         + totals["reserved"]
@@ -214,34 +267,15 @@ def reserve_attempt(
     if totals["requests"] >= current["max_requests"]:
         raise BudgetAdmissionError.for_rule("budget_request_limit")
 
-    # Retained old unknowns keep their original in-flight capacity too.
-    # Only the reconciliation pause is narrowly excepted by owner policy.
-    capacity_exclusion = "0" if owner_projection is not None else exclusion
-    in_flight = connection.execute(
-        "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=? AND in_flight=1 "  # nosec B608
-        f"AND NOT ({capacity_exclusion})",
-        (policy_id,),
-    ).fetchone()[0]
+    # Retain actual in-flight capacity. A sealed stopped process may release its slot.
     if in_flight >= current["max_in_flight_total"]:
         raise BudgetAdmissionError.for_rule("dispatch_global_capacity_full")
     group_limits = json.loads(current["quota_group_limits_json"])
     route_limits = json.loads(current["route_limits_json"])
     if quota_group not in group_limits or route_id not in route_limits:
         raise BudgetAdmissionError.for_rule("budget_route_limit_missing")
-    group_active = connection.execute(
-        "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=? "  # nosec B608
-        "AND quota_group=? AND in_flight=1 "
-        f"AND NOT ({capacity_exclusion})",
-        (policy_id, quota_group),
-    ).fetchone()[0]
     if group_active >= group_limits[quota_group]:
         raise BudgetAdmissionError.for_rule("dispatch_quota_group_capacity_full")
-    route_active = connection.execute(
-        "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=? "  # nosec B608
-        "AND route_id=? AND in_flight=1 "
-        f"AND NOT ({capacity_exclusion})",
-        (policy_id, route_id),
-    ).fetchone()[0]
     if route_active >= route_limits[route_id]:
         raise BudgetAdmissionError.for_rule("dispatch_route_capacity_full")
     connection.execute(

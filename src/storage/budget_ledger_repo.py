@@ -15,6 +15,8 @@ from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import persist_response
 from src.storage.budget_journal import (
     ReservationChecks,
+    budget_totals,
+    current_budget_route,
     ensure_policy,
     record_outcome,
     reserve_attempt,
@@ -64,16 +66,7 @@ def read_budget_status(
     policy = read_budget_policy(connection, policy_id)
     if policy is None:
         raise KeyError("unknown budget policy")
-    totals = connection.execute(
-        "SELECT COALESCE(SUM(CASE WHEN status='settled' THEN actual_cost_micros ELSE 0 END),0) "
-        "AS spent,COALESCE(SUM(CASE WHEN status!='settled' THEN reserved_cost_micros ELSE 0 END),0) "
-        "AS reserved,COALESCE(SUM(request_counted),0) AS requests,"
-        "COALESCE(SUM(in_flight),0) AS in_flight,"
-        "SUM(CASE WHEN status IN ('response_unpriced','failure_unpriced','outcome_uncertain') "
-        "THEN 1 ELSE 0 END) AS unreconciled "
-        "FROM quick_scan_budget_attempt WHERE policy_id=?",
-        (policy_id,),
-    ).fetchone()
+    totals = budget_totals(connection, policy_id)
     result = {
         "policy_id": policy["policy_id"],
         "policy_version": policy["policy_version"],
@@ -144,25 +137,34 @@ class BudgetLedgerRepository:
         self.__now = now
         self.__checks = checks
 
-    def configure_quick_scan_budget(self, policy: dict) -> dict:
+    def configure_quick_scan_budget(self, policy: dict, *, update_existing: bool = True) -> dict:
         """Persist a secret-free budget/dispatch snapshot without resetting spend."""
         normalized = budget_policy_projection(policy)
         with self.__transaction() as connection:
-            return ensure_policy(connection, normalized, now=self.__now())
+            return ensure_policy(
+                connection, normalized, now=self.__now(), update_existing=update_existing
+            )
 
     def configure_prepaid_search_quota(
-        self, policy: dict, *, routes: list[dict], search_policy_sha256: str
+        self,
+        policy: dict,
+        *,
+        routes: list[dict],
+        search_policy_sha256: str,
+        update_existing: bool = True,
     ) -> None:
         """Commit the cash limits and the prepaid entitlement as one policy."""
         normalized = budget_policy_projection(policy)
         with self.__transaction() as connection:
-            registered_policy = ensure_policy(connection, normalized, now=self.__now())
-            configure_entitlements(
-                connection,
-                registered_policy,
-                routes=routes,
-                search_policy_sha256=search_policy_sha256,
-            )
+            ensure_policy(connection, normalized, now=self.__now(), update_existing=update_existing)
+            for route in routes:
+                current = current_budget_route(connection, normalized, route["route_id"])
+                configure_entitlements(
+                    connection,
+                    {**normalized, "policy_version": current["policy_version"]},
+                    routes=[route],
+                    search_policy_sha256=search_policy_sha256,
+                )
 
     def reserve_budget_attempt(
         self,
@@ -241,7 +243,7 @@ class BudgetLedgerRepository:
         cost_source_ref: Optional[str] = None,
         execution_receipt: Optional[dict] = None,
     ) -> dict:
-        """Record transport completion; unknown charges remain reserved and pause admission."""
+        """Record transport completion. An unknown charge retains its own reservation."""
         actual_micros = (
             None
             if actual_cost is None

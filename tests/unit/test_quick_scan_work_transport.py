@@ -16,7 +16,6 @@ from src.providers.llm_provider import LLMProvider
 from src.providers.llm_response_parser import LLMResponseParser
 from src.utils.llm_integration import OrderedSearchProviderCascade
 from src.utils.quick_scan_work_store import (
-    BudgetAdmissionError,
     QuickScanWorkStore,
     WorkConflictError,
 )
@@ -476,15 +475,19 @@ def test_late_response_receipt_is_retained_but_never_accepted_or_failed_over(
     assert budget["in_flight"] == 0
     assert budget["reserved_micros"] == 2_000_000
     assert budget["unreconciled_attempts"] == 1
-    with pytest.raises(BudgetAdmissionError, match="budget_reconciliation_required"):
-        store.reserve_budget_attempt(
-            policy,
-            budget_attempt_id="DISPATCH_AFTER_LATE_RESPONSE",
-            route_id="primary-route",
-            provider="primary",
-            model_requested="fixture-model",
-            quota_group="A",
-        )
+    store.reserve_budget_attempt(
+        policy,
+        budget_attempt_id="DISPATCH_AFTER_LATE_RESPONSE",
+        route_id="primary-route",
+        provider="primary",
+        model_requested="fixture-model",
+        quota_group="A",
+    )
+    after = store.get_quick_scan_budget_status(policy["policy_id"])
+    assert after["unreconciled_attempts"] == 1
+    assert after["reserved_micros"] == 4_000_000
+    assert session.post.call_count == 1
+
     if status_code == 200:
         store.note_late_receipt(
             work_id,
@@ -587,15 +590,18 @@ def test_cost_resolver_failure_after_http_success_keeps_reserve_and_releases_slo
     assert budget["reserved_micros"] == 2_000_000
     assert budget["in_flight"] == 0
     assert budget["unreconciled_attempts"] == 1
-    with pytest.raises(BudgetAdmissionError, match="budget_reconciliation_required"):
-        store.reserve_budget_attempt(
-            policy,
-            budget_attempt_id="DISPATCH_AFTER_COST_RESOLVER_FAILURE",
-            route_id="primary-route",
-            provider="primary",
-            model_requested="fixture-model",
-            quota_group="A",
-        )
+    store.reserve_budget_attempt(
+        policy,
+        budget_attempt_id="DISPATCH_AFTER_COST_RESOLVER_FAILURE",
+        route_id="primary-route",
+        provider="primary",
+        model_requested="fixture-model",
+        quota_group="A",
+    )
+    after = store.get_quick_scan_budget_status(policy["policy_id"])
+    assert after["unreconciled_attempts"] == 1
+    assert after["reserved_micros"] == 4_000_000
+    assert session.post.call_count == 1
 
 
 def test_explicit_format_repair_uses_second_durable_attempt_on_same_route(tmp_path, monkeypatch):

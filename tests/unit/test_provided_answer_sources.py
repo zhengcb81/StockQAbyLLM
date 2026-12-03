@@ -379,10 +379,9 @@ def test_v25_migration_keeps_old_intent_and_receipt_bytes(provided):
             "SELECT task_sha256,intent_sha256,native_attempt_id,request_payload_sha256,work_item_ids_json,binding_sha256 FROM quick_scan_research_intent"
         ).fetchall()
         responses = connection.execute("SELECT * FROM quick_scan_attempt_response").fetchall()
-        connection.execute(
-            "ALTER TABLE quick_scan_research_intent DROP COLUMN provided_context_json"
-        )
-        connection.execute("DROP TABLE quick_scan_research_visible_output_recovery")
+        from tests.c06_legacy_fixture import remove_c06_additions
+
+        remove_c06_additions(connection, after_version=25)
         connection.execute("PRAGMA user_version=25")
     from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
 
@@ -390,7 +389,9 @@ def test_v25_migration_keeps_old_intent_and_receipt_bytes(provided):
     assert view.get_item(f.work_id)["question_id"] == "IQS_01"
     upgraded = QuickScanWorkStore(f.store.path)
     with closing(upgraded._connect()) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 27
+        from src.utils.quick_scan_work_store import SCHEMA_VERSION
+
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert [
             tuple(r)
             for r in connection.execute(

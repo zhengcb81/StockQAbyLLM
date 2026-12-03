@@ -27,6 +27,7 @@ from src.storage.work_schema_control import DDL_V16_ADDITIONS as DDL_V16_ADDITIO
 from src.storage.work_schema_control import DDL_V17_ADDITIONS as DDL_V17_ADDITIONS
 from src.storage.work_schema_control import DDL_V18_ADDITIONS as DDL_V18_ADDITIONS
 from src.storage.work_schema_control import DDL_V19_ADDITIONS as DDL_V19_ADDITIONS
+from src.storage.work_schema_control import DDL_V28_ADDITIONS as DDL_V28_ADDITIONS
 from src.storage.work_schema_external import (
     DDL_V9_ADDITIONS,
     DDL_V10_ADDITIONS,
@@ -64,6 +65,24 @@ MCP_GUARD_V21 = MCP_GUARD_OLD.replace(
 
 
 DDL_V21_ADDITIONS = QUOTA_SCHEMA_V21 + (MCP_GUARD_V21,)
+
+# Readiness depends on the received protocol result. An unpriced HTTP receipt
+# continues to hold its full reservation in the existing cash ledger.
+DDL_V29_ADDITIONS = (MCP_GUARD_OLD.replace("AND b.status='settled'", "AND r.control_json!='null'"),)
+
+
+# Older policy rows can recover their route definitions from a matching
+# configuration. Every new reservation uses this same active spending policy.
+DDL_V30_ADDITIONS = (
+    "ALTER TABLE quick_scan_budget_policy ADD COLUMN route_contracts_json TEXT "
+    "CHECK(route_contracts_json IS NULL OR (json_valid(route_contracts_json) "
+    "AND json_type(route_contracts_json)='object'))",
+    """CREATE TRIGGER quick_scan_budget_route_revision BEFORE UPDATE OF route_contracts_json
+       ON quick_scan_budget_policy WHEN OLD.route_contracts_json IS NOT NULL
+       AND NEW.route_contracts_json IS NOT OLD.route_contracts_json
+       AND NEW.policy_revision != OLD.policy_revision + 1
+       BEGIN SELECT RAISE(ABORT,'budget route revision is stale'); END""",
+)
 
 
 # v25 is a table-copy migration, not an additive DDL release; the historical
@@ -106,12 +125,15 @@ _FRESH_SCHEMA = (
     + DDL_V18_ADDITIONS
     + DDL_V19_ADDITIONS
     + DDL_V20_ADDITIONS
-    + DDL_V21_ADDITIONS
+    + QUOTA_SCHEMA_V21
     + DDL_V22_ADDITIONS
     + DDL_V23_ADDITIONS
     + DDL_V24_ADDITIONS
     + DDL_V26_ADDITIONS
     + DDL_V27_ADDITIONS
+    + DDL_V28_ADDITIONS
+    + DDL_V29_ADDITIONS
+    + DDL_V30_ADDITIONS
 )
 
 
@@ -154,6 +176,9 @@ WORK_SCHEMA_PLAN = WorkSchemaPlan(
         ),
         26: DDL_V26_ADDITIONS,
         27: DDL_V27_ADDITIONS,
+        28: DDL_V28_ADDITIONS,
+        29: ("DROP TRIGGER quick_scan_mcp_search_insert_guard", *DDL_V29_ADDITIONS),
+        30: DDL_V30_ADDITIONS,
     },
 )
 

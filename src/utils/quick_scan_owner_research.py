@@ -105,10 +105,10 @@ def _original_endpoint_profile(ca_profile, native_profile, client):
 
 def _assert_recovery_original_route(owner_projection, work, client):
     """Bind a read-only recovery client to its frozen route, never a send route."""
-    if owner_projection.kind != "approved":
+    if owner_projection.kind not in {"registered", "approved"}:
         raise OwnerResearchRejected("approved_native_budget_route_required")
-    if owner_projection.request_protocol == "iqs.refresh_request/1.6.0":
-        targets = owner_projection.ordered_route_targets or ()
+    if owner_projection.ordered_route_targets is not None:
+        targets = owner_projection.ordered_route_targets
     else:
         legacy = owner_projection.legacy_route_target
         targets = (legacy,) if isinstance(legacy, Mapping) else ()

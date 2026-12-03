@@ -140,7 +140,7 @@ def test_unknown_control_never_receives_quota_proof_or_replays(tmp_path, monkeyp
         assert connection.execute("SELECT COUNT(*) FROM quick_scan_quota_proof").fetchone()[0] == 0
 
 
-def test_legacy_unpriced_behavior_is_unchanged(tmp_path, monkeypatch):
+def test_cash_only_control_retains_cash_and_can_advance(tmp_path, monkeypatch):
     args, req, _, _ = _mcp_fixture(tmp_path, monkeypatch)
     store = args["store"]
     stage = _stage(args, req, "initialize")
@@ -150,8 +150,8 @@ def test_legacy_unpriced_behavior_is_unchanged(tmp_path, monkeypatch):
         receipt=_control_receipt(stage),
         control={"protocol_version": "2025-03-26", "session_id": None},
     )
-    with pytest.raises(BudgetAdmissionError):
-        _stage(args, req, "initialized")
+    assert _stage(args, req, "initialized")["send_required"]
+    assert store.get_quick_scan_budget_status("q09-fixture")["reserved_micros"] > 0
 
 
 @pytest.mark.parametrize(

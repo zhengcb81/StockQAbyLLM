@@ -83,10 +83,16 @@ class _OwnerRefreshPort:
         else:
             requested = tuple(getattr(owner, "requested_question_ids", ()) or ())
             ordered = getattr(owner, "ordered_route_targets", None)
+        if approved and proof is None:
+            ordered = owner.ordered_route_targets
         work = copy.deepcopy(getattr(owner, "work", {}))
         deferred = copy.deepcopy(getattr(owner, "deferred", {}))
         return OwnerRefreshSnapshot(
-            kind="approved" if approved else "native",
+            kind=(
+                ("registered" if getattr(owner, "proof", None) is None else "approved")
+                if approved
+                else "native"
+            ),
             plan=copy.deepcopy(getattr(owner, "plan", {})),
             proof=proof,
             record=record,
@@ -182,6 +188,8 @@ class _OwnerRefreshPort:
                 if isinstance(question_id, str)
             )
             targets = getattr(owner, "ordered_route_targets", None)
+        if approved and getattr(owner, "proof", None) is None:
+            targets = owner.ordered_route_targets
         projected_targets = (
             None
             if targets is None
@@ -195,8 +203,13 @@ class _OwnerRefreshPort:
         policy = policy if isinstance(policy, dict) else {}
         qa_policy = policy.get("qa", {})
         qa_policy = qa_policy if isinstance(qa_policy, dict) else {}
-        legacy_route = None
-        if request_protocol != "iqs.refresh_request/1.6.0":
+        physical_route = (
+            (getattr(owner, "record", None) or {}).get("inputs", {}).get("original_route")
+        )
+        legacy_route = (
+            MappingProxyType(dict(physical_route)) if isinstance(physical_route, dict) else None
+        )
+        if request_protocol is not None and request_protocol != "iqs.refresh_request/1.6.0":
             legacy_route = MappingProxyType(
                 {
                     "route_id": qa_policy.get("route_id"),
@@ -224,7 +237,11 @@ class _OwnerRefreshPort:
             "anchor_version",
         )
         return OwnerRefreshRuntimeProjection(
-            kind="approved" if approved else "native",
+            kind=(
+                ("registered" if getattr(owner, "proof", None) is None else "approved")
+                if approved
+                else "native"
+            ),
             request_protocol=request_protocol if isinstance(request_protocol, str) else None,
             recovery_only=bool(getattr(owner, "recovery_only", False)),
             information_cutoff=plan.get("information_cutoff"),

@@ -264,15 +264,16 @@ class ContinuationTests(unittest.TestCase):
         self.assertEqual(unknown["status"], "outcome_uncertain")
         self.assertEqual(unknown["reserved_cost_micros"], 1000000)
 
-    def test_legacy_no_task_still_blocks_after_seal(self):
+    def test_distinct_ordinary_search_uses_remaining_budget_after_seal(self):
         self.admitted()
         slot = self.slots[17]
         before = self.store.get_quick_scan_budget_status(self.policy["policy_id"])
-        with self.assertRaises(Exception):
-            self.store.begin_external_search(
-                slot["work_item_id"], self.lease, policy=self.policy, **slot["request"]
-            )
-        self.assertEqual(before, self.store.get_quick_scan_budget_status(self.policy["policy_id"]))
+        new = self.store.begin_external_search(
+            slot["work_item_id"], self.lease, policy=self.policy, **slot["request"]
+        )
+        self.assertTrue(new["send_required"])
+        after = self.store.get_quick_scan_budget_status(self.policy["policy_id"])
+        self.assertEqual(before["requests"] + 1, after["requests"])
 
     def test_same_original_task_cannot_send(self):
         _, reg = self.admitted()

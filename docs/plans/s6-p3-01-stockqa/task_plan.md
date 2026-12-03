@@ -1,5 +1,9 @@
 # S6 P3-01 StockQA 只读账本边界
 
+## 2026-12-03 · SQA-G11 费用与原作业恢复
+
+预算作业由 StockQA 的 SQLite 账本独占。真实入口复现的一笔未知费用过去会阻断其他公司；修复后按已支出、原单占款和仍然活跃的并发槽位计算。原单恢复使用已有工作号、独立任务或已提供的执行号。重复打开同一单据不可获得第二个发送许可，另一次分析可以使用相同提示。已做的模型预算改动是整组候选。下一阶段在同一份验收矩阵中处理模型、原生搜索、预付搜索和 MCP，合流后才给 SQA-G11 整项记完成。独审和双平台发布进度见 [进度](progress.md)。
+
 ## SQA-G13 检索语言子项
 
 已验收并入 `master@6c8280764`。P3-01 其余范围及 G13 其它表示、摘要和预算条目继续按所属任务推进。[SQA-G13 检索语言交接](review/p3-r01/sqa-g13-locale/handoff.md)
@@ -271,3 +275,10 @@ Published `e596620aef37b4efebb14482a4214235dfa2ed62` includes the reviewed termi
 | Original read/replay and installed validation | Targeted native quota, MCP, history and repeat-send checks passed. | P3-01E installed proof remains with the separate owner. Complete the full installed entry and failure-replay matrix before declaring P3-01 complete. |
 
 The remaining closing work starts with external operation/use and continuation ownership. Feedback and native pack/publication can proceed on their own paths after defining ownership of shared callers. Recheck the legacy MCP metadata-size policy in the gate inventory. Exact independent B-01, B-02 and B-03, hosted CI and a released-owner cold composition close the card; the installed validation stays with P3-01E.
+
+### GR-01 服务端交付范围
+
+- [x] 原账本事务统一处理真实费用、可用槽位、费率归属与同一物理请求恢复。
+- [x] 普通、打包、共享、原任务恢复与封存使用已部署输入和已登记的物理工作；旧首次登记与既有登记状态读取保留至 Stage 2 消费者切换后一起删除。
+- [x] 以真实归档和隔离供应商传输验收；原始失败与修复后复验分别记入本仓进度。
+- [ ] 总控完成服务端合流、托管 CI 和发布后暂停。消费者迁移留在下一阶段。

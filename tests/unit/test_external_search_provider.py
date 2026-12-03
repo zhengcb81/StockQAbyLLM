@@ -438,9 +438,11 @@ def test_a_self_consistent_journal_query_outside_the_frozen_policy_sends_zero_ht
     session.request.assert_not_called()
 
 
-def test_actual_usage_over_the_verified_bound_is_charged_but_not_reusable(tmp_path, monkeypatch):
+def test_actual_usage_over_the_verified_bound_is_charged_and_replayed_without_sending(
+    tmp_path, monkeypatch
+):
     from src.utils.quick_scan_cost_resolver import ExternalSearchCostResolver
-    from src.utils.quick_scan_work_store import BudgetAdmissionError, Lease
+    from src.utils.quick_scan_work_store import Lease
 
     policy, provider = _execution_provider(tmp_path, monkeypatch)
     permit, plan = _execution_permit(tmp_path, policy)
@@ -464,17 +466,17 @@ def test_actual_usage_over_the_verified_bound_is_charged_but_not_reusable(tmp_pa
         cost_source_ref=price["source_ref"],
     )
     assert saved["budget"]["actual_cost_micros"] == 9000
-    with pytest.raises(BudgetAdmissionError, match="external_pricing_bound_exceeded"):
-        permit.budget_binding.store.begin_external_search(
-            saved["work_item_id"],
-            Lease(saved["lease_token"], saved["lease_epoch"]),
-            policy=permit.budget_binding.policy,
-            plan=plan,
-            route_id="brave-primary",
-            provider="tavily",
-            quota_group="search-brave",
-            adapter_version="stockqa.external_retrieval/1.0.0",
-            search_policy_sha256=policy.policy_sha256,
-            endpoint=provider.route["endpoint"],
-        )
+    replay = permit.budget_binding.store.begin_external_search(
+        saved["work_item_id"],
+        Lease(saved["lease_token"], saved["lease_epoch"]),
+        policy=permit.budget_binding.policy,
+        plan=plan,
+        route_id="brave-primary",
+        provider="tavily",
+        quota_group="search-brave",
+        adapter_version="stockqa.external_retrieval/1.0.0",
+        search_policy_sha256=policy.policy_sha256,
+        endpoint=provider.route["endpoint"],
+    )
+    assert not replay["send_required"] and replay["result"] == saved["result"]
     assert session.request.call_count == 1

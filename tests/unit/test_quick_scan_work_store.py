@@ -404,24 +404,20 @@ def test_schema_is_versioned_full_and_rejects_fake_or_extra_tables(tmp_path):
 
 
 def test_schema_v26_adds_paid_output_recovery_table_without_changing_work_rows(tmp_path):
-    import re
-
-    from src.utils.quick_scan_research_output import api_research_output_ddl_v27
+    from tests.c06_legacy_fixture import remove_c06_additions
 
     clock = [1_800_000_000.0]
     store = _store(tmp_path, clock)
     item = _created(store)
     before = store.get_item(item["work_item_id"])
     with closing(store._connect()) as connection, connection:
-        for statement in reversed(api_research_output_ddl_v27):
-            kind, name = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement).groups()
-            connection.execute("DROP " + kind + " IF EXISTS " + name)
+        remove_c06_additions(connection, after_version=26)
         connection.execute("PRAGMA user_version=26")
 
     reopened = QuickScanWorkStore(store.path, clock=lambda: clock[0])
     assert reopened.get_item(item["work_item_id"]) == before
     with closing(reopened._connect()) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 27
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert (
             connection.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' "
@@ -763,10 +759,8 @@ def _q10_reconstruct_old_schema(connection, version):
     the old receipt hash, then v8 side tables are removed. No old actual_model
     is derived from attempt.model_requested.
     """
-    # Remove schema18 event guards only in this explicit mutable legacy
-    # fixture, before lowering its version. Production history is untouched.
-    connection.execute("DROP TRIGGER quick_scan_work_event_no_update")
-    connection.execute("DROP TRIGGER quick_scan_work_event_no_delete")
+    from tests.c06_legacy_fixture import remove_c06_additions
+
     guard = connection.execute(
         "SELECT sql FROM sqlite_master WHERE name='answer_checkpoint_no_update'"
     ).fetchone()[0]
@@ -805,32 +799,10 @@ def _q10_reconstruct_old_schema(connection, version):
         )
         hashes[row["work_item_id"]] = digest
     connection.execute(guard)
-    # Reconstruct an actual old schema, including removal of later empty
-    # retrieval tables. Keeping them while lowering user_version is not v7.
+    # Use the same historical fixture for all post-v13 changes. Only the
+    # original v8-v13 objects and receipt encoding belong to this conversion.
+    remove_c06_additions(connection, after_version=13)
     for table in (
-        "quick_scan_owner_continuation_cell",  # schema24; synthetic legacy fixture only
-        "quick_scan_research_intent",
-        "quick_scan_research_turn",  # schema23 children before registration
-        "quick_scan_research_session",
-        "quick_scan_research_visible_output_recovery",  # schema27
-        "quick_scan_research_visible_output",  # schema23, synthetic rows only
-        "quick_scan_external_research_admission",  # schema22
-        "quick_scan_quota_proof",  # schema21, child tables first
-        "quick_scan_quota_reservation",
-        "quick_scan_quota_route",
-        "quick_scan_quota_account",
-        "quick_scan_research_budget_amendment",  # schema20, synthetic rows only
-        "quick_scan_uncertain_seal",
-        "quick_scan_research_attempt",
-        "quick_scan_research_task",
-        "quick_scan_owner_work_decision",  # schema19, not an old queue
-        "quick_scan_question_pack_outcome",  # schema17, child tables first
-        "quick_scan_question_pack_send",
-        "quick_scan_question_pack_member",
-        "quick_scan_question_pack",  # DROP also removes pack triggers/indexes
-        "quick_scan_refresh_admission",  # schema16 control metadata, not an old queue
-        "quick_scan_subject_send_receipt",  # schema15; also removes its triggers
-        "quick_scan_owner_refresh_binding",
         "quick_scan_mcp_search_binding",
         "quick_scan_mcp_result",
         "quick_scan_mcp_dispatch",

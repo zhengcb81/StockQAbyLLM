@@ -566,7 +566,6 @@ class ResearchChatSession:
         )
         if permit is None or permit.budget_binding is None:
             raise RuntimeError("research_send_permit_missing")
-        budget_binding = permit.budget_binding
         resolution = permit.model_resolution
         wire = http_client_manager.get_metered_sync_session()
         headers = {"Content-Type": "application/json"}
@@ -778,21 +777,9 @@ class ResearchChatSession:
         if usage is not None:
             self._input_used += observation["prompt_tokens"]
             self._output_used += observation["output_tokens_including_reasoning"]
-            independent_task = budget_binding.independent_task is not None
-            status = budget_binding.store.get_quick_scan_budget_status(
-                budget_binding.policy["policy_id"],
-                **({"include_isolation": True} if independent_task else {}),
-            )
-            self._blocked = (
-                status[
-                    (
-                        "blocking_unreconciled_attempts"
-                        if independent_task
-                        else "unreconciled_attempts"
-                    )
-                ]
-                > 0
-            )
+            # This response and its usage are durable. The next step acquires
+            # its own reservation; unpaid invoices for other work stay in the ledger.
+            self._blocked = False
         result = {
             "protocol": "stockqa.research-step/1.0.0",
             "content": content,

@@ -432,6 +432,8 @@ def _budget_policy_projection(policy: object) -> dict:
         group_limits[group_id] = limit
     route_limits = {}
     route_identity = {}
+    external_metering = {}
+    route_contracts = {}
     for route in routes:
         if not isinstance(route, dict):
             raise ValueError("invalid route projection")
@@ -446,6 +448,17 @@ def _budget_policy_projection(policy: object) -> dict:
         ):
             raise ValueError("invalid route concurrency limit or quota group")
         route_limits[route_id] = route_limit
+        if "external_metering" in route:
+            terms = route["external_metering"]
+            if not isinstance(terms, dict) or set(terms) != {"pricing_ref", "max_usage_units"}:
+                raise ValueError("invalid external route metering")
+            maximum = terms["max_usage_units"]
+            if maximum is not None and (type(maximum) is not int or maximum < 0):
+                raise ValueError("invalid external usage bound")
+            external_metering[route_id] = {
+                "pricing_ref": _safe_text(terms["pricing_ref"], "pricing_ref", maximum=300),
+                "max_usage_units": maximum,
+            }
         route_identity[route_id] = {
             "quota_group": group_id,
             "provider_config_ref": _safe_text(
@@ -453,7 +466,21 @@ def _budget_policy_projection(policy: object) -> dict:
             ),
             "model": _safe_text(route.get("model"), "model", maximum=200),
         }
-    snapshot = {
+        contract: dict[str, Any] = {"identity": route_identity[route_id]}
+        if route_id in external_metering:
+            contract["metering"] = external_metering[route_id]
+        if "external_request_cap_micros" in route:
+            per_request_cap = route["external_request_cap_micros"]
+            if type(per_request_cap) is not int or per_request_cap < 0:
+                raise ValueError("invalid external request cost bound")
+            contract["external_request_cap_micros"] = per_request_cap
+        tariff = route.get("external_tariff_sha256")
+        if tariff is not None:
+            if not isinstance(tariff, str) or re.fullmatch(r"[0-9a-f]{64}", tariff) is None:
+                raise ValueError("invalid external tariff fingerprint")
+            contract["external_tariff_sha256"] = tariff
+        route_contracts[route_id] = contract
+    snapshot: dict[str, Any] = {
         "policy_id": policy_id,
         "policy_version": policy_version,
         "budget": {
@@ -479,7 +506,15 @@ def _budget_policy_projection(policy: object) -> dict:
             for route_id in route_limits
         ],
     }
-    canonical = json.dumps(snapshot, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+
+    def snapshot_sha256() -> str:
+        canonical = json.dumps(snapshot, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    legacy_metering_snapshot = snapshot_sha256() if external_metering else None
+    for route_snapshot in snapshot["routes"]:
+        if route_snapshot["id"] in external_metering:
+            route_snapshot["external_metering"] = external_metering[route_snapshot["id"]]
     return {
         "policy_id": policy_id,
         "policy_version": policy_version,
@@ -495,7 +530,10 @@ def _budget_policy_projection(policy: object) -> dict:
         "group_limits_json": json.dumps(group_limits, sort_keys=True, separators=(",", ":")),
         "route_limits_json": json.dumps(route_limits, sort_keys=True, separators=(",", ":")),
         "route_identity": route_identity,
-        "policy_snapshot_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        "external_metering": external_metering,
+        "route_contracts": route_contracts,
+        "policy_snapshot_sha256": snapshot_sha256(),
+        "legacy_metering_snapshot_sha256": legacy_metering_snapshot,
     }
 
 

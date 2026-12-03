@@ -1,7 +1,7 @@
 """Canonical early SQL schema and version identifiers for the original work ledger."""
 
-SCHEMA_VERSION = 27
-READ_ONLY_SCHEMA_VERSIONS = frozenset({18, 22, 23, 24, 25, SCHEMA_VERSION})
+SCHEMA_VERSION = 30
+READ_ONLY_SCHEMA_VERSIONS = frozenset({18, 22, 23, 24, 25, 27, 28, 29, SCHEMA_VERSION})
 
 
 DDL_V1 = (

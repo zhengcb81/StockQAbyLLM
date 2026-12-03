@@ -1,7 +1,7 @@
 """Publish an existing native safe research response; never send or settle HTTP.
 
-The fixed owner work-decision authority grants this distinct purpose. No caller
-answer body, generation lease renewal, search proof or fee correction is taken.
+Recover the original task, SDK response, subject and work from their owner.
+Legacy confirmed publications retain their existing receipt and consumer.
 """
 
 from __future__ import annotations
@@ -9,15 +9,13 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import sqlite3
 import uuid
 from contextlib import closing
-from dataclasses import asdict
 from datetime import datetime, timezone
+from pathlib import Path
 
 from src.storage import research_checkpoint_repo
 from src.storage.attempt_repo import read_final_checkpoint_response
-from src.storage.budget_ledger_repo import validate_original_decision_policy
 from src.storage.research_delivery_authority import (
     require_checkpoint_publisher,
 )
@@ -39,7 +37,6 @@ from .quick_scan_known_outcome_journal import (
     derive_original_physical_receipt,
 )
 from .quick_scan_result_outbox import (
-    canonical_bytes,
     canonical_sha256,
     strict_json_loads,
 )
@@ -65,7 +62,7 @@ def _task(bundle):
         raise ValueError("saved_research_company_task_contract_invalid") from error
 
 
-def _derive(store, connection, bundle, sdk_id, key):
+def _derive(store, connection, bundle, sdk_id, key, *, reuse_saved=False):
     from importlib import import_module
 
     company_api = import_module("iqs_company_agent_lab.api")
@@ -111,6 +108,7 @@ def _derive(store, connection, bundle, sdk_id, key):
     )
     bodies = {a["question_id"]: a for a in validation["answers"]}
     members = []
+    saved_key = None
     for qid in selected:
         body = bodies[qid]
         if (
@@ -131,8 +129,6 @@ def _derive(store, connection, bundle, sdk_id, key):
                 item["generation"],
             ),
         ).fetchone()
-        if later:
-            _reject("generation_superseded")
         attempts = connection.execute(
             "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC",
             (item["work_item_id"],),
@@ -172,13 +168,17 @@ def _derive(store, connection, bundle, sdk_id, key):
             "SELECT * FROM answer_checkpoint WHERE work_item_id=?",
             (item["work_item_id"],),
         ).fetchone()
+        if later and (cp is None or not reuse_saved):
+            _reject("generation_superseded")
         if cp is None:
             if item["status"] not in {"uncertain", "leased"}:
                 _reject("unpublished_work_state_required")
-            if item["status"] == "leased" and item["lease_expires_at"] is None:
-                _reject("lease_state_invalid")
-            if item["status"] == "leased" and item["lease_expires_at"] > store.now():
-                _reject("active_generation_lease_not_publication")
+            if item["status"] == "leased":
+                if item["lease_expires_at"] is None:
+                    _reject("lease_state_invalid")
+                now = store.current_time() if isinstance(store, ReadOnlyWorkView) else store.now()
+                if item["lease_expires_at"] > now:
+                    _reject("active_generation_lease_not_publication")
             if connection.execute(
                 "SELECT 1 FROM quick_scan_result_delivery WHERE work_item_id=?",
                 (item["work_item_id"],),
@@ -186,11 +186,18 @@ def _derive(store, connection, bundle, sdk_id, key):
                 _reject("existing_delivery_without_checkpoint")
         else:
             saved = strict_json_loads(cp["payload_json"])
+            previous_key = saved.get("publication", {}).get("request", {}).get("idempotency_key")
             if (
                 cp["checkpoint_schema_version"] != 3
-                or saved.get("publication", {}).get("request", {}).get("idempotency_key") != key
+                or not isinstance(previous_key, str)
+                or not previous_key
+                or saved_key is not None
+                and previous_key != saved_key
+                or not reuse_saved
+                and previous_key != key
             ):
                 _reject("checkpoint_conflict")
+            saved_key = previous_key
             if item["status"] not in {"result_ready", "delivered"}:
                 _reject("published_work_state_invalid")
         members.append(
@@ -239,7 +246,7 @@ def _derive(store, connection, bundle, sdk_id, key):
         purpose=PURPOSE,
         work_item_id=members[0]["item"]["work_item_id"],
         attempt_id=members[0]["attempt"]["attempt_id"],
-        idempotency_key=key,
+        idempotency_key=saved_key or key,
         physical=members[0]["physical"],
         publication=publication,
     )
@@ -252,23 +259,293 @@ def _derive(store, connection, bundle, sdk_id, key):
     )
 
 
-def derive_publication(store, bundle, *, sdk_id, idempotency_key):
+def derive_publication(store, bundle, *, sdk_id, idempotency_key, reuse_saved=False):
     inspection_transaction = getattr(store, "inspection_transaction", None)
     if callable(inspection_transaction):
         with inspection_transaction() as connection:
-            return _derive(store, connection, bundle, sdk_id, idempotency_key)
+            return _derive(
+                store,
+                connection,
+                bundle,
+                sdk_id,
+                idempotency_key,
+                reuse_saved=reuse_saved,
+            )
     with closing(store.connect()) as connection:
         connection.execute("BEGIN")
         try:
-            return _derive(store, connection, bundle, sdk_id, idempotency_key)
+            return _derive(
+                store,
+                connection,
+                bundle,
+                sdk_id,
+                idempotency_key,
+                reuse_saved=reuse_saved,
+            )
         finally:
             connection.rollback()
 
 
-def publish_saved_research(
-    store, bundle, *, sdk_id, idempotency_key, owner_authority, c06_authority
+def _original_authority_path(task_path, reference):
+    original = Path(reference["path"])
+    if ".." in original.parts or (original.anchor and not original.is_absolute()):
+        _reject("original_input_location_invalid")
+    path = task_path.parent / original
+    if original.is_absolute() or path.exists():
+        return path
+    # Historical cold sessions keep the original native inputs in the bundle
+    # directory recorded by their run configuration.
+    config = strict_json_loads((task_path.parent.parent / "run-config.json").read_bytes())
+    return Path(config["bundle"]) / "authority.json"
+
+
+def _original_c06_authority(task, *, authority_file, task_path):
+    from .quick_scan_c06_authority import load_c06_authority
+
+    reference = task["raw"]["native_inputs"]["authority.json"]
+    if task_path is not None:
+        authority_file = _original_authority_path(task_path, reference)
+    if not isinstance(authority_file, (str, Path)):
+        _reject("original_authority_file_required")
+    authority = load_c06_authority(authority_file)
+    if authority["authority_sha256"] != reference["sha256"]:
+        _reject("original_c06_authority_required")
+    return authority
+
+
+def _workspace_deployment(workspace, source_path):
+    import stat
+
+    if workspace is None:
+        _reject("publication_workspace_required")
+    config_root = workspace.absolute() / "config"
+    path = Path(source_path)
+    if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(config_root):
+        _reject("publication_deployment_outside_workspace_config")
+    for entry in (path, *path.parents):
+        info = entry.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & getattr(
+            stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
+        ):
+            _reject("publication_deployment_redirected")
+        if entry == path and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1):
+            _reject("publication_deployment_redirected")
+    return path
+
+
+def apply_saved_research_inspection(ledger, inspection_path, workspace):
+    from .quick_scan_refresh_inspect_cli import read
+
+    inspected = read(inspection_path)
+    if inspected.get("protocol") != "stockwiki.work_decision_inspection/1.3.0":
+        _reject("publication_source_required")
+    source = inspected.get("publication_source")
+    if not isinstance(source, dict) or set(source) != {"task_bundle", "deployment_config"}:
+        _reject("publication_source_required")
+    ref = source["task_bundle"]
+    if not isinstance(ref, dict) or set(ref) != {"path", "sha256"}:
+        _reject("original_bundle_reference_invalid")
+    request = inspected["request"]["decision_request"]
+    if request.get("kind") != KIND:
+        _reject("original_intent_invalid")
+    public = request["publication"]
+    if ref["sha256"] != public["task_bundle_sha256"]:
+        _reject("original_bundle_bytes_changed")
+    task_path = Path(ref["path"])
+    if not task_path.is_absolute():
+        _reject("original_bundle_reference_invalid")
+    deployment_path = _workspace_deployment(workspace, source["deployment_config"])
+    return _apply_saved_task(
+        ledger,
+        task_path,
+        deployment_path,
+        public["native_sdk_id"],
+        request["idempotency_key"],
+        expected_request=request,
+    )
+
+
+def apply_saved_research_intent(ledger, intent_path, task_path, deployment_path):
+    from .quick_scan_refresh_inspect_cli import read
+
+    if not intent_path or not task_path:
+        _reject("original_task_and_ledger_required")
+    intent = read(intent_path)
+    if set(intent) != {"kind", "sdk_id", "idempotency_key"} or intent.get("kind") != KIND:
+        _reject("original_intent_invalid")
+    return _apply_saved_task(
+        ledger, task_path, deployment_path, intent["sdk_id"], intent["idempotency_key"]
+    )
+
+
+def _archived_publication(reader, bundle, sdk_id):
+    if not isinstance(bundle, bytes):
+        _reject("original_bundle_bytes_required")
+    task = strict_json_loads(bundle)
+    task_sha = canonical_sha256(task["raw"])
+    with ReadOnlyWorkView(reader.path).inspection_transaction() as connection:
+        intents = research_intent_hashes_for_sdk(connection, task_sha, sdk_id)
+        if len(intents) != 1:
+            return None
+        original = read_original_intent_response(connection, task_sha, intents[0])
+        if not original or not original["native_receipt"]:
+            return None
+        view = ReadOnlyWorkView.from_transaction(reader.path, connection)
+        stored = {}
+        for work_id in original["work_item_ids"]:
+            checkpoint = view.get_answer_checkpoint(work_id, allow_research=True)
+            delivery = view.get_result_delivery(work_id) if checkpoint is not None else None
+            if (
+                not checkpoint
+                or checkpoint["checkpoint_schema_version"] != 3
+                or not delivery
+                or not delivery.get("package")
+            ):
+                return None
+            stored[work_id] = (checkpoint["payload"], delivery["package_id"])
+        if not stored:
+            return None
+        proof = next(iter(stored.values()))[0]["publication"]
+        request = proof["request"]
+        source = request["publication"]
+        ordered = [member["work_item_id"] for member in source["members"]]
+        if (
+            source["task_sha256"] != task_sha
+            or source["task_bundle_sha256"] != hashlib.sha256(bundle).hexdigest()
+            or source["native_sdk_id"] != sdk_id
+            or source["native_intent_sha256"] != intents[0]
+            or sorted(ordered) != original["work_item_ids"]
+            or any(payload["publication"] != proof for payload, _ in stored.values())
+        ):
+            _reject("immutable_publication_conflict")
+        members = [
+            {
+                "subject_dispatch_receipt": view.get_subject_dispatch_receipt(member["attempt_id"]),
+            }
+            for member in source["members"]
+        ]
+        receipt = _publication_receipt(
+            request,
+            ordered,
+            [stored[wid][1] for wid in ordered],
+            proof.get("grant", {}).get("confirmation_id"),
+        )
+        return {"request": request, "task": task, "members": members, "receipt": receipt}
+
+
+def _apply_saved_task(
+    ledger, task_path, deployment_path, sdk_id, action_key, *, expected_request=None
 ):
+    if not ledger.is_file():
+        _reject("original_task_and_ledger_required")
+    return _publish_native_source(
+        ReadOnlyWorkView(ledger),
+        task_path.read_bytes(),
+        sdk_id,
+        action_key,
+        task_path=task_path,
+        deployment_path=deployment_path,
+        expected_request=expected_request,
+    )
+
+
+def _publish_native_source(
+    reader,
+    bundle,
+    sdk_id,
+    action_key,
+    *,
+    task_path=None,
+    deployment_path=None,
+    authority_file=None,
+    expected_request=None,
+    writer=None,
+):
+    from .quick_scan_work_store import QuickScanWorkStore
+
+    value = _read_publication(
+        reader,
+        bundle,
+        sdk_id,
+        action_key,
+        expected_request=expected_request,
+        deployment=deployment_path,
+    )
+    authority = _original_c06_authority(
+        value["task"], authority_file=authority_file, task_path=task_path
+    )
+    if "receipt" in value:
+        return value["receipt"]
+    if writer is None:
+        writer = QuickScanWorkStore(reader.path, create=False)
+    return _publish_original(writer, bundle, value, authority, None)
+
+
+def _read_publication(
+    reader, bundle, sdk_id, action_key, *, expected_request=None, deployment=None
+):
+    """Resolve the same recorded work for both inspection and local publication."""
+    from .quick_scan_refresh_inspect_cli import read
+
+    if not isinstance(action_key, str) or not action_key or len(action_key) > 160:
+        _reject("action_key_invalid")
+    if (
+        expected_request is not None
+        and hashlib.sha256(bundle).hexdigest()
+        != expected_request["publication"]["task_bundle_sha256"]
+    ):
+        _reject("original_bundle_bytes_changed")
+    archive = _archived_publication(reader, bundle, sdk_id)
+    if archive is not None:
+        prior = {**archive["request"], "idempotency_key": action_key}
+        if expected_request is None or expected_request == prior:
+            return archive
+        # A new validation may calculate a new evidence-board epoch for the same bytes.
+        # Verify that claim with the selected component, keeping the stored receipt intact.
+        current_epoch = expected_request["publication"]["evidence_epoch_sha256"]
+        if expected_request != {
+            **prior,
+            "publication": {**prior["publication"], "evidence_epoch_sha256": current_epoch},
+        }:
+            _reject("executor_original_request_mismatch")
+    if deployment is not None:
+        native_dependencies(read(deployment) if isinstance(deployment, Path) else deployment)
+    before = derive_publication(
+        reader, bundle, sdk_id=sdk_id, idempotency_key=action_key, reuse_saved=True
+    )
+    if expected_request is not None and expected_request != {
+        **before["request"],
+        "idempotency_key": action_key,
+    }:
+        _reject("executor_original_request_mismatch")
+    return archive if archive is not None else before
+
+
+def publish_saved_research(
+    store, bundle, *, sdk_id, idempotency_key, owner_authority=None, c06_authority=None
+):
+    if owner_authority is None:
+        return _publish_native_source(
+            store, bundle, sdk_id, idempotency_key, authority_file=c06_authority, writer=store
+        )
     before = derive_publication(store, bundle, sdk_id=sdk_id, idempotency_key=idempotency_key)
+    return _publish_original(store, bundle, before, c06_authority, owner_authority)
+
+
+def _publication_receipt(request, work_item_ids, package_ids, confirmation_id):
+    return dict(
+        package_ids=package_ids,
+        protocol="stockqa.saved_research_publication_receipt/1.0.0",
+        work_item_ids=work_item_ids,
+        request_sha256=canonical_sha256(request),
+        confirmation_id=confirmation_id,
+        API_requests=0,
+        formal_search_checkpoint_created=False,
+    )
+
+
+def _publish_original(store, bundle, before, c06_authority, owner_authority):
+    request = before["request"]
     if (
         not isinstance(c06_authority, dict)
         or c06_authority.get("authority_sha256")
@@ -276,14 +553,34 @@ def publish_saved_research(
     ):
         _reject("original_c06_authority_required")
     now = store.now()
-    grant = _authorize(owner_authority, before["request"], now)
+    grant = _authorize(owner_authority, request, now) if owner_authority is not None else None
+    publication = (
+        {"request": request, "grant": grant}
+        if grant is not None
+        else research_checkpoint_repo.native_publication_proof(request)
+    )
     with store.transaction() as con:
-        current = _derive(store, con, bundle, sdk_id, idempotency_key)
-        if current["request"] != before["request"]:
-            _reject("source_changed_before_commit")
-        if _authorize(owner_authority, current["request"], store.now()) != grant:
+        current = _derive(
+            store,
+            con,
+            bundle,
+            request["publication"]["native_sdk_id"],
+            request["idempotency_key"],
+            reuse_saved=owner_authority is None,
+        )
+        if current["request"] != request:
+            # A concurrent publication of these identical inputs owns the first action key.
+            if grant is not None or current["request"] != {
+                **request,
+                "idempotency_key": current["request"]["idempotency_key"],
+            }:
+                _reject("source_changed_before_commit")
+            request = current["request"]
+            publication = research_checkpoint_repo.native_publication_proof(request)
+        if grant is not None and _authorize(owner_authority, request, store.now()) != grant:
             _reject("publisher_changed_before_commit")
         saved = []
+        confirmation_id = grant["confirmation_id"] if grant is not None else None
         for m in current["members"]:
             item = m["item"]
             wid = item["work_item_id"]
@@ -292,8 +589,13 @@ def publish_saved_research(
             ).fetchone()
             if existing is not None:
                 old = json.loads(existing["payload_json"])
-                if old.get("publication") != dict(request=current["request"], grant=grant):
+                original = old["publication"]
+                if original.get("request") != request or (
+                    grant is not None and original != publication
+                ):
                     _reject("immutable_publication_conflict")
+                if "grant" in original:
+                    confirmation_id = original["grant"]["confirmation_id"]
                 saved.append(wid)
                 continue
             response = read_final_checkpoint_response(
@@ -308,7 +610,7 @@ def publish_saved_research(
                 answer=m["normalized_answer"],
                 provenance=_provenance(m, current["native_receipt"], response),
                 checkpointed_at=now,
-                publication=dict(request=current["request"], grant=grant),
+                publication=publication,
             )
             side = store.prepare_standard_inputs(
                 question_id=item["question_id"],
@@ -362,7 +664,7 @@ def publish_saved_research(
             if missing or package is None:
                 _reject("complete_publication_package_unavailable")
             delivered = store.get_result_delivery(wid)
-            if delivered is not None and delivered["state"] == "delivered":
+            if delivered is not None and delivered.get("package") is not None:
                 if delivered["package"] != package:
                     _reject("published_delivery_conflict")
                 packages.append(delivered["package_id"])
@@ -373,25 +675,18 @@ def publish_saved_research(
                 publisher_authority=owner_authority,
                 preauthorized_grant=grant,
             )
-            store.bind_result_delivery_consumer(
-                wid,
-                dict(
-                    component="StockWiki",
-                    namespace="quick_scan",
-                    store_id=grant["owner_store_id"],
-                ),
-                source_ref="native-owner-confirmation:" + grant["confirmation_id"],
-            )
+            if grant is not None:
+                store.bind_result_delivery_consumer(
+                    wid,
+                    dict(
+                        component="StockWiki",
+                        namespace="quick_scan",
+                        store_id=grant["owner_store_id"],
+                    ),
+                    source_ref="native-owner-confirmation:" + grant["confirmation_id"],
+                )
             packages.append(outbox["package_id"])
-        return dict(
-            package_ids=packages,
-            protocol="stockqa.saved_research_publication_receipt/1.0.0",
-            work_item_ids=saved,
-            request_sha256=canonical_sha256(current["request"]),
-            confirmation_id=grant["confirmation_id"],
-            API_requests=0,
-            formal_search_checkpoint_created=False,
-        )
+        return _publication_receipt(current["request"], saved, packages, confirmation_id)
 
 
 def require_publisher(store, connection, work_item_id, authority, *, preauthorized_grant=None):
@@ -406,31 +701,32 @@ def require_publisher(store, connection, work_item_id, authority, *, preauthoriz
 
 
 def derive_publication_inspection(path, intent, *, policy, task_path, deployment):
-    native_dependencies(deployment)
-    view = ReadOnlyWorkView(path)
-    task_bundle = task_path.read_bytes()
-    with view.inspection_transaction() as connection:
-        value = _derive(view, connection, task_bundle, intent["sdk_id"], intent["idempotency_key"])
-        return _publication_inspection(connection, value, value["request"], policy=policy)
+    value = _read_publication(
+        ReadOnlyWorkView(path),
+        task_path.read_bytes(),
+        intent["sdk_id"],
+        intent["idempotency_key"],
+        deployment=deployment,
+    )
+    return _publication_inspection(
+        value, {**value["request"], "idempotency_key": intent["idempotency_key"]}
+    )
 
 
 def inspect_publication(path, request, *, policy, task_bundle, deployment=None):
-    if deployment is not None:
-        native_dependencies(deployment)
-    view = ReadOnlyWorkView(path)
-    pub = request.get("publication", {})
-    with view.inspection_transaction() as connection:
-        value = _derive(
-            view, connection, task_bundle, pub.get("native_sdk_id"), request.get("idempotency_key")
-        )
-        return _publication_inspection(connection, value, request, policy=policy)
+    value = _read_publication(
+        ReadOnlyWorkView(path),
+        task_bundle,
+        request["publication"]["native_sdk_id"],
+        request["idempotency_key"],
+        expected_request=request,
+        deployment=deployment,
+    )
+    return _publication_inspection(value, request)
 
 
-def _publication_inspection(connection, value, request, *, policy):
-    if value["request"] != request:
-        _reject("executor_original_request_mismatch")
-    for member in value["members"]:
-        validate_original_decision_policy(connection, policy, member["physical"])
+def _publication_inspection(value, request):
+    """Return the verified original decision with its actual dispatch receipts."""
     return dict(
         protocol="stockqa.work_decision_inspection/1.2.0",
         request=copy.deepcopy(request),

@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from src.config.quick_scan_external_values import validate_external_hash
-from src.core.quick_scan_external_match import external_usage_accounted
 from src.interfaces.json_fields import canonical_external_json, strict_search_json
 
 PROTOCOL_VERSION = "2025-03-26"
@@ -83,8 +82,7 @@ def validate_control_response(value: Any, stage: str, receipt: dict) -> dict | N
 def is_mcp_stage_ready(record: dict, now: float) -> bool:
     result = record["result"]
     return bool(
-        external_usage_accounted(record)
-        and result is not None
+        result is not None
         and not result["late"]
         and result["control"] is not None
         and result["receipt"]["outcome"] == "response_available"

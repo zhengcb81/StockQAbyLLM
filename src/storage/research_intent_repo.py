@@ -149,6 +149,38 @@ def research_intent_hashes_for_sdk(
     return tuple(row[0] for row in rows)
 
 
+def original_task_work_ids(connection: SQLiteReadConnection, task_sha256: str) -> tuple[str, ...]:
+    """Read the original task's physical members, including starts without a response."""
+    import json
+    from hashlib import sha256
+
+    intents = connection.execute(
+        "SELECT intent_sha256 FROM quick_scan_research_intent WHERE task_sha256=?",
+        (task_sha256,),
+    )
+    work_ids: dict[str, None] = {}
+    for row in intents:
+        original = read_original_intent_response(connection, task_sha256, row[0])
+        if original is None:
+            raise ValueError("original_task_intent_missing")
+        work_ids.update(dict.fromkeys(original["work_item_ids"]))
+    sessions = connection.execute(
+        "SELECT work_item_id,registration_json,registration_sha256 FROM quick_scan_research_session "
+        "WHERE json_extract(registration_json,'$.task_sha256')=?",
+        (task_sha256,),
+    )
+    for row in sessions:
+        record = json.loads(row[1])
+        if (
+            sha256(row[1].encode("utf8")).hexdigest() != row[2]
+            or record["work_item_id"] != row[0]
+            or record["task_sha256"] != task_sha256
+        ):
+            raise ValueError("original_task_work_binding_changed")
+        work_ids[row[0]] = None
+    return tuple(work_ids)
+
+
 def research_intent_links_for_attempt(
     connection: SQLiteReadConnection,
     attempt_id: str,

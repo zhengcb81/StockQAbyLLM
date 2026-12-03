@@ -105,25 +105,36 @@ def register_task(connection: sqlite3.Connection, policy_id: str, task: dict) ->
     )
 
 
-def continuation_exclusion(
+# A verified stopped process releases its slot while retaining the original cash reservation.
+STOPPED_ATTEMPT_PREDICATE = (
+    "budget_attempt_id IN (SELECT s.budget_attempt_id FROM quick_scan_uncertain_seal s "
+    "JOIN quick_scan_budget_attempt b USING(budget_attempt_id) "
+    "WHERE b.work_attempt_id IS NULL AND b.status='outcome_uncertain' "
+    "AND b.actual_cost_micros IS NULL AND b.http_status_code IS NULL)"
+)
+
+
+def bind_dispatch_task(
     connection: sqlite3.Connection, policy_id: str, task: Optional[dict]
-) -> str:
-    """Validate all unresolved requests; return SQL exclusion for this dispatch."""
-    if task is None:
-        return "0"
-    register_task(connection, policy_id, task)
-    sealed_task = connection.execute(
-        "SELECT 1 FROM quick_scan_uncertain_seal WHERE policy_id=? AND task_id=?",
-        (policy_id, task["task_id"]),
-    ).fetchone()
-    if sealed_task:
-        raise BudgetAdmissionError.for_rule("research_task_sealed_no_retry")
-    return (
-        "budget_attempt_id IN (SELECT s.budget_attempt_id FROM quick_scan_uncertain_seal s "
-        "JOIN quick_scan_budget_attempt b USING(budget_attempt_id) "
-        "WHERE b.work_attempt_id IS NULL AND b.status='outcome_uncertain' "
-        "AND b.actual_cost_micros IS NULL AND b.http_status_code IS NULL)"
-    )
+) -> None:
+    """Bind this new physical dispatch to its original task and reject replay."""
+    if task is not None:
+        register_task(connection, policy_id, task)
+        sealed_task = connection.execute(
+            "SELECT 1 FROM quick_scan_uncertain_seal WHERE policy_id=? AND task_id=?",
+            (policy_id, task["task_id"]),
+        ).fetchone()
+        if sealed_task:
+            raise BudgetAdmissionError.for_rule("research_task_sealed_no_retry")
+        pending = connection.execute(
+            "SELECT 1 FROM quick_scan_research_attempt a "
+            "JOIN quick_scan_budget_attempt b USING (budget_attempt_id) "
+            "WHERE a.policy_id=? AND a.task_id=? "
+            "AND b.status IN ('in_flight','outcome_uncertain') LIMIT 1",
+            (policy_id, task["task_id"]),
+        ).fetchone()
+        if pending:
+            raise BudgetAdmissionError.for_rule("research_task_outcome_pending")
 
 
 def seal_uncertain(store, budget_attempt_id: str, *, source_task: dict, audit: dict) -> dict:
@@ -205,14 +216,18 @@ def seal_uncertain(store, budget_attempt_id: str, *, source_task: dict, audit: d
 
 
 def amend_research_budget(
-    store, *, old_policy: dict, new_policy: dict, expected_policy_snapshot_sha256: str, audit: dict
+    store,
+    *,
+    old_policy: dict,
+    new_policy: dict,
+    expected_policy_snapshot_sha256: str,
+    audit: dict,
+    configure_policy,
 ) -> dict:
     """Explicit append-only reviewed policy expansion; never edits any attempt.
 
-    Both full policies must reproduce the native projection. Only this isolated
-    API can advance the policy over retained sealed unknowns; configure keeps
-    its original active/unreconciled guard. Audit is caller-reviewed evidence,
-    not a substitute for a production owner authority.
+    The original immutable amendment is replayable by its original input hash.
+    Changes to active caps and route terms use the same policy writer as ordinary configuration.
     """
     old = budget_policy_projection(old_policy)
     new = budget_policy_projection(new_policy)
@@ -281,8 +296,14 @@ def amend_research_budget(
     def canonical(value):
         return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
-    old_json, new_json, audit_json = canonical(old), canonical(new), canonical(audit)
-    amendment_id = "AMEND_" + hashlib.sha256(canonical([old, new, audit]).encode()).hexdigest()
+    # This historical receipt format predates per-route metering projections.
+    # The snapshot hash inside it still binds the complete submitted policy.
+    derived = {"route_contracts", "external_metering", "legacy_metering_snapshot_sha256"}
+    original = [
+        {k: v for k, v in projection.items() if k not in derived} for projection in (old, new)
+    ]
+    old_json, new_json, audit_json = (canonical(value) for value in (*original, audit))
+    amendment_id = "AMEND_" + hashlib.sha256(canonical([*original, audit]).encode()).hexdigest()
     with store.transaction() as connection:
         current = connection.execute(
             "SELECT * FROM quick_scan_budget_policy WHERE policy_id=?", (old["policy_id"],)
@@ -300,7 +321,7 @@ def amend_research_budget(
             return dict(previous)
         columns = {
             key: ("quota_group_limits_json" if key == "group_limits_json" else key)
-            for key in old
+            for key in original[0]
             if key != "route_identity"
         }
         if any(current[column] != old[key] for key, column in columns.items()):
@@ -331,13 +352,7 @@ def amend_research_budget(
                 store.now(),
             ),
         )
-        assignments = ",".join(column + "=?" for column in columns.values())
-        connection.execute(
-            "UPDATE quick_scan_budget_policy SET "  # nosec B608
-            + assignments
-            + ",updated_at=? WHERE policy_id=?",
-            tuple(new[key] for key in columns) + (store.now(), old["policy_id"]),
-        )
+        configure_policy(connection, new, now=store.now(), update_existing=True)
         return dict(
             connection.execute(
                 "SELECT * FROM quick_scan_research_budget_amendment WHERE amendment_id=?",

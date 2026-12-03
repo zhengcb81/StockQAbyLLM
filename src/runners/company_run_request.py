@@ -40,6 +40,7 @@ class CompanyRunRequest:
     work_lease_seconds: float
     shared_company_config: Optional[str]
     shared_company_recovery_only: bool
+    native_source: Any = None
 
 
 def draft_company_run_request(
@@ -67,6 +68,7 @@ def draft_company_run_request(
     work_lease_seconds: float = 600.0,
     shared_company_config: Optional[str] = None,
     shared_company_recovery_only: bool = False,
+    native_source=None,
 ) -> CompanyRunRequest:
     """Assemble the explicit request value in the public entry's original order."""
     generation: SearchGenerationOptions = {}
@@ -97,6 +99,7 @@ def draft_company_run_request(
         work_lease_seconds=work_lease_seconds,
         shared_company_config=shared_company_config,
         shared_company_recovery_only=shared_company_recovery_only,
+        native_source=native_source,
     )
 
 

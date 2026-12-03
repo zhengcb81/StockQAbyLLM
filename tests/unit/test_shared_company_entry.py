@@ -698,14 +698,12 @@ def test_partial_export_is_not_published_and_resumes_original_checkpoint(
     assert calls == ["execute", "resume", "finalize", "finalize"]
 
 
-def test_shared_runner_requires_original_approval_before_reading_config_or_creating_clients(
-    tmp_path, monkeypatch
-):
+def test_shared_runner_requires_original_task_before_creating_clients(tmp_path, monkeypatch):
     from src.runners.llm_runner import LLMRunner
 
     monkeypatch.chdir(tmp_path)
     runner = LLMRunner()
-    with pytest.raises(ValueError, match="original_approved_single_company"):
+    with pytest.raises(ValueError, match="shared_company_original_task_required"):
         runner.run(company="Synthetic issuer", shared_company_config=str(tmp_path / "missing.json"))
     assert not list(tmp_path.glob("*.sqlite"))
 
@@ -717,6 +715,19 @@ def test_shared_received_recovery_uses_original_single_entry_without_new_spend(
 
     monkeypatch.chdir(tmp_path)
     calls = []
+    paths = {
+        "manifest": tmp_path / "manifest.json",
+        "identity_snapshot": tmp_path / "identity.json",
+        "questions": tmp_path / "questions.json",
+        "c06_authority": tmp_path / "authority.json",
+        "owner_config": tmp_path / "owner-config.json",
+    }
+    originals = {path.name: b"{}" for path in paths.values()}
+    monkeypatch.setattr("src.utils.quick_scan_refresh_admission.safe_read", lambda *_: {})
+    monkeypatch.setattr(
+        "src.utils.quick_scan_refresh_admission.locate_execution_inputs",
+        lambda *a, **k: ({"entity_id": "E1"}, paths, originals, {}),
+    )
     monkeypatch.setattr(module, "load_identity_snapshot", lambda *a, **k: {"original": True})
     runner = module.LLMRunner()
     monkeypatch.setattr(runner, "_run_single_company", lambda **kwargs: calls.append(kwargs) or 0)
@@ -725,13 +736,8 @@ def test_shared_received_recovery_uses_original_single_entry_without_new_spend(
             company="Synthetic issuer",
             entity_id="E1",
             require_search=True,
-            config="questions.json",
-            identity_snapshot="identity.json",
-            question_manifest="manifest.json",
-            c06_authority="authority.json",
-            owner_refresh_config="owner.json",
+            native_task_bundle="task.json",
             refresh_admission_config="admission.json",
-            refresh_confirmation_id="original",
             seal_deliveries=True,
             recover_checkpoints=True,
             shared_company_config="shared.json",

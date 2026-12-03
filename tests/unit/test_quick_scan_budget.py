@@ -13,7 +13,6 @@ from src.providers.llm_client import AsyncLLMClient, LLMClient
 from src.utils.quick_scan_work_store import (
     SCHEMA_VERSION,
     BudgetAdmissionError,
-    BudgetPolicyConflict,
     QuickScanWorkStore,
     WorkConflictError,
 )
@@ -206,7 +205,7 @@ def test_unknown_timeout_retains_cost_and_slot_until_reconciliation(tmp_path):
     assert status["reserved_micros"] == 2_000_000
     assert status["in_flight"] == 1
     assert status["requests"] == 1
-    with pytest.raises(BudgetAdmissionError, match="budget_reconciliation_required"):
+    with pytest.raises(BudgetAdmissionError, match="dispatch_route_capacity_full"):
         _reserve(store, policy, "DISPATCH_no_blind_retry")
 
     store.reconcile_budget_attempt(
@@ -222,7 +221,7 @@ def test_unknown_timeout_retains_cost_and_slot_until_reconciliation(tmp_path):
     _reserve(store, policy, "DISPATCH_after_reconciliation")
 
 
-def test_success_with_unknown_actual_cost_releases_slot_but_pauses_new_dispatch(
+def test_success_with_unknown_actual_cost_retains_money_and_frees_the_route(
     tmp_path,
 ):
     store = QuickScanWorkStore(tmp_path / "budget.sqlite")
@@ -236,8 +235,8 @@ def test_success_with_unknown_actual_cost_releases_slot_but_pauses_new_dispatch(
     assert status["reserved_micros"] == 2_000_000
     assert status["in_flight"] == 0
     assert status["unreconciled_attempts"] == 1
-    with pytest.raises(BudgetAdmissionError, match="budget_reconciliation_required"):
-        _reserve(store, policy, "DISPATCH_paused")
+    second = _reserve(store, policy, "DISPATCH_independent")
+    assert second["reserved_cost_micros"] == 2_000_000
 
     store.reconcile_budget_attempt(
         "DISPATCH_unpriced",
@@ -245,7 +244,7 @@ def test_success_with_unknown_actual_cost_releases_slot_but_pauses_new_dispatch(
         actual_cost=0,
         cost_source_ref="verified-zero-charge-fixture",
     )
-    _reserve(store, policy, "DISPATCH_resumed")
+    _reserve(store, policy, "DISPATCH_resumed", "route-b1")
 
 
 @pytest.mark.parametrize(
@@ -441,7 +440,7 @@ def test_v3_migration_preserves_settlement_and_marks_legacy_outcome_unverifiable
         )
 
 
-def test_policy_version_upgrade_keeps_spend_request_count_and_cannot_change_in_flight(
+def test_policy_revision_applies_to_new_attempts_and_preserves_prior_fees(
     tmp_path,
 ):
     store = QuickScanWorkStore(tmp_path / "budget.sqlite")
@@ -468,10 +467,17 @@ def test_policy_version_upgrade_keeps_spend_request_count_and_cannot_change_in_f
     assert status["requests"] == 1
     _reserve(store, upgraded, "DISPATCH_v2")
 
-    with pytest.raises(BudgetPolicyConflict, match="active or unreconciled"):
-        store.configure_quick_scan_budget(
-            _policy(policy_version="q09-fixture@v3", model="fixture-a-v3")
-        )
+    prior = store.get_quick_scan_budget_status(first["policy_id"])
+    store.configure_quick_scan_budget(
+        _policy(policy_version="q09-fixture@v3", model="fixture-a-v3")
+    )
+    current = store.get_quick_scan_budget_status(first["policy_id"])
+    assert current["policy_version"] == "q09-fixture@v3"
+    assert (current["reserved_micros"], current["spent_micros"], current["requests"]) == (
+        prior["reserved_micros"],
+        prior["spent_micros"],
+        prior["requests"],
+    )
 
 
 def test_group_and_route_concurrency_limits_are_enforced_independently(tmp_path):

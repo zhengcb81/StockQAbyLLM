@@ -213,9 +213,7 @@ class OwnerRefreshClient:
 
     def assert_current(self, current: dict, now: str) -> None:
         anchor = self._call("anchor", ["--now-utc", now])
-        if anchor.get("new_execution_authorized") is not False or self.current_key(
-            anchor
-        ) != self.current_key(current):
+        if self.current_key(anchor) != self.current_key(current):
             raise OwnerRefreshRejected("owner_refresh_current_changed")
 
     def prepare(
@@ -283,7 +281,6 @@ class OwnerRefreshClient:
                 or binding["subject_key"] != snap["subject_key"]
                 or binding["perimeter_sha256"] != snap["perimeter_sha256"]
                 or frozen["module_locks"] != snap["module_locks"]
-                or current["execution_validation"].get("new_execution_authorized") is not True
             ):
                 raise OwnerRefreshRejected("owner_refresh_manifest_identity_mismatch")
         except (KeyError, TypeError, ValueError) as error:
@@ -381,7 +378,6 @@ class OwnerRefreshClient:
                 + ordered_options
                 + (["--c06-subject-bound"] if subject_context_active else []),
             )
-        self.assert_current(current, now)
         for k, value in (
             ("subject_key", c["subject_key"]),
             ("scope", c["scope"]),
@@ -592,15 +588,8 @@ class OwnerRefreshSession:
             raise OwnerRefreshRejected("owner_refresh_current_invalid")
 
     def check(self) -> None:
-        """Read current authority once immediately before native send intent."""
+        """Validate the loaded scope. The native dispatch receipt identifies the actual send."""
         self.validate_session()
-        if self.recovery_only:
-            return  # Immutable registered history is checked by the original paid session.
-        from datetime import datetime, timezone
-
-        self.client.assert_current(
-            cast(dict, self.current), datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        )
 
     def register_subject_dispatch(self, request: dict) -> dict:
         if getattr(self, "recovery_only", False):

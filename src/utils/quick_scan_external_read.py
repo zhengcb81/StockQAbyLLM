@@ -12,7 +12,7 @@ from src.core.quick_scan_external_match import (
     bind_external_candidate,
     external_identity_basis,
 )
-from src.interfaces.quick_scan_work_values import Lease, cost_to_micros
+from src.interfaces.quick_scan_work_values import Lease
 from src.storage.work_item_repo import assert_work_lease
 from src.utils.quick_scan_cost_resolver import ExternalSearchCostResolver
 from src.utils.quick_scan_evidence import build_evidence_package
@@ -116,18 +116,7 @@ def build_external_question_context(
         result = record["result"]
         if result["recorded_at"] > now:
             raise ValueError("external retrieval time is in the future")
-        price = resolver(result["receipt"])
-        if record.get("quota_accounting") is not None:
-            route = next(r for r in policy.routes if r["route_id"] == result["receipt"]["route_id"])
-            if "prepaid_quota" not in route:
-                raise ValueError("quota proof does not match frozen policy")
-        elif (
-            price is None
-            or result["charge"]["actual_cost_micros"]
-            != cost_to_micros(price["actual_cost"], "actual_cost", allow_zero=True)
-            or result["charge"]["cost_source_ref"] != price["source_ref"]
-        ):
-            raise ValueError("external pricing proof does not match the frozen policy")
+        resolver.verify_recorded_charge(record)
         records[query_id] = record
     candidates, retrievals = [], []
     origins: dict[tuple[str, str], dict[str, Any]] = {}

@@ -20,20 +20,21 @@ from tests.unit.test_quick_scan_refresh_admission import scope
     "arguments",
     [
         {"refresh_admission_config": "missing.json"},
-        {"refresh_confirmation_id": "rc1_" + "1" * 64},
         {"refresh_admission_config": "missing.json", "refresh_confirmation_id": "rc1_" + "1" * 64},
     ],
 )
-def test_incomplete_admission_arguments_fail_before_model_config(monkeypatch, arguments):
-    import src.runners.llm_runner as runner
-
-    monkeypatch.setattr(
-        runner, "LLMConfig", lambda *a, **k: pytest.fail("must not read model config")
+def test_unused_legacy_admission_options_do_not_prevent_an_ordinary_run(
+    monkeypatch, tmp_path, arguments
+):
+    monkeypatch.chdir(tmp_path)
+    runner = LLMRunner()
+    calls = []
+    monkeypatch.setattr(runner, "_run_single_company", lambda **kwargs: calls.append(kwargs) or 0)
+    assert (
+        runner.run(company="Synthetic", require_search=True, entity_id="ENT_SYNTHETIC", **arguments)
+        == 0
     )
-    with pytest.raises(ValueError):
-        LLMRunner().run(
-            company="Synthetic", require_search=True, entity_id="ENT_SYNTHETIC", **arguments
-        )
+    assert len(calls) == 1 and calls[0].get("native_source") is None
 
 
 def materials():
@@ -390,36 +391,26 @@ def test_legacy_executor_store_omission_keeps_default_path_contract(tmp_path):
         session.assert_executor_policy(tmp_path / "llm_apis.json", policy)
 
 
-def test_explicit_original_executor_store_does_not_bypass_confirmed_policy(tmp_path):
+def test_registered_runtime_uses_original_store_and_the_active_transaction_price(tmp_path):
+    from src.interfaces.quick_scan_work_values import BudgetAdmissionError
     from src.utils.quick_scan_work_store import QuickScanWorkStore
-    from tests.unit.test_quick_scan_budget import _policy
+    from tests.unit.test_quick_scan_budget import _policy, _reserve
 
     policy = _policy()
-    store = QuickScanWorkStore(tmp_path / "approved.sqlite")
+    store = QuickScanWorkStore(tmp_path / "original.sqlite")
+    store.configure_quick_scan_budget(policy)
     session = executor_policy_session(store, policy)
-    altered = copy.deepcopy(policy)
-    altered["budget"]["max_cost"] += 1
-    with pytest.raises(
-        AdmissionRejected, match="refresh_execution_confirmed_model_policy_required"
-    ):
-        session.assert_executor_policy(tmp_path / "llm_apis.json", altered, executor_store=store)
-
-
-def test_explicit_original_executor_store_keeps_live_policy_change_guard(tmp_path):
-    from src.utils.quick_scan_work_store import QuickScanWorkStore
-    from tests.unit.test_quick_scan_budget import _policy
-
-    policy = _policy()
-    store = QuickScanWorkStore(tmp_path / "approved.sqlite")
-    session = executor_policy_session(store, policy)
-    current = copy.deepcopy(policy)
+    current = _policy(policy_version="new", max_cost=2, max_cost_per_attempt=1, max_requests=1)
+    store.configure_quick_scan_budget(current)
     session.assert_executor_policy(
-        tmp_path / "llm_apis.json", policy, executor_store=store, policy_reader=lambda: current
+        tmp_path / "llm_apis.json",
+        policy,
+        executor_store=store,
+        policy_reader=lambda: pytest.fail("obsolete second approval"),
     )
-    session._policy_check()
-    current["routes"][0]["model"] = "different-model"
-    with pytest.raises(AdmissionRejected, match="refresh_execution_model_policy_changed"):
-        session._policy_check()
+    assert _reserve(store, policy, "first-real-request")["reserved_cost_micros"] == 1_000_000
+    with pytest.raises(BudgetAdmissionError, match="budget_request_limit"):
+        _reserve(store, policy, "second-request")
 
 
 def reactivated_session(tmp_path):
@@ -986,11 +977,6 @@ def test_received_recovery_runner_uses_original_inputs_before_model_spend_and_ge
         runner,
         "LLMConfig",
         lambda *a, **k: pytest.fail("no model configuration for 0API recovery"),
-    )
-    monkeypatch.setattr(
-        runner,
-        "_spend_authorization_preflight",
-        lambda *a: pytest.fail("no new spend for paid response"),
     )
 
     def diagnostic(path, **kwargs):

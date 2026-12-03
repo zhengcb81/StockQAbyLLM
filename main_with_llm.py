@@ -338,7 +338,10 @@ def main():
     parser.add_argument(
         "--refresh-admission-config",
         default=None,
-        help="原Q13已登记action的可信部署配置；必须与confirmation-id同时提供",
+        help="本机部署的原任务输入、工作账本与费率配置",
+    )
+    parser.add_argument(
+        "--native-task-bundle", help="已保存的原生任务包，用于选择原任务、主体及实际成员"
     )
     parser.add_argument(
         "--refresh-confirmation-id",
@@ -431,6 +434,11 @@ def main():
             search_policy=args.search_policy,
             owner_refresh_config=args.quick_scan_owner_config,
             refresh_admission_config=args.refresh_admission_config,
+            **(
+                {"native_task_bundle": args.native_task_bundle}
+                if args.native_task_bundle is not None
+                else {}
+            ),
             refresh_confirmation_id=args.refresh_confirmation_id,
             **(
                 {"shared_company_config": args.shared_company_config}

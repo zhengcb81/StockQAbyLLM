@@ -2,8 +2,7 @@
 
 The local caller supplies a trusted absolute ``--ledger`` path and a
 ``stockqa.delivery_scope_request/1.0.0`` JSON object on stdin. ``inspect``
-may read current work without a confirmation. ``receivers`` and ``export``
-require the original registered confirmation. Stdout always uses the
+reads native work; ``receivers`` and ``export`` use the same native coordinates. Stdout always uses the
 ``stockqa.delivery_scope_response/1.0.0`` JSON envelope after argv parsing.
 """
 
@@ -37,7 +36,9 @@ def _read_scope() -> tuple[str, dict[str, Any]]:
     required = {"entity_id", "question_ids"}
     if (
         not isinstance(scope, dict)
-        or not required <= scope.keys() <= required | {"scope_bindings", "confirmation_id"}
+        or not required
+        <= scope.keys()
+        <= required | {"scope_bindings", "confirmation_id", "work_item_ids"}
         or not isinstance(scope["entity_id"], str)
         or not scope["entity_id"]
         or not isinstance(scope["question_ids"], list)
@@ -48,10 +49,19 @@ def _read_scope() -> tuple[str, dict[str, Any]]:
         )
     ):
         raise ValueError("delivery_scope_request_invalid")
-    if ("confirmation_id" in scope or operation != "inspect") and (
-        not isinstance(scope.get("confirmation_id"), str) or not scope["confirmation_id"]
-    ):
-        raise ValueError("original_refresh_action_required")
+    if "work_item_ids" in scope:
+        work_ids = scope.pop("work_item_ids")
+        if (
+            not isinstance(work_ids, list)
+            or not work_ids
+            or any(not isinstance(value, str) or not value for value in work_ids)
+            or len(set(work_ids)) != len(work_ids)
+        ):
+            raise ValueError("original_work_scope_invalid")
+        scope["work_ids"] = work_ids
+    if "confirmation_id" in scope:
+        print("StockQA received a deprecated confirmation_id.", file=sys.stderr)
+        scope["historical_registration"] = scope.pop("confirmation_id")
     if operation == "inspect":
         scope["read_only_scope"] = True
     elif operation == "receivers":

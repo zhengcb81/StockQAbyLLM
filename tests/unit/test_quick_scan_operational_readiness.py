@@ -273,15 +273,11 @@ def test_delivery_uses_current_binding_and_ack_without_rescanning_answer_payload
 
 
 def test_old_schema_migration_still_audits_history_and_rolls_back_corruption(tmp_path):
-    import re
-
-    from src.utils.quick_scan_research_output import api_research_output_ddl_v27
+    from tests.c06_legacy_fixture import remove_c06_additions
 
     store = QuickScanWorkStore(tmp_path / "work.sqlite")
     with closing(sqlite3.connect(store.path)) as connection, connection:
-        for statement in reversed(api_research_output_ddl_v27):
-            kind, name = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement).groups()
-            connection.execute("DROP " + kind + " IF EXISTS " + name)
+        remove_c06_additions(connection, after_version=26)
         connection.execute("PRAGMA user_version=26")
         connection.execute(
             "INSERT INTO quick_scan_observation_context VALUES (?,?,?)", ("e" * 64, "{broken", 1.0)

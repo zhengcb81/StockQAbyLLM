@@ -1890,3 +1890,27 @@ def test_public_cli_loopback_search_and_model_resume_after_checkpoint_commit(tmp
     assert store.get_attempt_response(attempt_id) == physical
     assert store.get_quick_scan_budget_status("quick-scan-test-policy") == budget
     assert len(calls) == 2 and not (tmp_path / "network-attempts.jsonl").exists()
+
+
+@pytest.mark.parametrize("obsolete", [False, True])
+def test_native_ordinary_cli_dispatches_without_an_approval_file(monkeypatch, tmp_path, obsolete):
+    options = (
+        [
+            "--c06-authority",
+            str(tmp_path / "missing-owner.json"),
+            "--quick-scan-owner-config",
+            str(tmp_path / "missing-refresh.json"),
+            "--refresh-confirmation-id",
+            "expired",
+        ]
+        if obsolete
+        else []
+    )
+    result, output, provider = _invoke(
+        monkeypatch,
+        tmp_path,
+        extra_argv=options,
+        spend_authorization=tmp_path / "missing-spend.json" if obsolete else None,
+    )
+    assert result == 0 and output.is_file()
+    assert provider.post.call_count == 1

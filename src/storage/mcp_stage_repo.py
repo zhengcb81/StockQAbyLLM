@@ -18,7 +18,8 @@ from src.config.quick_scan_external_values import (
 from src.config.quick_scan_search_policy import EXTERNAL_ENDPOINTS
 from src.core.quick_scan_external_match import (
     MODEL_BUDGET_LABEL,
-    external_usage_accounted,
+    external_outcome_pending,
+    same_external_request,
 )
 from src.core.quick_scan_mcp_protocol import (
     STAGES,
@@ -41,7 +42,11 @@ from src.interfaces.quick_scan_work_values import (
     validate_transport_text,
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
-from src.storage.budget_journal import ensure_policy, record_outcome
+from src.storage.budget_journal import (
+    current_budget_route,
+    ensure_policy,
+    record_outcome,
+)
 from src.storage.prepaid_quota_repo import projection, record_tx, reserve_tx
 from src.storage.sqlite_engine import open_owned_read_snapshot
 from src.storage.work_item_repo import assert_work_lease, read_work_item
@@ -219,20 +224,13 @@ def validate_tables(connection: SQLiteReadConnection) -> None:
         read_record(connection, row)
 
 
-def assert_no_unknown_scope(connection: SQLiteReadConnection, context: dict) -> None:
-    item = context["work_fingerprint"]
+def assert_no_pending_control(connection: SQLiteReadConnection, context: dict) -> None:
     for row in connection.execute(
-        "SELECT s.* FROM quick_scan_mcp_stage s JOIN work_item w USING(work_item_id) WHERE w.entity_id=? AND w.scope=? AND w.scope_id=?",
-        (item["entity_id"], item["scope"], item["scope_id"]),
+        "SELECT * FROM quick_scan_mcp_stage WHERE work_item_id=?", (context["work_item_id"],)
     ):
         record = read_record(connection, row)
-        terminal = connection.execute(
-            "SELECT terminal_outcome FROM quick_scan_budget_terminal WHERE budget_attempt_id=?",
-            (record["budget_attempt_id"],),
-        ).fetchone()
-        if not external_usage_accounted(record) or (
-            record.get("quota_accounting") is None
-            and (terminal is None or terminal[0] == "unknown")
+        if external_outcome_pending(record) and same_external_request(
+            record["plan"], context["plan"]
         ):
             raise BudgetAdmissionError.for_rule("mcp_control_unresolved")
 
@@ -302,11 +300,7 @@ class McpStageRepository:
                 record = read_record(connection, previous)
                 if can_resume_unsent_external_operation(record, work_item_id, lease):
                     return {**record, "send_required": True}
-                if (
-                    not external_usage_accounted(record)
-                    or record["result"] is None
-                    or record["result"]["receipt"]["outcome"] == "unknown"
-                ):
+                if external_outcome_pending(record):
                     raise BudgetAdmissionError.for_rule("mcp_control_unresolved")
                 if now >= record["result"]["recorded_at"] + record["plan"]["ttl_seconds"]:
                     raise BudgetAdmissionError.for_rule("mcp_control_stale_generation_required")
@@ -323,7 +317,11 @@ class McpStageRepository:
                 if parent is None or not is_mcp_stage_ready(parent, now):
                     raise BudgetAdmissionError.for_rule("mcp_parent_not_ready")
             assert_scope_resolved(connection, context)
-            normalized = ensure_policy(connection, normalized, now=now)
+            ensure_policy(connection, normalized, now=now)
+            current = current_budget_route(connection, normalized, context["route"]["route_id"])
+            context["budget"].update(
+                {key: current[key] for key in ("policy_version", "policy_snapshot_sha256")}
+            )
             stage_id = "MCP_" + digest_external_json({"sequence_key": sequence_key, "stage": stage})
             budget_id = "DISPATCH_" + digest_external_json({"mcp_stage": stage_id})
             meta = {

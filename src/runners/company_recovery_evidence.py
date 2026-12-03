@@ -7,9 +7,7 @@ established interfaces:
   readonly-recovery decision. The shared document is read by the entry itself,
   between the lease admission and the controls admission, exactly like the
   original inline order.
-* ``original_scope_preflight`` — the approved scope's question selection and
-  the zero-dispatch spend block record (a bounded refusal, never an invented
-  dispatch).
+* ``select_original_questions`` — the registered scope's question selection.
 * ``recover_original_shared_company_answers`` — the saved-result branch: it
   constructs its results through the original ledger's saved records and the
   existing ordered-route and hydration interfaces, protecting the original
@@ -68,12 +66,14 @@ def read_original_execution_evidence(
     approved_session = None
     approved_snapshot = None
     recovery_store = None
-    if request.refresh_admission_config is not None:
+    if request.native_source is not None:
         if runtime_authority is None or runtime_authority.get("schema_version") != "3.0.0":
             raise ValueError("approved refresh requires complete authority3/context2")
         approved_runtime = prepare_runtime_execution(
             request.refresh_admission_config,
             request.refresh_confirmation_id,
+            located=request.native_source,
+            provider=request.provider,
             recovery_only=request.shared_company_recovery_only,
             allow_unknown_only=request.shared_company_recovery_only,
             input_paths={
@@ -104,44 +104,15 @@ def read_original_execution_evidence(
     )
 
 
-def original_scope_preflight(
-    evidence: OriginalExecutionEvidence,
-    request: CompanyRunRequest,
-    questions: List[Any],
-    *,
-    spend_authorization_preflight: Callable[[Optional[str]], Optional[str]],
-    record_execution_failure: Callable[..., Dict[str, Any]],
-) -> Optional[int]:
-    """Filter the approved scope and record a blocked dispatch before any send."""
+def select_original_questions(evidence: OriginalExecutionEvidence, questions: List[Any]) -> None:
+    """Keep only the question IDs of the original registered work when replaying it."""
     if evidence.approved_snapshot is None:
-        return None
+        return
     selected = set(evidence.approved_snapshot.requested_question_ids)
     if not all(isinstance(question, Question) for question in questions):
         raise ValueError("owner_refresh_requires_stable_question_items")
     question_items = cast(List[Question], questions)
     questions[:] = [question for question in question_items if question.question_id in selected]
-    blocked = (
-        None
-        if request.shared_company_recovery_only
-        else spend_authorization_preflight(request.spend_authorization)
-    )
-    if blocked is None:
-        return None
-    record_execution_failure(None, ValueError(), stage="spend.preflight", refusal_code=blocked)
-    print(
-        json.dumps(
-            dict(
-                schema="stockqa.spend_preflight/1.0.0",
-                status="needs_configuration",
-                blocked=True,
-                reason=blocked,
-                confirmation_id=request.refresh_confirmation_id,
-                dispatch_started=False,
-                API_requests=0,
-            )
-        )
-    )
-    return 2
 
 
 def shared_recovery_report_state(
@@ -363,7 +334,8 @@ def publish_original_recovery_state(
         quick_scan_context=dict(
             entity_id=entity_id,
             company_name=company,
-            provider_name=registration.proof["owner_policy"]["qa"]["provider_config_ref"],
+            provider_name=(snapshot.legacy_route_target or {}).get("provider_config_ref")
+            or registration.plan.get("provider"),
             requested_model=registration.plan["model"],
             result_proof_port=result_proof,
         ),
