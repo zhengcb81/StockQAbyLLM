@@ -606,6 +606,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#2026-12-04-windows-stdout" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2026-12-04 · Windows 定向检查的 stdout 编码
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#2026-12-04-gr-01" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1243,6 +1254,8 @@
 
 
 <h1 id="s6-p3-01-stockqa">S6 P3-01 StockQA 进度<a class="headerlink" href="#s6-p3-01-stockqa" title="Permanent link">&para;</a></h1>
+<h2 id="2026-12-04-windows-stdout">2026-12-04 · Windows 定向检查的 stdout 编码<a class="headerlink" href="#2026-12-04-windows-stdout" title="Permanent link">&para;</a></h2>
+<p>正式全量通过后，普通 PR 的 Windows 作业在 pytest 27 分 04 秒后报 1 项失败、3,448 项通过。失败原因是子进程已经按 UTF-8 写出 JSON，普通检查的父进程按 Windows 默认代码页解码。正式入口设置过 UTF-8，所以两条入口对同一源码给出不同结果。按 GitHub 的 cp1252 父进程条件复现同样的 0x8F 解码错误，给冷读测试的子进程通信指定 UTF-8 后，同一用例约 9 秒通过。调整的是测试读写边界，不改生产、收费逻辑或发布检查范围。 <a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47430634000/job/145382840881">普通 PR Windows 日志</a></p>
 <h2 id="2026-12-04-gr-01">2026-12-04 · GR-01 服务端正式发布<a class="headerlink" href="#2026-12-04-gr-01" title="Permanent link">&para;</a></h2>
 <p>StockQA 正式批次已通过，Ubuntu 4,295 项、Windows 4,299 项，各另有 34 个子用例通过。独审通过后已合入 <code>master@e74c889080dc3e2fa5a4cf4a18cd54856f1f8bc9</code>。合并树与通过的 <code>af919270</code> 树 <code>8a678aede5135e59b922a8040894386f857bc0f0</code> 完全一致，沿用正式回执。 <a href="https://github.com/zhengcb81/StockQAbyLLM/pull/25">StockQA PR #25</a> · <a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47431173327">双平台验收</a></p>
 <p>StockQA 原生选题和原工作 ID 已通过公开入口验收。IQS 后续切换保留原任务冻结范围与真实缓存引用。已付归档复验 102 行费用无变更，零外部发送。正式回执复用至相同合并树。</p>
