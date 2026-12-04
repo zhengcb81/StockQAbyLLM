@@ -606,6 +606,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#gr-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GR-01 服务端发布已验收
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#gr-01-iqs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1113,7 +1124,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#gr-01" class="md-nav__link">
+  <a href="#gr-01_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         GR-01 服务端交付范围
@@ -1149,6 +1160,8 @@
 
 
 <h1 id="s6-p3-01-stockqa">S6 P3-01 StockQA 只读账本边界<a class="headerlink" href="#s6-p3-01-stockqa" title="Permanent link">&para;</a></h1>
+<h2 id="gr-01">GR-01 服务端发布已验收<a class="headerlink" href="#gr-01" title="Permanent link">&para;</a></h2>
+<p>正式主线为 <code>e74c8890</code>，发布回执与独审见 <a href="../progress/#2026-12-04--gr-01-服务端正式发布">进度</a>。原工作与付费归本仓。后续按 IQS、Dashboard 的公开接口切换和独审结果确认可以清除的旧服务端入口。</p>
 <h2 id="gr-01-iqs">GR-01 · IQS 选择与原工作绑定<a class="headerlink" href="#gr-01-iqs" title="Permanent link">&para;</a></h2>
 <p>在已有 StockQA 注册、运行和封存入口增加 <code>--native-work-selection</code>，与本仓部署定位及原问卷一起使用。注册按调用选定的题目有序返回工作 ID 或缓存引用，验证题目属于原主体，沿用现有路由与缓存规则。历史决策由本仓账本按原 work ID、decision ID 读取，只能作用于对应题目与实际目标。</p>
 <p>运行、恢复和封存用等长唯一的题目 ID、原工作 ID 列表一一对应。每条记录仍由原主体、题义、来源和代际绑定验证。已付结果读原账，新增发送才由实际派发者判断额度。</p>
@@ -1418,7 +1431,7 @@
 </tbody>
 </table>
 <p>The remaining closing work starts with external operation/use and continuation ownership. Feedback and native pack/publication can proceed on their own paths after defining ownership of shared callers. Recheck the legacy MCP metadata-size policy in the gate inventory. Exact independent B-01, B-02 and B-03, hosted CI and a released-owner cold composition close the card; the installed validation stays with P3-01E.</p>
-<h3 id="gr-01">GR-01 服务端交付范围<a class="headerlink" href="#gr-01" title="Permanent link">&para;</a></h3>
+<h3 id="gr-01_1">GR-01 服务端交付范围<a class="headerlink" href="#gr-01_1" title="Permanent link">&para;</a></h3>
 <ul>
 <li>[x] 原账本事务统一处理真实费用、可用槽位、费率归属与同一物理请求恢复。</li>
 <li>[x] 普通、打包、共享、原任务恢复与封存使用已部署输入和已登记的物理工作；旧首次登记与既有登记状态读取保留至 Stage 2 消费者切换后一起删除。</li>

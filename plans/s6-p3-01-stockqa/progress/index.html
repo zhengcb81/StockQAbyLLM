@@ -609,7 +609,7 @@
   <a href="#2026-12-04-gr-01" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2026-12-04 · GR-01 选题接线定向验收
+        2026-12-04 · GR-01 服务端正式发布
       
     </span>
   </a>
@@ -618,6 +618,17 @@
       
         <li class="md-nav__item">
   <a href="#2026-12-04-gr-01_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2026-12-04 · GR-01 选题接线定向验收
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2026-12-04-gr-01_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         2026-12-04 · GR-01 三项回归合批
@@ -1232,10 +1243,13 @@
 
 
 <h1 id="s6-p3-01-stockqa">S6 P3-01 StockQA 进度<a class="headerlink" href="#s6-p3-01-stockqa" title="Permanent link">&para;</a></h1>
-<h2 id="2026-12-04-gr-01">2026-12-04 · GR-01 选题接线定向验收<a class="headerlink" href="#2026-12-04-gr-01" title="Permanent link">&para;</a></h2>
+<h2 id="2026-12-04-gr-01">2026-12-04 · GR-01 服务端正式发布<a class="headerlink" href="#2026-12-04-gr-01" title="Permanent link">&para;</a></h2>
+<p>StockQA 正式批次已通过，Ubuntu 4,295 项、Windows 4,299 项，各另有 34 个子用例通过。独审通过后已合入 <code>master@e74c889080dc3e2fa5a4cf4a18cd54856f1f8bc9</code>。合并树与通过的 <code>af919270</code> 树 <code>8a678aede5135e59b922a8040894386f857bc0f0</code> 完全一致，沿用正式回执。 <a href="https://github.com/zhengcb81/StockQAbyLLM/pull/25">StockQA PR #25</a> · <a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47431173327">双平台验收</a></p>
+<p>StockQA 原生选题和原工作 ID 已通过公开入口验收。IQS 后续切换保留原任务冻结范围与真实缓存引用。已付归档复验 102 行费用无变更，零外部发送。正式回执复用至相同合并树。</p>
+<h2 id="2026-12-04-gr-01_1">2026-12-04 · GR-01 选题接线定向验收<a class="headerlink" href="#2026-12-04-gr-01_1" title="Permanent link">&para;</a></h2>
 <p>在 <code>cc84502</code> 后的独立工区落地原生选题。首次原样复现三项红灯并通过对应入口修好。组合定向 110 项通过，覆盖存档 CATL 102 行账本逐行相同、零网络、按题绑定原工作、错 ID、封存、混合缓存、非交互和模块边界。新增挂牌题不能被实体文档误接受，对照两项通过。缓存时钟保持原设置，主路径没有新的许可调用。</p>
 <p>此前 <code>cc84502</code> 的正式 Ubuntu 全量 4290 项通过、1 项失败。429 原故障和费用待核在 CLI 输出层应并存，已在同批补齐 <code>1281b69</code>，相关定向 19 项通过。合流后等待独审、推送和同版双平台正式全量。</p>
-<h2 id="2026-12-04-gr-01_1">2026-12-04 · GR-01 三项回归合批<a class="headerlink" href="#2026-12-04-gr-01_1" title="Permanent link">&para;</a></h2>
+<h2 id="2026-12-04-gr-01_2">2026-12-04 · GR-01 三项回归合批<a class="headerlink" href="#2026-12-04-gr-01_2" title="Permanent link">&para;</a></h2>
 <p>业务基线 <code>34c1d518</code>，CI 流程基线 <code>97684b63</code>。第一次定向 377 通过，4 项断言将供应商内部错误码当作公开投影字段。保留原异常、401、请求编号与原账，改用公开投影验证，并核对费用待定由原单触发。最终传输和原作业组合共 37 项通过，覆盖原生共享恢复的原工作 ID、102 行账目逐行不变及零外部请求。原任务及来源篡改反例一并通过。第一轮已通过的其他用例输入和实际实现未变。</p>
 <p>等待本候选独审和双平台发布全量。不以定向回归代替发布结果。</p>
 <h2 id="2026-12-03-sqa-g11">2026-12-03 · SQA-G11 预算切片候选<a class="headerlink" href="#2026-12-03-sqa-g11" title="Permanent link">&para;</a></h2>
