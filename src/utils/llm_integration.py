@@ -1727,9 +1727,8 @@ class OrderedSearchProviderCascade(SearchProvider):
             execution["route_id"] = route.get("id")
             result.metadata["execution"]["policy_version"] = self.policy_version
             result.metadata["execution"]["route_trace"] = [dict(item) for item in route_trace]
-            result.metadata["execution"]["dispatch_outcome"] = self._dispatch_outcome(
-                result, route_trace, sent_attempts
-            )
+            outcome = self._dispatch_outcome(result, route_trace, sent_attempts)
+            execution["dispatch_outcome"] = outcome
             if result.status == "error" and sent_attempts:
                 final_receipt = sent_attempts[-1]
                 for field_name in (
@@ -1746,6 +1745,10 @@ class OrderedSearchProviderCascade(SearchProvider):
                 ):
                     if final_receipt.get(field_name) is not None:
                         result.metadata["execution"][field_name] = final_receipt[field_name]
+            # A deferred dispatch is resumable. Preserve the last provider
+            # failure above while projecting the task status for consumers.
+            if outcome["state"] == "budget_deferred":
+                result.status = "insufficient_evidence"
             result.metadata["attempts"] = [
                 {
                     **attempt,

@@ -849,6 +849,8 @@ def test_q10_unpriced_refusal_keeps_original_charge_and_does_not_send_backup(
     session.post.assert_called_once()
     assert result.metadata["attempts"][0]["http_status_code"] == 401
     assert result.metadata["attempts"][0]["request_id"] == "req-401"
+    assert result.status == "insufficient_evidence"
+    assert result.metadata["execution"]["dispatch_outcome"]["state"] == "budget_deferred"
     assert result.metadata["execution"]["route_trace"][-1]["budget_reason"] == (
         "original_request_cost_pending"
     )
