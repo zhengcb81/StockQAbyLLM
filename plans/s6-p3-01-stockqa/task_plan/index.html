@@ -606,6 +606,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#2026-12-04" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2026-12-04 定向回归与发布批次
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#gr-01" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1160,12 +1171,19 @@
 
 
 <h1 id="s6-p3-01-stockqa">S6 P3-01 StockQA 只读账本边界<a class="headerlink" href="#s6-p3-01-stockqa" title="Permanent link">&para;</a></h1>
+<h2 id="2026-12-04">2026-12-04 定向回归与发布批次<a class="headerlink" href="#2026-12-04" title="Permanent link">&para;</a></h2>
+<p><a href="https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布">总控验证与发布规则</a>约定各仓独立验收和总控的公开接口验收范围。以下是 StockQA 的执行入口。</p>
+<ul>
+<li>普通改动先验证受影响模块的基本用例、原失败和直接受影响的公开消费者。首次以目标分支为基线，返工对照最近已验证候选，只补实际变化和失败组。基线、源码、公开接口、测试夹具或工具链变化时，重验对应范围。仅更新 PWF 的改动核对差异和链接。本地对已提交候选用 <code>python .github/scripts/ci_scope.py test --base &lt;对照候选&gt;</code>，必要时用重复的 <code>--target</code> 指定原失败或直接消费者节点，也可用 <code>python -m pytest -q &lt;用例节点&gt;</code> 直接跑精确回归。防重复派发重点查 <code>tests/integration/test_quick_scan_cli.py</code> 和 <code>tests/unit/test_quick_scan_work_decision_inspection.py</code>，从公开命令同时核对原 401 或 429、退出状态、原工作 ID、实际发送次数和费用行。选题登记、读回或封存协议变化时，加测 IQS 对同一题集和已付原工作的消费。</li>
+<li>冻结候选统一做一次正式发布全量，沿用本仓的双平台覆盖。同一有效源码、测试、依赖、工具链、平台和相关对端输入的完整成功回执，可以覆盖其中的普通检查、源码树等价的并线和纯文档更新。无法匹配时按实际缺口补验。失败或取消的结果留作排查记录。正式入口为 <a href="../../../.github/workflows/ci.yml">CI 手动工作流</a>的 <code>checks_mode=default</code>，由 <code>tools.stockqa_release_tests</code> 跑 Ubuntu 和 Windows。保留当次实际版本、平台、用例清单、执行回执、运行链接和相关对端版本，核对普通、正式入口的 Python、UTF-8 子进程通信和隔离夹具。 <a href="https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47431173327">GR-01 正式回执</a></li>
+<li>当前 PR 自动检查仍按目标分支差异选择；PR 描述里的 <code>S6-Tests:</code> 可补直接消费者节点。增量基线和普通检查与发布批次的自动归并待选择器接线。</li>
+</ul>
 <h2 id="gr-01">GR-01 服务端发布已验收<a class="headerlink" href="#gr-01" title="Permanent link">&para;</a></h2>
 <p>正式主线为 <code>e74c8890</code>，发布回执与独审见 <a href="../progress/#2026-12-04--gr-01-服务端正式发布">进度</a>。原工作与付费归本仓。后续按 IQS、Dashboard 的公开接口切换和独审结果确认可以清除的旧服务端入口。</p>
 <h2 id="gr-01-iqs">GR-01 · IQS 选择与原工作绑定<a class="headerlink" href="#gr-01-iqs" title="Permanent link">&para;</a></h2>
 <p>在已有 StockQA 注册、运行和封存入口增加 <code>--native-work-selection</code>，与本仓部署定位及原问卷一起使用。注册按调用选定的题目有序返回工作 ID 或缓存引用，验证题目属于原主体，沿用现有路由与缓存规则。历史决策由本仓账本按原 work ID、decision ID 读取，只能作用于对应题目与实际目标。</p>
 <p>运行、恢复和封存用等长唯一的题目 ID、原工作 ID 列表一一对应。每条记录仍由原主体、题义、来源和代际绑定验证。已付结果读原账，新增发送才由实际派发者判断额度。</p>
-<p>本候选与 429 原拒绝投影同批冻结，等待最终独审和正式双平台全量。上游发布后 IQS 按公开接口切换，再验 Dashboard。</p>
+<p>该候选与 429 原拒绝投影同批通过独审及正式双平台验收，随 StockQA PR #25 发布。下游仍按 IQS 再 Dashboard 的顺序切换。</p>
 <h2 id="2026-12-04-gr-01">2026-12-04 · GR-01 发布批次<a class="headerlink" href="#2026-12-04-gr-01" title="Permanent link">&para;</a></h2>
 <p>将 PR #25 最后三项失败按两个根因收为一批。确定性 HTTP 拒绝正常留存和上报，只有重发或切备用供应商前才读取原物理请求费用状态。已付共享恢复先由部署定位打开原工作账本，复用已登记输入和原结果，不提前读取旧准入上下文。StockQA 发布后才切 IQS。IQS 切换须用公开接口精确绑定所选问题及原工作 ID，含部分缓存命中；保持另外一份在途历史审批兼容工作区。</p>
 <p>本批验收分定向回归、同版独审及一次正式双平台全量。验证记录见 <a href="../progress/">本仓进度</a>。</p>
