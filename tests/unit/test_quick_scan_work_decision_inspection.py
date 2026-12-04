@@ -374,7 +374,7 @@ raise SystemExit(native_cli_exit(main))
                 cwd=tmp_path,
                 env=env,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
                 check=False,
                 timeout=30,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

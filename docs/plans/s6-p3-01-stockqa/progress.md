@@ -1,5 +1,9 @@
 # S6 P3-01 StockQA 进度
 
+## 2026-12-04 · Windows 定向检查的 stdout 编码
+
+正式全量通过后，普通 PR 的 Windows 作业在 pytest 27 分 04 秒后报 1 项失败、3,448 项通过。失败原因是子进程已经按 UTF-8 写出 JSON，普通检查的父进程按 Windows 默认代码页解码。正式入口设置过 UTF-8，所以两条入口对同一源码给出不同结果。按 GitHub 的 cp1252 父进程条件复现同样的 0x8F 解码错误，给冷读测试的子进程通信指定 UTF-8 后，同一用例约 9 秒通过。调整的是测试读写边界，不改生产、收费逻辑或发布检查范围。 [普通 PR Windows 日志](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47430634000/job/145382840881)
+
 ## 2026-12-04 · GR-01 服务端正式发布
 
 StockQA 正式批次已通过，Ubuntu 4,295 项、Windows 4,299 项，各另有 34 个子用例通过。独审通过后已合入 `master@e74c889080dc3e2fa5a4cf4a18cd54856f1f8bc9`。合并树与通过的 `af919270` 树 `8a678aede5135e59b922a8040894386f857bc0f0` 完全一致，沿用正式回执。 [StockQA PR #25](https://github.com/zhengcb81/StockQAbyLLM/pull/25) · [双平台验收](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47431173327)
