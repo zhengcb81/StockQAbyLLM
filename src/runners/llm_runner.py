@@ -2153,7 +2153,7 @@ class LLMRunner:
         if native_task_bundle is not None and not refresh_admission_config:
             raise ValueError("native_execution_deployment_required")
         scoped_input = bool(refresh_admission_config and (native_task_bundle or question_manifest))
-        if scoped_input and (not recover_checkpoints or shared_company_config is not None):
+        if scoped_input and not recover_checkpoints:
             native_source = locate_execution_inputs(
                 safe_read(cast(str, refresh_admission_config)),
                 manifest=question_manifest,
@@ -2183,6 +2183,14 @@ class LLMRunner:
         if recover_checkpoints:
             if not seal_deliveries or batch_file or not scoped_input:
                 raise ValueError("received_checkpoint_original_task_required")
+            source = {"task_bundle": native_task_bundle} if native_task_bundle else {}
+            input_paths = {
+                "questions.json": None if config == "config.json" else config,
+                "identity.json": identity_snapshot,
+                "manifest.json": question_manifest,
+                "authority.json": c06_authority,
+                "owner-config.json": owner_refresh_config,
+            }
             if shared_company_config is not None:
                 if not company or not require_search:
                     raise ValueError("shared_recovery_original_company_required")
@@ -2194,9 +2202,6 @@ class LLMRunner:
                     config_format=config_format,
                     entity_id=entity_id,
                     require_search=True,
-                    identity_payload=load_identity_snapshot(
-                        cast(str, identity_snapshot), expected_entity_id=entity_id
-                    ),
                     identity_snapshot_path=identity_snapshot,
                     c06_authority_path=c06_authority,
                     question_manifest=question_manifest,
@@ -2210,7 +2215,14 @@ class LLMRunner:
                     max_output_tokens=max_output_tokens,
                     shared_company_config=shared_company_config,
                     shared_company_recovery_only=True,
-                    native_source=native_source,
+                    received_runtime=quick_scan_refresh_execution.prepare_runtime_execution(
+                        refresh_admission_config,
+                        refresh_confirmation_id,
+                        recovery_only=True,
+                        allow_unknown_only=True,
+                        input_paths=input_paths,
+                        **source,
+                    ),
                 )
             from src.providers.llm_provider import final_answer_diagnostic_policy
 
@@ -2222,14 +2234,8 @@ class LLMRunner:
                     refresh_admission_config,
                     refresh_confirmation_id,
                     recovery_only=True,
-                    **({"task_bundle": native_task_bundle} if native_task_bundle else {}),
-                    input_paths={
-                        "questions.json": None if config == "config.json" else config,
-                        "identity.json": identity_snapshot,
-                        "manifest.json": question_manifest,
-                        "authority.json": c06_authority,
-                        "owner-config.json": owner_refresh_config,
-                    },
+                    input_paths=input_paths,
+                    **source,
                 )
             )
             if (
@@ -2446,6 +2452,7 @@ class LLMRunner:
         shared_company_config: Optional[str] = None,
         shared_company_recovery_only: bool = False,
         native_source=None,
+        received_runtime: Optional[quick_scan_refresh_execution.ApprovedExecutionPorts] = None,
     ) -> int:
         """运行单公司处理模式：显式请求 → 原证据 → 模型执行 → 报告。"""
         from src.providers.base_llm_provider import standard_answer_transport
@@ -2502,6 +2509,27 @@ class LLMRunner:
                 request,
                 validate_search_generation_controls=validate_search_generation_controls,
             )
+            if request.shared_company_recovery_only:
+                if received_runtime is None or shared_document is None:
+                    raise ValueError("shared_recovery_original_registered_inputs_required")
+                scope = received_runtime.owner.snapshot()
+                if scope.bundle is None or not scope.recovery_only:
+                    raise ValueError("shared_recovery_original_registered_inputs_required")
+                identity = scope.bundle["identity"]
+                if request.entity_id is not None and identity["entity_id"] != request.entity_id:
+                    raise ValueError("original_execution_subject_mismatch")
+                return self._recover_shared_company_answers(
+                    received_runtime.owner,
+                    shared_document,
+                    [scope.bundle["questions"][qid] for qid in scope.requested_question_ids],
+                    ledger=received_runtime.ledger,
+                    result_proof=received_runtime.result_proof,
+                    lifecycle_factory=self._paid_lifecycle_factory(received_runtime.ledger),
+                    identity=identity,
+                    company=request.company,
+                    entity_id=identity["entity_id"],
+                    output=request.output_path,
+                )
             manifest_binding = None
             if request.question_manifest is not None:
                 from src.utils.quick_scan_question_manifest import read_bound_manifest
@@ -2541,31 +2569,6 @@ class LLMRunner:
                 runtime_authority=c06_authority,
                 prepare_runtime_execution=quick_scan_refresh_execution.prepare_runtime_execution,
             )
-            if request.shared_company_recovery_only:
-                if (
-                    evidence.approved_runtime is None
-                    or shared_document is None
-                    or request.identity_payload is None
-                ):
-                    raise ValueError("shared_recovery_original_registered_inputs_required")
-                selected = set(evidence.approved_runtime.owner.snapshot().requested_question_ids)
-                original_questions = [
-                    q for q in questions if isinstance(q, Question) and q.question_id in selected
-                ]
-                return self._recover_shared_company_answers(
-                    evidence.approved_runtime.owner,
-                    shared_document,
-                    original_questions,
-                    ledger=evidence.approved_runtime.ledger,
-                    result_proof=evidence.approved_runtime.result_proof,
-                    lifecycle_factory=self._paid_lifecycle_factory(
-                        evidence.approved_runtime.ledger
-                    ),
-                    identity=request.identity_payload,
-                    company=request.company,
-                    entity_id=request.entity_id,
-                    output=request.output_path,
-                )
             if evidence.readonly_recovery and evidence.approved_session is not None:
                 return publish_recovery_report(
                     evidence.approved_session.recovery_report(),

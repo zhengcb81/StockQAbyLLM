@@ -536,6 +536,14 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
 
         return seal_uncertain(self, budget_attempt_id, source_task=source_task, audit=audit)
 
+    def original_refusal_cost_pending(
+        self, policy_id: str, receipt_sha256: str, budget_only_id: str | None
+    ) -> bool:
+        """Read the disposition of one original refusal before another send."""
+        return self.__budget.original_refusal_cost_pending(
+            policy_id, receipt_sha256, budget_only_id
+        )
+
     def count_route_in_flight_budget_attempts(self, policy_id: str, route_id: str) -> int:
         """Count active reservations for one route without exposing ledger SQL."""
         return self.__budget.count_route_in_flight_budget_attempts(policy_id, route_id)
@@ -2112,6 +2120,7 @@ WORK_STORE_API_METHODS = frozenset(
         "claim",
         "company_scan_progress",
         "count_route_in_flight_budget_attempts",
+        "original_refusal_cost_pending",
         "configure_prepaid_search_quota",
         "configure_quick_scan_budget",
         "connect",

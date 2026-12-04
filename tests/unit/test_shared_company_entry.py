@@ -715,20 +715,16 @@ def test_shared_received_recovery_uses_original_single_entry_without_new_spend(
 
     monkeypatch.chdir(tmp_path)
     calls = []
-    paths = {
-        "manifest": tmp_path / "manifest.json",
-        "identity_snapshot": tmp_path / "identity.json",
-        "questions": tmp_path / "questions.json",
-        "c06_authority": tmp_path / "authority.json",
-        "owner_config": tmp_path / "owner-config.json",
-    }
-    originals = {path.name: b"{}" for path in paths.values()}
-    monkeypatch.setattr("src.utils.quick_scan_refresh_admission.safe_read", lambda *_: {})
-    monkeypatch.setattr(
-        "src.utils.quick_scan_refresh_admission.locate_execution_inputs",
-        lambda *a, **k: ({"entity_id": "E1"}, paths, originals, {}),
-    )
-    monkeypatch.setattr(module, "load_identity_snapshot", lambda *a, **k: {"original": True})
+    from unittest.mock import Mock
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("shared recovery reopened legacy inputs or started new work")
+
+    for name in ("safe_read", "locate_execution_inputs", "load_identity_snapshot"):
+        monkeypatch.setattr(module, name, forbidden)
+    runtime = object()
+    prepare = Mock(return_value=runtime)
+    monkeypatch.setattr(module.quick_scan_refresh_execution, "prepare_runtime_execution", prepare)
     runner = module.LLMRunner()
     monkeypatch.setattr(runner, "_run_single_company", lambda **kwargs: calls.append(kwargs) or 0)
     assert (
@@ -748,7 +744,23 @@ def test_shared_received_recovery_uses_original_single_entry_without_new_spend(
         == 0
     )
     assert len(calls) == 1 and calls[0]["shared_company_recovery_only"] is True
-    assert calls[0]["identity_payload"] == {"original": True}
+    assert calls[0]["received_runtime"] is runtime
+    prepare.assert_called_once_with(
+        "admission.json",
+        None,
+        recovery_only=True,
+        allow_unknown_only=True,
+        task_bundle="task.json",
+        input_paths=dict.fromkeys(
+            (
+                "questions.json",
+                "identity.json",
+                "manifest.json",
+                "authority.json",
+                "owner-config.json",
+            )
+        ),
+    )
     assert calls[0].get("spend_authorization") is None
     assert calls[0]["max_output_tokens"] == 16384
     assert not list(tmp_path.glob("*.sqlite"))

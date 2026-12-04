@@ -24,6 +24,7 @@ from src.utils.quick_scan_work_transport import (
     QuickScanBudgetDeferredError,
     bind_quick_scan_route,
     external_answer_search_mode,
+    quick_scan_retry_cost_pending,
 )
 
 logger = get_logger(__name__)
@@ -1153,6 +1154,26 @@ class OrderedSearchProviderCascade(SearchProvider):
         last_failure: Optional[List[SearchResult]] = None
         last_failure_route: Optional[Dict[str, Any]] = None
         last_failure_provider: Optional[SearchProvider] = None
+
+        def defer_retry(route_context: dict) -> bool:
+            if last_failure is None:
+                return False
+            attempts = last_failure[0].metadata.get("attempts")
+            if (
+                not isinstance(attempts, list)
+                or not attempts
+                or not quick_scan_retry_cost_pending(attempts[-1])
+            ):
+                return False
+            route_trace.append(
+                {
+                    **route_context,
+                    "decision": "budget_deferred",
+                    "budget_reason": "original_request_cost_pending",
+                }
+            )
+            return True
+
         if self._policy_source is not None and not self.routes:
             return finish(
                 [
@@ -1264,6 +1285,8 @@ class OrderedSearchProviderCascade(SearchProvider):
             if request_count >= self.max_attempts:
                 route_trace.append({**route_context, "decision": "skipped_attempt_budget"})
                 continue
+            if defer_retry(route_context):
+                break
             if self.health_store is not None:
                 group_config = self.quota_groups[quota_group]
                 admission = self.health_store.admit(
@@ -1483,6 +1506,7 @@ class OrderedSearchProviderCascade(SearchProvider):
                             and retry_after <= self.MAX_INLINE_RETRY_AFTER_SECONDS
                             and not already_waited_for_route
                             and request_count < self.max_attempts
+                            and not defer_retry(route_context)
                         ):
                             route_trace[-1]["decision"] = "provider_rate_limit_retry_after"
                             time.sleep(retry_after)
@@ -1516,6 +1540,7 @@ class OrderedSearchProviderCascade(SearchProvider):
                     if (
                         "budget_reason" not in route_trace[-1]
                         and request_count + 1 + remaining <= self.max_attempts
+                        and not defer_retry(route_context)
                     ):
                         route_trace[-1]["decision"] = "provider_server_retry"
                         continue

@@ -536,10 +536,6 @@ class QuickScanSendAttempt:
             ) from error
         if outcome == "unknown":
             raise QuickScanWorkUncertainError(self.attempt_id, safe)
-        if self.budget_binding is not None and self.budget_attempt_id and actual_cost is None:
-            raise QuickScanBudgetDeferredError(
-                "original_request_cost_pending", attempt_receipt=safe
-            )
 
     def _late_budget_details(
         self,
@@ -811,6 +807,31 @@ def require_budgeted_research_send() -> None:
     """Research transport cannot silently take the legacy unmetered path."""
     if _BUDGET_BINDING.get() is None or own_reservation_held():
         raise QuickScanWorkPersistenceError("research_requires_durable_budget_binding")
+
+
+def _budget_only_attempt_id(execution_id: str | None, input_digest: str) -> str:
+    if not execution_id:
+        return "DISPATCH_" + uuid.uuid4().hex
+    key = uuid.uuid5(uuid.NAMESPACE_URL, f"stockqa:budget-execution:{execution_id}:{input_digest}")
+    return "DISPATCH_" + key.hex
+
+
+def quick_scan_retry_cost_pending(receipt: object) -> bool:
+    """Check the charge for the original refusal before retrying or changing routes."""
+    budget = _BUDGET_BINDING.get()
+    if budget is None or not isinstance(receipt, dict):
+        return False
+    execution_id, payload = receipt.get("attempt_id"), receipt.get("request_payload_sha256")
+    budget_only_id = (
+        _budget_only_attempt_id(execution_id, payload)
+        if isinstance(execution_id, str) and execution_id and isinstance(payload, str)
+        else None
+    )
+    return budget.store.original_refusal_cost_pending(
+        budget.policy["policy_id"],
+        _receipt_sha256(sanitize_transport_receipt(receipt)),
+        budget_only_id,
+    )
 
 
 def _resolved_cost(
@@ -1856,15 +1877,9 @@ def _begin_quick_scan_send(
             raise RuntimeError("begin_quick_scan_send: budget ledger is not bound")
         # The SDK can reuse an execution label for distinct requests. Bind both
         # the label and the actual request, keeping an identical retry on its original reservation.
-        if execution_attempt_id:
-            input_digest = request_payload_sha256 or prompt_sha256
-            execution_key = uuid.uuid5(
-                uuid.NAMESPACE_URL,
-                f"stockqa:budget-execution:{execution_attempt_id}:{input_digest}",
-            )
-        else:
-            execution_key = uuid.uuid4()
-        budget_attempt_id = "DISPATCH_" + execution_key.hex
+        budget_attempt_id = _budget_only_attempt_id(
+            execution_attempt_id, request_payload_sha256 or prompt_sha256
+        )
         deadline = time.monotonic() + _CAPACITY_WAIT_SECONDS
         while True:
             stage = "owner_guard"

@@ -345,6 +345,22 @@ class BudgetLedgerRepository:
                 ).fetchone()
             )
 
+    def original_refusal_cost_pending(
+        self, policy_id: str, receipt_sha256: str, budget_only_id: str | None
+    ) -> bool:
+        """Find an unpriced refusal for this policy and original physical send."""
+        with closing(self.__connect()) as connection:
+            row = connection.execute(
+                "SELECT 1 FROM quick_scan_budget_attempt b "
+                "LEFT JOIN attempt a ON a.attempt_id=b.work_attempt_id "
+                "LEFT JOIN quick_scan_question_pack_send s USING(budget_attempt_id) "
+                "LEFT JOIN quick_scan_question_pack_outcome p USING(pack_id) "
+                "WHERE b.policy_id=? AND b.status='failure_unpriced' AND "
+                "(b.budget_attempt_id=? OR a.receipt_sha256=? OR p.receipt_sha256=?) LIMIT 1",
+                (policy_id, budget_only_id, receipt_sha256, receipt_sha256),
+            ).fetchone()
+        return row is not None
+
     def count_route_in_flight_budget_attempts(self, policy_id: str, route_id: str) -> int:
         """Count active reservations for one route without exposing ledger SQL."""
         _safe(policy_id, "policy_id")

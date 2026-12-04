@@ -28,6 +28,7 @@ from src.utils.quick_scan_work_transport import (
     bind_quick_scan_format_repair,
     external_answer_search_mode,
     project_quick_scan_search,
+    quick_scan_retry_cost_pending,
 )
 
 from .base_llm_provider import BaseLLMProvider
@@ -427,7 +428,9 @@ class AsyncLLMProvider(BaseLLMProvider):
                 raise
             except LLMTransportAttemptError as error:
                 transport_attempts.append(error.attempt_receipt)
-                if retry < self.max_retries - 1:
+                if retry < self.max_retries - 1 and not quick_scan_retry_cost_pending(
+                    error.attempt_receipt
+                ):
                     wait_time = self.retry_strategy.get_wait_time(retry)
                     log_caught_failure(
                         logger,

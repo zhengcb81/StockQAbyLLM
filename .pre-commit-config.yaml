@@ -50,8 +50,8 @@ repos:
       - id: mypy
         additional_dependencies:
           - types-requests
-        args: ['--config-file=pyproject.toml', 'src/']
-        pass_filenames: false
+        args: ['--config-file=pyproject.toml']
+        files: ^src/.*\.py$
 
   # Secret detection - prevents API keys and tokens from being committed
   - repo: https://github.com/Yelp/detect-secrets

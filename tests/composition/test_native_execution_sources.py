@@ -50,8 +50,12 @@ def original(tmp_path, monkeypatch):
             dict(
                 schema_version="1.0.0",
                 iqs_root=deployed["iqs_code_root"],
-                company_agent_root=str(projects / "iqs-company-agent-lab"),
-                runtime_bridge_root=str(projects / "iqs-agent-runtime-lab"),
+                company_agent_root=os.environ.get(
+                    "IQS_C06_COMPANY_ROOT", str(projects / "iqs-company-agent-lab")
+                ),
+                runtime_bridge_root=os.environ.get(
+                    "IQS_C06_BRIDGE_ROOT", str(projects / "iqs-agent-runtime-lab")
+                ),
                 state_root=str(tmp_path / "engine-state"),
             )
         ),
