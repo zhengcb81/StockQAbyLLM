@@ -1,0 +1,16 @@
+{
+  "smoke": [
+    "tests/unit/test_quick_scan_company_contract.py"
+  ],
+  "marks": {
+    "linux": "not live and not owner_composition and not installed_distribution and not windows_only",
+    "windows": "not live and not owner_composition and not installed_distribution"
+  },
+  "roots": [
+    "tests/benchmarks",
+    "tests/contract",
+    "tests/integration",
+    "tests/smoke",
+    "tests/unit"
+  ]
+}
