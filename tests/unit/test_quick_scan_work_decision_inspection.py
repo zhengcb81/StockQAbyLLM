@@ -374,7 +374,8 @@ raise SystemExit(native_cli_exit(main))
                 cwd=tmp_path,
                 env=env,
                 capture_output=True,
-                text=True,
+                # The child writes UTF-8 even if the Windows parent uses a legacy code page.
+                encoding="utf-8",
                 check=False,
                 timeout=30,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
