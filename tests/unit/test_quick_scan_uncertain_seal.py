@@ -15,7 +15,6 @@ from src.utils.quick_scan_work_store import (
     WorkConflictError,
 )
 from src.utils.quick_scan_work_transport import (
-    QuickScanBudgetDeferredError,
     QuickScanWorkPersistenceError,
     begin_quick_scan_send,
     bind_owner_refresh_guard,
@@ -163,16 +162,16 @@ class IsolationTests(unittest.TestCase):
             self.reserve("alias", {"task_id": "new-name", "task_sha256": task("S1")["task_sha256"]})
         self.assertEqual(len(self.rows()), 1)
 
-    def test_default_callers_still_pause_and_unsealed_unknown_still_blocks(self):
+    def test_only_proven_stopped_requests_release_actual_capacity(self):
         self.unknown()
-        with self.assertRaisesRegex(BudgetAdmissionError, "reconciliation_required"):
+        with self.assertRaisesRegex(BudgetAdmissionError, "dispatch_global_capacity_full"):
             self.reserve("unsealed", task("S2"))
         self.seal()
-        with self.assertRaisesRegex(BudgetAdmissionError, "reconciliation_required"):
-            self.reserve("legacy")
-        self.reserve("next", task("S2"))
-        self.store.record_budget_outcome("DISPATCH_next", outcome="unknown", http_status_code=None)
-        with self.assertRaisesRegex(BudgetAdmissionError, "reconciliation_required"):
+        self.reserve("ordinary")
+        self.store.record_budget_outcome(
+            "DISPATCH_ordinary", outcome="unknown", http_status_code=None
+        )
+        with self.assertRaisesRegex(BudgetAdmissionError, "dispatch_global_capacity_full"):
             self.reserve("third", task("S3"))
         self.assertEqual(len(self.rows()), 2)
 
@@ -215,8 +214,8 @@ class IsolationTests(unittest.TestCase):
         )
         with self.assertRaises(WorkConflictError):
             self.seal()
-        with self.assertRaisesRegex(BudgetAdmissionError, "reconciliation_required"):
-            self.reserve("next", task("S2"))
+        self.reserve("next", task("S2"))
+        self.assertEqual(len(self.rows()), 2)
 
     def test_native_transport_continuation_and_unscoped_owner_guard_rejected(self):
         self.unknown()
@@ -277,13 +276,11 @@ class IsolationTests(unittest.TestCase):
         before = self.rows()
         changed = json.loads(json.dumps(self.policy))
         changed["budget"]["max_requests"] = 350
-        from src.utils.quick_scan_work_store import BudgetPolicyConflict
-
-        with self.assertRaises(BudgetPolicyConflict):
-            self.store.configure_quick_scan_budget(changed)
+        self.store.configure_quick_scan_budget(changed)
         changed["policy_version"] = "v2"
-        with self.assertRaises(BudgetPolicyConflict):
-            self.store.configure_quick_scan_budget(changed)
+        self.store.configure_quick_scan_budget(changed)
+        status = self.store.get_quick_scan_budget_status(changed["policy_id"])
+        self.assertEqual((status["policy_version"], status["max_requests"]), ("v2", 350))
         self.assertEqual(before, self.rows())
 
     def test_spent_plus_reserved_exact_boundary_not_a_new_ledger(self):
@@ -380,11 +377,25 @@ class IsolationTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
                 )
             ]
-            before = {t: c.execute(f"SELECT * FROM {t}").fetchall() for t in tables}
+            original_columns = {
+                t: ", ".join(row[1] for row in c.execute(f"PRAGMA table_info({t})")) for t in tables
+            }
+
+            def original_rows(connection):
+                return {
+                    t: connection.execute(f"SELECT {columns} FROM {t}").fetchall()
+                    for t, columns in original_columns.items()
+                }
+
+            before = original_rows(c)
         migrated = QuickScanWorkStore(path)
         with closing(sqlite3.connect(path)) as c:
+            self.assertEqual(before, original_rows(c))
             self.assertEqual(
-                before, {t: c.execute(f"SELECT * FROM {t}").fetchall() for t in tables}
+                c.execute(
+                    "SELECT DISTINCT policy_revision FROM quick_scan_budget_policy"
+                ).fetchall(),
+                [(0,)],
             )
             self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], SCHEMA_VERSION)
             self.assertEqual(c.execute("PRAGMA foreign_key_check").fetchall(), [])
@@ -504,10 +515,8 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(
             self.store.configure_quick_scan_budget(kwargs["new_policy"])["policy_version"], "v2"
         )
-        from src.utils.quick_scan_work_store import BudgetPolicyConflict
-
-        with self.assertRaises(BudgetPolicyConflict):
-            self.store.configure_quick_scan_budget(self.policy)
+        with self.assertRaisesRegex(BudgetAdmissionError, "budget_pricing_changed"):
+            self.reserve("stale_after_amendment")
         with bind_quick_scan_budget(
             self.store, kwargs["new_policy"], independent_task=task("S2")
         ), bind_quick_scan_route(

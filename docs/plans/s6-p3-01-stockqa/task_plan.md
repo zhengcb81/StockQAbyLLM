@@ -1,5 +1,23 @@
 # S6 P3-01 StockQA 只读账本边界
 
+## GR-01 · IQS 选择与原工作绑定
+
+在已有 StockQA 注册、运行和封存入口增加 `--native-work-selection`，与本仓部署定位及原问卷一起使用。注册按调用选定的题目有序返回工作 ID 或缓存引用，验证题目属于原主体，沿用现有路由与缓存规则。历史决策由本仓账本按原 work ID、decision ID 读取，只能作用于对应题目与实际目标。
+
+运行、恢复和封存用等长唯一的题目 ID、原工作 ID 列表一一对应。每条记录仍由原主体、题义、来源和代际绑定验证。已付结果读原账，新增发送才由实际派发者判断额度。
+
+本候选与 429 原拒绝投影同批冻结，等待最终独审和正式双平台全量。上游发布后 IQS 按公开接口切换，再验 Dashboard。
+
+## 2026-12-04 · GR-01 发布批次
+
+将 PR #25 最后三项失败按两个根因收为一批。确定性 HTTP 拒绝正常留存和上报，只有重发或切备用供应商前才读取原物理请求费用状态。已付共享恢复先由部署定位打开原工作账本，复用已登记输入和原结果，不提前读取旧准入上下文。StockQA 发布后才切 IQS。IQS 切换须用公开接口精确绑定所选问题及原工作 ID，含部分缓存命中；保持另外一份在途历史审批兼容工作区。
+
+本批验收分定向回归、同版独审及一次正式双平台全量。验证记录见 [本仓进度](progress.md)。
+
+## 2026-12-03 · SQA-G11 费用与原作业恢复
+
+预算作业由 StockQA 的 SQLite 账本独占。真实入口复现的一笔未知费用过去会阻断其他公司；修复后按已支出、原单占款和仍然活跃的并发槽位计算。原单恢复使用已有工作号、独立任务或已提供的执行号。重复打开同一单据不可获得第二个发送许可，另一次分析可以使用相同提示。已做的模型预算改动是整组候选。下一阶段在同一份验收矩阵中处理模型、原生搜索、预付搜索和 MCP，合流后才给 SQA-G11 整项记完成。独审和双平台发布进度见 [进度](progress.md)。
+
 ## SQA-G13 检索语言子项
 
 已验收并入 `master@6c8280764`。P3-01 其余范围及 G13 其它表示、摘要和预算条目继续按所属任务推进。[SQA-G13 检索语言交接](review/p3-r01/sqa-g13-locale/handoff.md)
@@ -271,3 +289,10 @@ Published `e596620aef37b4efebb14482a4214235dfa2ed62` includes the reviewed termi
 | Original read/replay and installed validation | Targeted native quota, MCP, history and repeat-send checks passed. | P3-01E installed proof remains with the separate owner. Complete the full installed entry and failure-replay matrix before declaring P3-01 complete. |
 
 The remaining closing work starts with external operation/use and continuation ownership. Feedback and native pack/publication can proceed on their own paths after defining ownership of shared callers. Recheck the legacy MCP metadata-size policy in the gate inventory. Exact independent B-01, B-02 and B-03, hosted CI and a released-owner cold composition close the card; the installed validation stays with P3-01E.
+
+### GR-01 服务端交付范围
+
+- [x] 原账本事务统一处理真实费用、可用槽位、费率归属与同一物理请求恢复。
+- [x] 普通、打包、共享、原任务恢复与封存使用已部署输入和已登记的物理工作；旧首次登记与既有登记状态读取保留至 Stage 2 消费者切换后一起删除。
+- [x] 以真实归档和隔离供应商传输验收；原始失败与修复后复验分别记入本仓进度。
+- [ ] 总控完成服务端合流、托管 CI 和发布后暂停。消费者迁移留在下一阶段。

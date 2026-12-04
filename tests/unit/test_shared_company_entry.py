@@ -698,14 +698,12 @@ def test_partial_export_is_not_published_and_resumes_original_checkpoint(
     assert calls == ["execute", "resume", "finalize", "finalize"]
 
 
-def test_shared_runner_requires_original_approval_before_reading_config_or_creating_clients(
-    tmp_path, monkeypatch
-):
+def test_shared_runner_requires_original_task_before_creating_clients(tmp_path, monkeypatch):
     from src.runners.llm_runner import LLMRunner
 
     monkeypatch.chdir(tmp_path)
     runner = LLMRunner()
-    with pytest.raises(ValueError, match="original_approved_single_company"):
+    with pytest.raises(ValueError, match="shared_company_original_task_required"):
         runner.run(company="Synthetic issuer", shared_company_config=str(tmp_path / "missing.json"))
     assert not list(tmp_path.glob("*.sqlite"))
 
@@ -717,7 +715,16 @@ def test_shared_received_recovery_uses_original_single_entry_without_new_spend(
 
     monkeypatch.chdir(tmp_path)
     calls = []
-    monkeypatch.setattr(module, "load_identity_snapshot", lambda *a, **k: {"original": True})
+    from unittest.mock import Mock
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("shared recovery reopened legacy inputs or started new work")
+
+    for name in ("safe_read", "locate_execution_inputs", "load_identity_snapshot"):
+        monkeypatch.setattr(module, name, forbidden)
+    runtime = object()
+    prepare = Mock(return_value=runtime)
+    monkeypatch.setattr(module.quick_scan_refresh_execution, "prepare_runtime_execution", prepare)
     runner = module.LLMRunner()
     monkeypatch.setattr(runner, "_run_single_company", lambda **kwargs: calls.append(kwargs) or 0)
     assert (
@@ -725,13 +732,8 @@ def test_shared_received_recovery_uses_original_single_entry_without_new_spend(
             company="Synthetic issuer",
             entity_id="E1",
             require_search=True,
-            config="questions.json",
-            identity_snapshot="identity.json",
-            question_manifest="manifest.json",
-            c06_authority="authority.json",
-            owner_refresh_config="owner.json",
+            native_task_bundle="task.json",
             refresh_admission_config="admission.json",
-            refresh_confirmation_id="original",
             seal_deliveries=True,
             recover_checkpoints=True,
             shared_company_config="shared.json",
@@ -742,7 +744,23 @@ def test_shared_received_recovery_uses_original_single_entry_without_new_spend(
         == 0
     )
     assert len(calls) == 1 and calls[0]["shared_company_recovery_only"] is True
-    assert calls[0]["identity_payload"] == {"original": True}
+    assert calls[0]["received_runtime"] is runtime
+    prepare.assert_called_once_with(
+        "admission.json",
+        None,
+        recovery_only=True,
+        allow_unknown_only=True,
+        task_bundle="task.json",
+        input_paths=dict.fromkeys(
+            (
+                "questions.json",
+                "identity.json",
+                "manifest.json",
+                "authority.json",
+                "owner-config.json",
+            )
+        ),
+    )
     assert calls[0].get("spend_authorization") is None
     assert calls[0]["max_output_tokens"] == 16384
     assert not list(tmp_path.glob("*.sqlite"))

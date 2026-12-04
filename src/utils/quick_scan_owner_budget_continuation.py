@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import copy
 import json
-import re
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
 
@@ -48,8 +46,8 @@ from src.storage.owner_exposure_repo import (
     register_allocation,
     registered_cells_for_acceptance,
     registered_cells_for_confirmation,
-    registered_cells_in_policy,
 )
+from src.storage.owner_exposure_repo import risk_hold_total as risk_hold_total
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine
 from src.storage.work_schema_external import DDL_V24_ADDITIONS as DDL_V24_ADDITIONS
 from src.storage.work_schema_program import validate_read_only_layout
@@ -703,22 +701,6 @@ def assert_research_task(owner, task, *, store, search_service):
         )
     ):
         raise ValueError("owner_exposure_registered_task_controls_mismatch")
-
-
-def risk_hold_total(connection, policy_id, *, prospective_ref=None, prospective_control=None):
-    """One conservative hold per immutable accepted exposure, never actual cash."""
-    holds: dict[str, int] = {}
-    for row in registered_cells_in_policy(connection, policy_id):
-        amount = json.loads(row["control_json"])["additional_risk_hold_micros"]
-        if type(amount) is not int or amount < 0:
-            raise ValueError("owner_exposure_risk_hold_invalid")
-        holds[row["acceptance_ref"]] = max(holds.get(row["acceptance_ref"], 0), amount)
-    if prospective_ref is not None:
-        amount = prospective_control["additional_risk_hold_micros"]
-        if type(amount) is not int or amount < 0:
-            raise ValueError("owner_exposure_risk_hold_invalid")
-        holds[prospective_ref] = max(holds.get(prospective_ref, 0), amount)
-    return sum(holds.values())
 
 
 # Versioned cross-module contract. Consumers use only names listed here.

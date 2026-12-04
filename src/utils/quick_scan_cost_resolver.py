@@ -12,6 +12,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from src.interfaces.quick_scan_work_values import cost_to_micros
+
 _RATE_FIELDS = (
     "input_per_million_tokens",
     "cached_input_per_million_tokens",
@@ -234,6 +236,30 @@ class ExternalSearchCostResolver:
 
         execution_query_plans(policy)
         self.policy = policy
+
+    def verify_recorded_charge(self, record: dict) -> None:
+        """Verify any price or prepaid proof present; the original receipt can precede an invoice."""
+        result = record["result"]
+        receipt = result["receipt"]
+        if record.get("quota_accounting") is not None:
+            route = next(r for r in self.policy.routes if r["route_id"] == receipt["route_id"])
+            if (
+                "prepaid_quota" not in route
+                or record["context"]["search_policy_sha256"] != self.policy.policy_sha256
+            ):
+                raise ValueError("quota proof does not match frozen policy")
+            return
+        charge = result["charge"]
+        if charge == {"actual_cost_micros": None, "cost_source_ref": None}:
+            return
+        price = self(receipt)
+        if price is None or charge != {
+            "actual_cost_micros": cost_to_micros(
+                price["actual_cost"], "actual_cost", allow_zero=True
+            ),
+            "cost_source_ref": price["source_ref"],
+        }:
+            raise ValueError("external pricing proof does not match the frozen policy")
 
     def __call__(self, receipt: Dict[str, Any]) -> Optional[dict]:
         from src.config.quick_scan_search_policy import assert_policy_frozen

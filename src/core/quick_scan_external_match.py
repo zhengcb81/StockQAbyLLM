@@ -6,6 +6,7 @@ import ipaddress
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
+from unicodedata import normalize
 from urllib.parse import unquote, urlsplit
 
 from src.interfaces.quick_scan_work_values import BudgetAdmissionError
@@ -92,17 +93,34 @@ def external_identity_basis(context: dict) -> dict:
     }
 
 
-def external_usage_accounted(record: dict) -> bool:
-    return record["budget"]["status"] == "settled" or record.get("quota_accounting") is not None
+def same_external_request(original: dict, requested: dict) -> bool:
+    """Match the actual retrieval within its original work, including a fetch parent."""
+
+    def query(plan: dict) -> str:
+        term: str = plan["query"]
+        if plan.get("operation") == "fetch":
+            # The path and query string of the selected URL are case-sensitive.
+            return term
+        return " ".join(normalize("NFKC", term).split()).casefold()
+
+    if original.get("operation", "search") != requested.get("operation", "search"):
+        return False
+    return query(original) == query(requested) and all(
+        original.get(key) == requested.get(key)
+        for key in ("locale", "information_as_of", "source_operation_id", "source_receipt_sha256")
+    )
+
+
+def external_outcome_pending(record: dict) -> bool:
+    result = record["result"]
+    return result is None or result["receipt"]["outcome"] == "unknown"
 
 
 def assert_external_operation_reusable(record: dict, now: float) -> None:
-    if not external_usage_accounted(record) or record["result"] is None:
+    if external_outcome_pending(record):
         raise BudgetAdmissionError.for_rule("external_search_unresolved")
     result = record["result"]
     receipt = result["receipt"]
-    if receipt.get("usage_status") == "exceeds_verified_bound":
-        raise BudgetAdmissionError.for_rule("external_pricing_bound_exceeded")
     if receipt["outcome"] != "response_available":
         raise BudgetAdmissionError.for_rule("external_search_failed")
     if receipt["parse_status"] != "ok" or not receipt["entries"]:

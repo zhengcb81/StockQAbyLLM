@@ -10,13 +10,20 @@ from src.utils.logger import (
     record_execution_failure,
 )
 
+from .quick_scan_refresh_execution import prepare_execution
+
 
 @observed_command
 def main(argv=None):
     parser = ObservedArgumentParser(allow_abbrev=False)
     parser.add_argument("--config", required=True)
-    action = parser.add_mutually_exclusive_group(required=True)
-    action.add_argument("--confirmation-id")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--native-task-bundle")
+    action.add_argument("--question-manifest")
+    parser.add_argument("--confirmation-id", help="Historical registered work locator")
+    parser.add_argument(
+        "--native-work-selection", help="Original manifest question IDs to register"
+    )
     action.add_argument(
         "--input-locations",
         action="store_true",
@@ -33,6 +40,8 @@ def main(argv=None):
     )
 
     try:
+        if args.native_work_selection is not None and args.question_manifest is None:
+            raise AdmissionRejected("native_work_selection_manifest_required")
         if args.input_locations:
             root = safe_read(args.config).get("execution_inputs_root")
             refs = json.load(sys.stdin)
@@ -49,8 +58,58 @@ def main(argv=None):
                 ],
                 "API_requests": 0,
             }
-        else:
+        elif args.native_task_bundle or args.question_manifest:
+            if args.confirmation_id is not None:
+                print("StockQA received a deprecated confirmation_id.", file=sys.stderr)
+            session = prepare_execution(
+                args.config,
+                None,
+                task_bundle=args.native_task_bundle,
+                input_paths={"manifest.json": args.question_manifest},
+                **(
+                    {
+                        "native_work_selection": args.native_work_selection,
+                        "selection_registration": True,
+                    }
+                    if args.native_work_selection is not None
+                    else {}
+                ),
+            )
+            result = {
+                "protocol": "stockqa.refresh_admission/1.0.0",
+                "status": "accepted",
+                "registered_with_executor": True,
+                "permission_authenticated": False,
+                "dispatch_started": False,
+                "API_requests": 0,
+                "registration": {
+                    "run_id": session.record["inputs"]["run_id"],
+                    "scan_id": session.record["inputs"]["scan_id"],
+                    "items": [
+                        {
+                            "question_id": qid,
+                            "work_item_id": entry.get("work_item_id"),
+                            "subject_ref": entry["item"]["subject_ref"],
+                            **(
+                                {
+                                    "reference": {
+                                        key: entry["reference"][key]
+                                        for key in ("observation_id", "payload_sha256")
+                                    }
+                                }
+                                if args.native_work_selection is not None
+                                and entry["kind"] == "reference"
+                                else {}
+                            ),
+                        }
+                        for qid, entry in session.entries.items()
+                    ],
+                },
+            }
+        elif args.confirmation_id:
             result = RefreshAdmissionService(args.config).admit(args.confirmation_id)
+        else:
+            raise AdmissionRejected("original_task_or_manifest_required")
         code = 0
     except (AdmissionRejected, ValueError) as error:
         record_execution_failure(None, error, stage="owner.local.refresh_admission")

@@ -24,6 +24,7 @@ from src.utils.quick_scan_work_transport import (
     QuickScanBudgetDeferredError,
     bind_quick_scan_route,
     external_answer_search_mode,
+    quick_scan_retry_cost_pending,
 )
 
 logger = get_logger(__name__)
@@ -1153,6 +1154,26 @@ class OrderedSearchProviderCascade(SearchProvider):
         last_failure: Optional[List[SearchResult]] = None
         last_failure_route: Optional[Dict[str, Any]] = None
         last_failure_provider: Optional[SearchProvider] = None
+
+        def defer_retry(route_context: dict) -> bool:
+            if last_failure is None:
+                return False
+            attempts = last_failure[0].metadata.get("attempts")
+            if (
+                not isinstance(attempts, list)
+                or not attempts
+                or not quick_scan_retry_cost_pending(attempts[-1])
+            ):
+                return False
+            route_trace.append(
+                {
+                    **route_context,
+                    "decision": "budget_deferred",
+                    "budget_reason": "original_request_cost_pending",
+                }
+            )
+            return True
+
         if self._policy_source is not None and not self.routes:
             return finish(
                 [
@@ -1264,6 +1285,8 @@ class OrderedSearchProviderCascade(SearchProvider):
             if request_count >= self.max_attempts:
                 route_trace.append({**route_context, "decision": "skipped_attempt_budget"})
                 continue
+            if defer_retry(route_context):
+                break
             if self.health_store is not None:
                 group_config = self.quota_groups[quota_group]
                 admission = self.health_store.admit(
@@ -1333,23 +1356,26 @@ class OrderedSearchProviderCascade(SearchProvider):
                         else:
                             results = provider.search(question.text)
                 except QuickScanBudgetDeferredError as error:
-                    route_trace[-1]["decision"] = "budget_deferred"
                     route_trace[-1]["budget_reason"] = error.reason
-                    return finish(
-                        [
-                            SearchResult(
-                                title="Quick-scan budget deferred",
-                                snippet="本次请求未发送：预算或并发账本要求等待容量释放或费用核对。",
-                                source="quick_scan_budget",
-                                status="insufficient_evidence",
-                                metadata={"failure_type": "budget_deferred"},
-                            )
-                        ],
-                        route,
-                        provider,
-                        route_trace,
-                        sent_attempts,
-                    )
+                    results = [
+                        SearchResult(
+                            title="Quick-scan budget deferred",
+                            snippet=(
+                                "供应商已返回拒绝，该笔费用待核。"
+                                if error.attempts
+                                else "预算或并发账本要求等待容量释放或费用核对。"
+                            ),
+                            source="quick_scan_budget",
+                            status="insufficient_evidence",
+                            metadata={
+                                "failure_type": "budget_deferred",
+                                "attempts": error.attempts,
+                            },
+                        )
+                    ]
+                    if not error.attempts:
+                        route_trace[-1]["decision"] = "budget_deferred"
+                        return finish(results, route, provider, route_trace, sent_attempts)
                 except Exception:
                     if self.health_store is not None and probe_token is not None:
                         self.health_store.probe_failed(
@@ -1476,9 +1502,11 @@ class OrderedSearchProviderCascade(SearchProvider):
                             for item in route_trace[:-1]
                         )
                         if (
-                            retry_after <= self.MAX_INLINE_RETRY_AFTER_SECONDS
+                            "budget_reason" not in route_trace[-1]
+                            and retry_after <= self.MAX_INLINE_RETRY_AFTER_SECONDS
                             and not already_waited_for_route
                             and request_count < self.max_attempts
+                            and not defer_retry(route_context)
                         ):
                             route_trace[-1]["decision"] = "provider_rate_limit_retry_after"
                             time.sleep(retry_after)
@@ -1509,7 +1537,11 @@ class OrderedSearchProviderCascade(SearchProvider):
                     remaining = self._count_eligible_routes(
                         index + 1, self.disabled_routes, self.cooled_quota_groups
                     )
-                    if request_count + 1 + remaining <= self.max_attempts:
+                    if (
+                        "budget_reason" not in route_trace[-1]
+                        and request_count + 1 + remaining <= self.max_attempts
+                        and not defer_retry(route_context)
+                    ):
                         route_trace[-1]["decision"] = "provider_server_retry"
                         continue
                 if (
@@ -1524,6 +1556,9 @@ class OrderedSearchProviderCascade(SearchProvider):
                             "unknown_reset_cooldown_seconds"
                         ],
                     )
+                if "budget_reason" in route_trace[-1]:
+                    route_trace[-1]["decision"] = "budget_deferred"
+                    return finish(results, route, provider, route_trace, sent_attempts)
                 break
 
         if last_failure is not None and last_failure_route is not None:
@@ -1571,7 +1606,7 @@ class OrderedSearchProviderCascade(SearchProvider):
     @staticmethod
     def _fallback_failure_category(result: SearchResult) -> Optional[str]:
         """Classify only explicit final HTTP failures; never infer from answer quality."""
-        if result.status != "error":
+        if result.status != "error" and result.metadata.get("failure_type") != "budget_deferred":
             return None
         if result.metadata.get("failure_type") == "outcome_uncertain":
             return None
@@ -1692,9 +1727,8 @@ class OrderedSearchProviderCascade(SearchProvider):
             execution["route_id"] = route.get("id")
             result.metadata["execution"]["policy_version"] = self.policy_version
             result.metadata["execution"]["route_trace"] = [dict(item) for item in route_trace]
-            result.metadata["execution"]["dispatch_outcome"] = self._dispatch_outcome(
-                result, route_trace, sent_attempts
-            )
+            outcome = self._dispatch_outcome(result, route_trace, sent_attempts)
+            execution["dispatch_outcome"] = outcome
             if result.status == "error" and sent_attempts:
                 final_receipt = sent_attempts[-1]
                 for field_name in (
@@ -1711,6 +1745,10 @@ class OrderedSearchProviderCascade(SearchProvider):
                 ):
                     if final_receipt.get(field_name) is not None:
                         result.metadata["execution"][field_name] = final_receipt[field_name]
+            # A deferred dispatch is resumable. Preserve the last provider
+            # failure above while projecting the task status for consumers.
+            if outcome["state"] == "budget_deferred":
+                result.status = "insufficient_evidence"
             result.metadata["attempts"] = [
                 {
                     **attempt,

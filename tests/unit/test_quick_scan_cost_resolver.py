@@ -1,4 +1,5 @@
 import json
+import uuid
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import Mock
@@ -9,7 +10,7 @@ from src.providers.llm_client import LLMClient
 from src.utils.quick_scan_cost_resolver import QuickScanCostResolver
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import (
-    QuickScanBudgetDeferredError,
+    QuickScanWorkPersistenceError,
     bind_quick_scan_budget,
     bind_quick_scan_route,
 )
@@ -157,9 +158,19 @@ def test_q10_unpriced_alias_actual_retains_budget_reservation_and_pauses_dispatc
         assert status["spent_micros"] == 0
         assert status["requests"] == 1
         assert status["unreconciled_attempts"] == 1
-        with pytest.raises(QuickScanBudgetDeferredError):
-            client.send_search_request("Synthetic later cost question")
-    session.post.assert_called_once()
+        # Reopening and replaying the same execution and payload cannot issue a second POST.
+        reopened = QuickScanWorkStore(store.path)
+        with bind_quick_scan_budget(reopened, policy, cost_resolver=resolver):
+            with monkeypatch.context() as replay:
+                original_id = uuid.UUID(received.execution_metadata["attempt_id"])
+                replay.setattr("src.providers.llm_client.uuid.uuid4", lambda: original_id)
+                with pytest.raises(QuickScanWorkPersistenceError):
+                    client.send_search_request("Synthetic initial cost question")
+            session.post.assert_called_once()
+            later = client.send_search_request("Synthetic later cost question")
+            assert later.search_verified and session.post.call_count == 2
+            final = reopened.get_quick_scan_budget_status(policy["policy_id"])
+            assert final["requests"] == 2 and final["reserved_micros"] == 4_000_000
 
 
 def _policy(*, pricing_ref="fixture-rates-v1", currency="USD"):

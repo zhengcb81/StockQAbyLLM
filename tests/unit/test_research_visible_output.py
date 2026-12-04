@@ -281,6 +281,8 @@ def test_unknown_ref_and_transport_timeout_have_no_replay(tmp_path, transport):
 
 
 def test_v22_migration_preserves_original_receipt_without_backfill(tmp_path, transport):
+    from tests.c06_legacy_fixture import remove_c06_additions
+
     transport[0].payloads = [response()]
     with budget(tmp_path) as store:
         result = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
@@ -288,29 +290,7 @@ def test_v22_migration_preserves_original_receipt_without_backfill(tmp_path, tra
         )
     with sqlite3.connect(store.path) as conn:
         original = conn.execute("SELECT * FROM quick_scan_attempt_response").fetchall()
-        import re
-
-        from src.storage.work_schema_program import DDL_V24_ADDITIONS
-
-        for statement in reversed(DDL_V24_ADDITIONS):
-            kind, name = re.match(r"CREATE (TABLE|TRIGGER) ([A-Za-z_]+)", statement).groups()
-            conn.execute("DROP " + kind + " IF EXISTS " + name)
-        conn.execute("DROP TABLE IF EXISTS quick_scan_owner_continuation_cell")
-        conn.execute("DROP TABLE quick_scan_research_visible_output_recovery")
-        conn.execute("DROP TABLE quick_scan_research_intent")
-        conn.execute("DROP TABLE quick_scan_research_turn")
-        conn.execute("DROP TABLE quick_scan_research_session")
-        conn.execute("DROP TABLE quick_scan_research_visible_output")
-        from src.storage.work_schema_program import (
-            DDL_CHECKPOINT_V11,
-            DDL_V2_ADDITIONS,
-        )
-
-        assert conn.execute("SELECT count(*) FROM answer_checkpoint").fetchone()[0] == 0
-        conn.execute("DROP TABLE answer_checkpoint")
-        conn.execute(DDL_CHECKPOINT_V11)
-        for statement in DDL_V2_ADDITIONS[1:]:
-            conn.execute(statement)
+        remove_c06_additions(conn, after_version=22)
         conn.execute("PRAGMA user_version=22")
     reopened = QuickScanWorkStore(store.path)
     assert reopened.get_research_visible_output(result["receipt"]["attempt_id"]) is None

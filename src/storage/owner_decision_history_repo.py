@@ -203,10 +203,14 @@ def read_existing_owner_resolution(con: SQLiteReadConnection, work_id, key, requ
     return old
 
 
-def read_owner_retry_projection(con: SQLiteReadConnection, work_item_id: str) -> dict | None:
+def read_owner_retry_projection(
+    con: SQLiteReadConnection, work_item_id: str, *, decision_id: str | None = None
+) -> dict | None:
     row = con.execute(
-        "SELECT * FROM quick_scan_owner_work_decision WHERE work_item_id=? AND kind='retry_decision' ORDER BY decided_at DESC,rowid DESC LIMIT 1",
-        (work_item_id,),
+        "SELECT * FROM quick_scan_owner_work_decision "
+        "WHERE work_item_id=? AND kind='retry_decision' AND (? IS NULL OR decision_id=?) "
+        "ORDER BY decided_at DESC,rowid DESC LIMIT 1",
+        (work_item_id, decision_id, decision_id),
     ).fetchone()
     return None if row is None else read_native_owner_work_decision(con, row)
 

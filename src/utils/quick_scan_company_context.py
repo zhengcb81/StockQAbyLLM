@@ -62,7 +62,7 @@ def _admitted_work(lifecycle):
         # operations stay unreachable for a non-port owner.
         if not is_owner_refresh_port(owner) or owner is None:
             raise ValueError("original_admitted_native_owner_required")
-        if not owner.is_bound_to(store) or owner.snapshot().kind != "approved":
+        if not owner.is_bound_to(store) or owner.snapshot().kind not in {"registered", "approved"}:
             raise ValueError("original_admitted_native_owner_required")
     except (AttributeError, TypeError) as error:
         raise ValueError("original_admitted_native_owner_required") from error

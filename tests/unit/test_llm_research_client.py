@@ -429,14 +429,20 @@ def test_explicit_independent_session_continues_after_sealed_old_unknown(tmp_pat
     assert len(transport[1]) == 2
 
 
-def test_ordinary_research_binding_cannot_ignore_sealed_old_unknown(tmp_path, transport):
+def test_ordinary_session_reuses_a_proven_stopped_slot_and_preserves_the_unknown_fee(
+    tmp_path, transport
+):
     transport[0].payloads = [response()]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
     with budget(tmp_path, sealed_prior_unknown=True) as store:
-        with pytest.raises(RuntimeError, match="budget_reconciliation_required"):
-            session.step(user_context="ordinary binding")
-        assert store.get_quick_scan_budget_status("research-test")["requests"] == 1
-    assert not transport[1]
+        session.step(user_context="ordinary binding")
+        totals = store.get_quick_scan_budget_status("research-test")
+        assert (totals["requests"], totals["reserved_micros"], totals["unreconciled_attempts"]) == (
+            2,
+            500000,
+            1,
+        )
+    assert len(transport[1]) == 1
 
 
 def test_independent_session_new_unknown_still_blocks_resend(tmp_path, transport):

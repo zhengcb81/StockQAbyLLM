@@ -16,7 +16,7 @@ from src.core.quick_scan_external_match import (
     MODEL_BUDGET_LABEL,
     assert_external_operation_reusable,
     bind_external_candidate,
-    external_usage_accounted,
+    external_outcome_pending,
 )
 from src.core.quick_scan_mcp_protocol import STAGES, is_mcp_stage_ready
 from src.utils.quick_scan_external_read import (
@@ -26,7 +26,6 @@ from src.utils.quick_scan_work_store import (
     Lease,
     QuickScanWorkStore,
     budget_policy_projection,
-    cost_to_micros,
 )
 
 
@@ -65,6 +64,24 @@ def build_shared_external_budget_policy(
             {
                 "id": route_id,
                 "provider_config_ref": route["kind"],
+                "external_request_cap_micros": pricing["per_request_cap_micros"],
+                "external_tariff_sha256": hashlib.sha256(
+                    _canonical(
+                        {
+                            "pricing": route["pricing"],
+                            "charge_policy": route["metering"]["charge_policy"],
+                            "usage_unit": route["metering"]["usage_unit"],
+                            "rejected_request_cost_micros": route["metering"].get(
+                                "rejected_request_cost_micros"
+                            ),
+                            "prepaid_quota": route.get("prepaid_quota"),
+                        }
+                    ).encode("utf-8")
+                ).hexdigest(),
+                "external_metering": {
+                    "pricing_ref": route["metering"]["pricing_ref"],
+                    "max_usage_units": route["metering"]["max_usage_units_per_request"],
+                },
                 "model": MODEL_BUDGET_LABEL,
                 "quota_group": group_id,
                 "max_in_flight": dispatch["max_in_flight"],
@@ -110,33 +127,17 @@ class ExternalRetrievalBlocked(RuntimeError):
         super().__init__(reason)
 
 
-def _eligible_priced_record(record: dict[str, Any], policy: SearchPolicy, now: float) -> bool:
+def _eligible_external_record(record: dict[str, Any], policy: SearchPolicy, now: float) -> bool:
     from src.utils.quick_scan_cost_resolver import ExternalSearchCostResolver
     from src.utils.quick_scan_work_store import BudgetAdmissionError
 
     result = record["result"]
-    if result is None or not external_usage_accounted(record):
+    if external_outcome_pending(record):
         raise ExternalRetrievalBlocked("external_search_unresolved")
     receipt = result["receipt"]
-    price = ExternalSearchCostResolver(policy)(receipt)
-    if record.get("quota_accounting") is not None:
-        route = next(r for r in policy.routes if r["route_id"] == receipt["route_id"])
-        if (
-            "prepaid_quota" not in route
-            or record["context"]["search_policy_sha256"] != policy.policy_sha256
-        ):
-            raise ValueError("quota proof does not match frozen policy")
-    elif (
-        price is None
-        or result["charge"]["actual_cost_micros"]
-        != cost_to_micros(price["actual_cost"], "actual_cost", allow_zero=True)
-        or result["charge"]["cost_source_ref"] != price["source_ref"]
-    ):
-        raise ValueError("external pricing proof does not match the frozen policy")
+    ExternalSearchCostResolver(policy).verify_recorded_charge(record)
     if result["recorded_at"] > now:
         raise ValueError("external retrieval time is in the future")
-    if receipt["outcome"] == "unknown":
-        raise ExternalRetrievalBlocked("external_search_unresolved")
     try:
         assert_external_operation_reusable(record, now)
     except BudgetAdmissionError as error:
@@ -205,24 +206,9 @@ def _settle_mcp_controls(
                 unknown_reset_cooldown_seconds=unknown_reset_cooldown_seconds,
                 rate_limit_cooldown_seconds=rate_limit_cooldown_seconds,
             )
-        if (
-            not external_usage_accounted(stage)
-            or stage["result"] is None
-            or stage["result"]["receipt"]["outcome"] == "unknown"
-        ):
+        if external_outcome_pending(stage):
             raise ExternalRetrievalBlocked("mcp_control_unresolved")
-        price = resolver(stage["result"]["receipt"])
-        if stage.get("quota_accounting") is None and (
-            price is None
-            or stage["result"]["charge"]
-            != {
-                "actual_cost_micros": cost_to_micros(
-                    price["actual_cost"], "actual_cost", allow_zero=True
-                ),
-                "cost_source_ref": price["source_ref"],
-            }
-        ):
-            raise ValueError("MCP control pricing proof differs from frozen policy")
+        resolver.verify_recorded_charge(stage)
         if not is_mcp_stage_ready(stage, store.now()):
             return False
     return True
@@ -325,7 +311,7 @@ def retrieve_external_question_context(
     if not required:
         raise ValueError("external policy has no frozen queries for this question")
     shared = build_shared_external_budget_policy(model_policy, policy)
-    store.configure_prepaid_search_quota(shared, policy)
+    store.configure_prepaid_search_quota(shared, policy, update_existing=False)
     resolver = ExternalSearchCostResolver(policy)
     operation_ids = []
     for plan in required:
@@ -348,11 +334,14 @@ def retrieve_external_question_context(
             try:
                 previous = store.lookup_external_search(work_item_id, lease, **request)
             except BudgetAdmissionError as error:
+                if error.reason == "external_pricing_bound_exceeded":
+                    last_reason = error.reason
+                    continue
                 raise ExternalRetrievalBlocked(error.reason) from error
             if previous is not None and not can_resume_unsent_external_operation(
                 previous, work_item_id, lease
             ):
-                if _eligible_priced_record(previous, policy, store.now()):
+                if _eligible_external_record(previous, policy, store.now()):
                     operation_ids.append(previous["operation_id"])
                     break
                 continue
@@ -424,10 +413,13 @@ def retrieve_external_question_context(
                         unknown_reset_cooldown_seconds=unknown_reset_cooldown_seconds,
                         rate_limit_cooldown_seconds=rate_limit_cooldown_seconds,
                     )
-                if _eligible_priced_record(operation, policy, store.now()):
+                if _eligible_external_record(operation, policy, store.now()):
                     operation_ids.append(operation["operation_id"])
                     break
             except BudgetAdmissionError as error:
+                if error.reason == "external_pricing_bound_exceeded":
+                    last_reason = error.reason
+                    continue
                 raise ExternalRetrievalBlocked(error.reason) from error
             finally:
                 # Does nothing for a normal route or a probe already settled;

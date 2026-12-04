@@ -16,7 +16,6 @@ from src.providers.llm_provider import LLMProvider
 from src.providers.llm_response_parser import LLMResponseParser
 from src.utils.llm_integration import OrderedSearchProviderCascade
 from src.utils.quick_scan_work_store import (
-    BudgetAdmissionError,
     QuickScanWorkStore,
     WorkConflictError,
 )
@@ -476,15 +475,19 @@ def test_late_response_receipt_is_retained_but_never_accepted_or_failed_over(
     assert budget["in_flight"] == 0
     assert budget["reserved_micros"] == 2_000_000
     assert budget["unreconciled_attempts"] == 1
-    with pytest.raises(BudgetAdmissionError, match="budget_reconciliation_required"):
-        store.reserve_budget_attempt(
-            policy,
-            budget_attempt_id="DISPATCH_AFTER_LATE_RESPONSE",
-            route_id="primary-route",
-            provider="primary",
-            model_requested="fixture-model",
-            quota_group="A",
-        )
+    store.reserve_budget_attempt(
+        policy,
+        budget_attempt_id="DISPATCH_AFTER_LATE_RESPONSE",
+        route_id="primary-route",
+        provider="primary",
+        model_requested="fixture-model",
+        quota_group="A",
+    )
+    after = store.get_quick_scan_budget_status(policy["policy_id"])
+    assert after["unreconciled_attempts"] == 1
+    assert after["reserved_micros"] == 4_000_000
+    assert session.post.call_count == 1
+
     if status_code == 200:
         store.note_late_receipt(
             work_id,
@@ -587,15 +590,18 @@ def test_cost_resolver_failure_after_http_success_keeps_reserve_and_releases_slo
     assert budget["reserved_micros"] == 2_000_000
     assert budget["in_flight"] == 0
     assert budget["unreconciled_attempts"] == 1
-    with pytest.raises(BudgetAdmissionError, match="budget_reconciliation_required"):
-        store.reserve_budget_attempt(
-            policy,
-            budget_attempt_id="DISPATCH_AFTER_COST_RESOLVER_FAILURE",
-            route_id="primary-route",
-            provider="primary",
-            model_requested="fixture-model",
-            quota_group="A",
-        )
+    store.reserve_budget_attempt(
+        policy,
+        budget_attempt_id="DISPATCH_AFTER_COST_RESOLVER_FAILURE",
+        route_id="primary-route",
+        provider="primary",
+        model_requested="fixture-model",
+        quota_group="A",
+    )
+    after = store.get_quick_scan_budget_status(policy["policy_id"])
+    assert after["unreconciled_attempts"] == 1
+    assert after["reserved_micros"] == 4_000_000
+    assert session.post.call_count == 1
 
 
 def test_explicit_format_repair_uses_second_durable_attempt_on_same_route(tmp_path, monkeypatch):
@@ -772,8 +778,13 @@ def test_q10_http_source_is_durable_with_or_without_work_and_without_usage(
                 result = client.send_search_request("synthetic prompt")
                 assert result.search_verified is True
             else:
-                with pytest.raises(LLMTransportAttemptError):
+                with pytest.raises(LLMTransportAttemptError) as caught:
                     client.send_search_request("synthetic prompt")
+                assert caught.value.__cause__ is response.raise_for_status.side_effect
+                assert caught.value.failure_type == "HTTPError"
+                assert caught.value.attempt_receipt["http_status_code"] == 401
+                assert caught.value.attempt_receipt["request_id"] == "req-401"
+    session.post.assert_called_once()
     with sqlite3.connect(store.path) as connection:
         (attempt_id,) = connection.execute(
             "SELECT attempt_id FROM quick_scan_attempt_response"
@@ -799,11 +810,54 @@ def test_q10_http_source_is_durable_with_or_without_work_and_without_usage(
     assert (work_fk is not None, budget_fk is not None) == (work_bound, not work_bound)
     restarted = QuickScanWorkStore(store.path)
     assert restarted.get_attempt_response(attempt_id) == original
+    if status == 401:
+        assert original["provider_attempt_id"] == caught.value.attempt_receipt["attempt_id"]
+        assert original["receipt"]["request_id"] == caught.value.attempt_receipt["request_id"]
+        assert original["response_sha256"] == caught.value.attempt_receipt["response_sha256"]
     budget = restarted.get_quick_scan_budget_status(policy["policy_id"])
     assert budget["spent_micros"] == 0
     assert budget["reserved_micros"] == 2_000_000
     assert budget["unreconciled_attempts"] == 1
     assert budget["in_flight"] == 0
+
+
+@pytest.mark.parametrize("work_bound", [False, True])
+def test_q10_unpriced_refusal_keeps_original_charge_and_does_not_send_backup(
+    tmp_path, monkeypatch, work_bound
+):
+    from contextlib import nullcontext
+
+    store, work_id, lease = _create_claimed_item(tmp_path)
+    session = Mock()
+    session.post.side_effect = [_http_response(401), _http_response(200)]
+    monkeypatch.setattr(
+        "src.providers.llm_client.http_client_manager.get_sync_session", lambda: session
+    )
+    policy = _budget_policy()
+    policy["routes"].append(
+        dict(policy["routes"][0], id="backup-route", provider_config_ref="backup")
+    )
+    cascade = _cascade(
+        _PostingProvider("primary", "fixture-model"),
+        _PostingProvider("backup", "fixture-model"),
+        quota_group="A",
+    )
+    with bind_quick_scan_work(store, work_id, lease) if work_bound else nullcontext():
+        with bind_quick_scan_budget(store, policy):
+            result = cascade.search_question(Question("synthetic", question_id="CORE_01"))[0]
+
+    session.post.assert_called_once()
+    assert result.metadata["attempts"][0]["http_status_code"] == 401
+    assert result.metadata["attempts"][0]["request_id"] == "req-401"
+    assert result.status == "insufficient_evidence"
+    assert result.metadata["execution"]["dispatch_outcome"]["state"] == "budget_deferred"
+    assert result.metadata["execution"]["route_trace"][-1]["budget_reason"] == (
+        "original_request_cost_pending"
+    )
+    budget = store.get_quick_scan_budget_status(policy["policy_id"])
+    assert budget["requests"] == 1
+    assert budget["reserved_micros"] == 2_000_000
+    assert budget["unreconciled_attempts"] == 1
 
 
 @pytest.mark.parametrize("distinct_requested", [False, True])

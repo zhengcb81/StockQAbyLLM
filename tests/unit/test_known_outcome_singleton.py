@@ -260,7 +260,12 @@ def test_native_singleton_resolves_then_derives_lawful_next_generation_without_n
     assert immutable(store) == before
     reopened = QuickScanWorkStore(store.path, clock=lambda: clock[0])
     assert reopened.resolve_known_response(item["work_item_id"], **args) == resolved
-    assert reopened.get_owner_retry_decision(item["work_item_id"]) == decision
+    work_id = item["work_item_id"]
+    assert reopened.get_owner_retry_decision(work_id) == decision
+    assert (
+        reopened.get_owner_retry_decision(work_id, decision_id=decision["decision_id"]) == decision
+    )
+    assert reopened.get_owner_retry_decision(work_id, decision_id="missing-decision") is None
     assert len(transport[1]) == 1
 
 

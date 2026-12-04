@@ -1114,15 +1114,15 @@ def test_result_insert_failure_keeps_original_reservation_until_durable_retry(tm
     assert store.get_external_search(op["operation_id"])["result"] is None
 
 
-def test_unpriced_search_success_retains_reservation_and_requires_reconciliation(tmp_path):
+def test_unpriced_search_success_replays_once_while_waiting_for_reconciliation(tmp_path):
     store, item, lease, _ = _journal(tmp_path)
     op = _begin_search(store, item, lease)
     store.record_external_search(op["operation_id"], receipt=_search_receipt(op))
     status = store.get_quick_scan_budget_status("external-fixture-budget")
     assert status["spent_micros"] == 0 and status["reserved_micros"] == 1_000_000
     assert status["unreconciled_attempts"] == 1
-    with pytest.raises(BudgetAdmissionError, match="external_search_unresolved"):
-        _begin_search(store, item, lease)
+    assert not _begin_search(store, item, lease)["send_required"]
+    assert store.get_quick_scan_budget_status("external-fixture-budget") == status
     store.reconcile_budget_attempt(
         op["budget_attempt_id"],
         resolved_outcome="completed",
@@ -2273,8 +2273,11 @@ def test_coordinator_unknown_send_or_charge_stops_fallback_and_restart(
         )
         session.request.return_value = _response(json.dumps(body).encode(), status=status)
     for expected_calls in (1, 1):
-        with pytest.raises(Exception, match="external_search_unresolved"):
-            _retrieve(args)
+        if failure == "missing_usage":
+            assert _retrieve(args)["sources"]
+        else:
+            with pytest.raises(Exception, match="external_search_unresolved"):
+                _retrieve(args)
         assert session.request.call_count == expected_calls
     assert _external_counts(args["store"])["quick_scan_budget_attempt"] == 1
     totals = args["store"].get_quick_scan_budget_status("q09-fixture")
@@ -2477,12 +2480,14 @@ def test_coordinator_rejected_request_without_verified_price_keeps_reservation(
     args, session, _ = _coordinator_fixture(
         tmp_path, monkeypatch, second_route=True, mutate=success_only
     )
-    session.request.return_value = _response(b'{"error":{"code":"insufficient_quota"}}', status=401)
-    with pytest.raises(Exception, match="external_search_unresolved"):
-        _retrieve(args)
-    assert session.request.call_count == 1
+    session.request.side_effect = [
+        _response(b'{"error":{"code":"insufficient_quota"}}', status=401),
+        session.request.return_value,
+    ]
+    assert _retrieve(args)["retrievals"][0]["route_id"] == "brave-secondary"
+    assert session.request.call_count == 2
     totals = args["store"].get_quick_scan_budget_status("q09-fixture")
-    assert totals["spent_micros"] == 0 and totals["reserved_micros"] == 6_000_000
+    assert totals["spent_micros"] == 3000 and totals["reserved_micros"] == 6_000_000
 
 
 def test_coordinator_existing_quota_health_skips_primary_without_a_paid_probe(
@@ -2604,7 +2609,7 @@ def test_coordinator_observed_retry_after_controls_existing_health_not_a_guessed
     assert receipt["retry_after_seconds"] == seconds and "headers" not in receipt
 
 
-def test_coordinator_over_bound_usage_cannot_restart_in_a_new_generation_under_same_price(
+def test_overbound_result_replays_and_a_new_generation_uses_only_an_independent_route(
     tmp_path, monkeypatch
 ):
     from tests.unit.test_external_search_provider import _response
@@ -2618,22 +2623,22 @@ def test_coordinator_over_bound_usage_cannot_restart_in_a_new_generation_under_s
     args, session, _ = _coordinator_fixture(
         tmp_path, monkeypatch, mutate=credits, second_route=True
     )
+    good = session.request.return_value
     session.request.return_value = _response(
         b'{"usage":{"credits":2},"results":[{"url":"https://fixture.example/ir","content":"Margin","published_date":"2026-10-01"}]}'
     )
-    with pytest.raises(Exception, match="external_pricing_bound_exceeded"):
-        _retrieve(args)
+    assert _retrieve(args)["retrievals"][0]["route_id"] == "brave-primary"
     assert session.request.call_count == 1
     fresh = _created(args["store"], generation=2)
     args.update(
         work_item_id=fresh["work_item_id"],
         lease=args["store"].claim(fresh["work_item_id"], lease_seconds=60),
     )
-    with pytest.raises(Exception, match="external_pricing_bound_exceeded"):
-        _retrieve(args)
-    assert session.request.call_count == 1
+    session.request.return_value = good
+    assert _retrieve(args)["retrievals"][0]["route_id"] == "brave-secondary"
+    assert session.request.call_count == 2
     totals = args["store"].get_quick_scan_budget_status("q09-fixture")
-    assert totals["spent_micros"] == 6000 and totals["requests"] == 1
+    assert totals["spent_micros"] == 9000 and totals["requests"] == 2
 
 
 def _external_answer_fixture(

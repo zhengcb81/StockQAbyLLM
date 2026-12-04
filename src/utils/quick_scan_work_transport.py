@@ -84,9 +84,10 @@ class QuickScanWorkUncertainError(UncertainTransportOutcome):
 class QuickScanBudgetDeferredError(RuntimeError):
     """A durable budget or concurrency gate denied this dispatch."""
 
-    def __init__(self, reason: str, *, diagnostic=None):
+    def __init__(self, reason: str, *, diagnostic=None, attempt_receipt: dict | None = None):
         self.reason = reason
         self.diagnostic = dict(diagnostic or {})
+        self.attempts = [sanitize_transport_receipt(attempt_receipt)] if attempt_receipt else []
         super().__init__(reason)
 
 
@@ -789,7 +790,7 @@ def bind_quick_scan_budget(
 ) -> Iterator[None]:
     """Bind the current immutable policy to the shared durable budget owner."""
     try:
-        store.configure_quick_scan_budget(policy)
+        store.configure_quick_scan_budget(policy, update_existing=False)
     except Exception as error:
         raise QuickScanBudgetDeferredError("budget_policy_unavailable") from error
 
@@ -806,6 +807,31 @@ def require_budgeted_research_send() -> None:
     """Research transport cannot silently take the legacy unmetered path."""
     if _BUDGET_BINDING.get() is None or own_reservation_held():
         raise QuickScanWorkPersistenceError("research_requires_durable_budget_binding")
+
+
+def _budget_only_attempt_id(execution_id: str | None, input_digest: str) -> str:
+    if not execution_id:
+        return "DISPATCH_" + uuid.uuid4().hex
+    key = uuid.uuid5(uuid.NAMESPACE_URL, f"stockqa:budget-execution:{execution_id}:{input_digest}")
+    return "DISPATCH_" + key.hex
+
+
+def quick_scan_retry_cost_pending(receipt: object) -> bool:
+    """Check the charge for the original refusal before retrying or changing routes."""
+    budget = _BUDGET_BINDING.get()
+    if budget is None or not isinstance(receipt, dict):
+        return False
+    execution_id, payload = receipt.get("attempt_id"), receipt.get("request_payload_sha256")
+    budget_only_id = (
+        _budget_only_attempt_id(execution_id, payload)
+        if isinstance(execution_id, str) and execution_id and isinstance(payload, str)
+        else None
+    )
+    return budget.store.original_refusal_cost_pending(
+        budget.policy["policy_id"],
+        _receipt_sha256(sanitize_transport_receipt(receipt)),
+        budget_only_id,
+    )
 
 
 def _resolved_cost(
@@ -1849,7 +1875,11 @@ def _begin_quick_scan_send(
             )
         if budget is None:
             raise RuntimeError("begin_quick_scan_send: budget ledger is not bound")
-        budget_attempt_id = "DISPATCH_" + uuid.uuid4().hex
+        # The SDK can reuse an execution label for distinct requests. Bind both
+        # the label and the actual request, keeping an identical retry on its original reservation.
+        budget_attempt_id = _budget_only_attempt_id(
+            execution_attempt_id, request_payload_sha256 or prompt_sha256
+        )
         deadline = time.monotonic() + _CAPACITY_WAIT_SECONDS
         while True:
             stage = "owner_guard"

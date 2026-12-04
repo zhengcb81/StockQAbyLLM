@@ -110,3 +110,33 @@ DDL_V18_ADDITIONS = (
     """CREATE TRIGGER quick_scan_work_event_no_delete BEFORE DELETE ON work_event
         BEGIN SELECT RAISE(ABORT,'work events are immutable'); END""",
 )
+
+# An application may have opened this ledger before another process tightened
+# its budget. Protect the actual spending limits at their common write boundary.
+_BUDGET_TERMS = (
+    "policy_version",
+    "currency",
+    "pricing_basis",
+    "pricing_ref",
+    "max_cost_micros",
+    "max_requests",
+    "max_cost_per_attempt_micros",
+    "max_in_flight_total",
+    "quota_group_limits_json",
+    "route_limits_json",
+    "policy_snapshot_sha256",
+)
+
+
+def _budget_terms(row: str) -> str:
+    return ", ".join(f"{row}.{name}" for name in _BUDGET_TERMS)
+
+
+DDL_V28_ADDITIONS = (
+    "ALTER TABLE quick_scan_budget_policy ADD COLUMN policy_revision INTEGER "
+    "NOT NULL DEFAULT 0 CHECK(policy_revision >= 0)",
+    f"""CREATE TRIGGER quick_scan_budget_policy_revision BEFORE UPDATE ON quick_scan_budget_policy
+        WHEN ({_budget_terms("NEW")}) IS NOT ({_budget_terms("OLD")})
+        AND NEW.policy_revision != OLD.policy_revision + 1
+        BEGIN SELECT RAISE(ABORT,'budget policy revision is stale'); END""",
+)

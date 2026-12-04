@@ -208,7 +208,7 @@ def test_mcp_unknown_control_holds_reservation_and_blocks_next_stage_without_rep
     assert totals["requests"] == 1 and totals["reserved_micros"] == 6_000_000
 
 
-def test_mcp_missing_control_price_cannot_advance_even_with_valid_protocol(tmp_path, monkeypatch):
+def test_mcp_valid_control_advances_while_original_cash_stays_reserved(tmp_path, monkeypatch):
     args, request, _, _ = _mcp_fixture(tmp_path, monkeypatch)
     _finish(
         args,
@@ -216,8 +216,7 @@ def test_mcp_missing_control_price_cannot_advance_even_with_valid_protocol(tmp_p
         {"protocol_version": "2025-03-26", "session_id": None},
         cost=None,
     )
-    with pytest.raises(BudgetAdmissionError, match="mcp_parent_not_ready"):
-        _stage(args, request, "initialized")
+    assert _stage(args, request, "initialized")["send_required"]
     assert args["store"].get_quick_scan_budget_status("q09-fixture")["reserved_micros"] > 0
 
 

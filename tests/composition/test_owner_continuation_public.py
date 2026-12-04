@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from src.utils.quick_scan_work_store import WorkConflictError
+
 if os.environ.get("IQS_C06_RUN_INTEGRATION") != "1":
     pytest.skip("requires explicitly owned three-component runtime", allow_module_level=True)
 
@@ -388,12 +390,10 @@ def test_native14(actual, tmp_path):
             row["actual_cost_micros"] is None for row in before_rows
         )
         assert before_db.execute("SELECT COUNT(*) FROM work_item").fetchone()[0] == 0
-    from src.utils.quick_scan_work_store import BudgetAdmissionError
-
-    with pytest.raises(BudgetAdmissionError, match="reconciliation_required"):
+    with pytest.raises(WorkConflictError, match="budget attempt already reserved"):
         prepared["ledger"].reserve_budget_attempt(
             policy,
-            budget_attempt_id="DISPATCH_caller_rename_is_not_authority",
+            budget_attempt_id=before_rows[0]["budget_attempt_id"],
             route_id=policy["routes"][0]["id"],
             provider=policy["routes"][0]["provider_config_ref"],
             model_requested="mimo-v2.6-pro",

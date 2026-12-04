@@ -333,16 +333,23 @@ class SharedCompanyIncomplete(ValueError):
         super().__init__("shared_company_scan_incomplete")
 
 
-def ordered_task_root(config, owner, scope, route_id):
-    snapshot = owner.snapshot()
-    identity = canonical_sha256(
-        dict(
-            confirmation_id=snapshot.proof["confirmation"]["confirmation_id"],
-            question_ids=scope,
-            route_id=route_id,
-        )
-    )
+def _shared_task_root(config, snapshot, question_ids, *, route_id=None):
+    if snapshot.proof:
+        source = {"confirmation_id": snapshot.proof["confirmation"]["confirmation_id"]}
+    else:
+        source = {
+            "work_item_ids": [snapshot.entries[qid]["work_item_id"] for qid in question_ids],
+            "run_id": snapshot.record["inputs"]["run_id"],
+        }
+    source["question_ids"] = question_ids
+    if route_id is not None:
+        source["route_id"] = route_id
+    identity = canonical_sha256(source)
     return Path(config["state_root"]) / ("scan-" + identity[:48])
+
+
+def ordered_task_root(config, owner, scope, route_id):
+    return _shared_task_root(config, owner.snapshot(), scope, route_id=route_id)
 
 
 def original_task_checkpoint(root):
@@ -411,16 +418,8 @@ def run_shared_company_scan(
         return None  # The original hydrator handles references without a send.
     # Output file names change on UI resume. The original admitted scope does
     # not, so they must never form a new paid company task/session identity.
-    identity = canonical_sha256(
-        {
-            "confirmation_id": owner_snapshot.proof["confirmation"]["confirmation_id"],
-            "question_ids": selected,
-        }
-    )
-    run_id = "scan-" + identity[:48]
-    # Read the original task before inspecting NEW control/evidence settings.
-    # A paid scan retains its frozen identity, board and session limits.
-    root = Path(config["state_root"]) / run_id
+    root = _shared_task_root(config, owner_snapshot, selected)
+    run_id = root.name
     if ordered_scope is not None:
         if owner_snapshot.ordered_route_targets is None or not set(selected) <= set(ordered_scope):
             raise ValueError("shared_company_ordered_scope_not_approved")

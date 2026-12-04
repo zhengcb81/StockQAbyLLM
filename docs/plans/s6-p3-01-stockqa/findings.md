@@ -1,5 +1,29 @@
 # S6 P3-01 StockQA 所属读边界发现
 
+## 2026-12-04 · IQS 选择与原工作绑定
+
+- 下游在同一原问卷中选择某主体的一部分题目。原 manifest 入口默认读整问卷，无法代表这个用户选择。StockQA 直接消费显式题目坐标、所属范围和可选路由与缓存时钟，通过原问卷完成验真。
+- 混合缓存命中的响应在原接口返回 `work_item_id` 或 `reference`（原 `observation_id` 和 `payload_sha256`）。IQS 冻结仅需执行的题目和对应的原工作 ID。运行和封存以已登记工作为准，不再从同题最新工作猜测。
+- 原工作决策继续由公开账本读入口按精确 ID 恢复。保留真实下一次派发约束和模型归属，未引入跨仓许可流程。
+
+## 2026-12-03 · 历史账本可以影响哪些新作业
+
+**服务端第一阶段的真实输入与结果**
+
+| 调用面 | 可复现的观察 | 下一阶段的设计责任 |
+| --- | --- | --- |
+| 模型请求、单工作项与预算直连 | 一笔结算未知时，另一公司仍有真实余额；同一个已发请求重启后不能获得第二张许可。故意让 SDK 对不同输入返回同一标识，原先用纯标识判重会误挡第二次合法执行。 | 用现有工作项或已有执行及其实际输入确定原单；现金与并发由账本分别结算。历史 v27 的冷读与 v28 后原进程写回旧上限一起验收。 |
+| 原生搜索 | 在临时库对同一公司开 IQS_05、IQS_06 两道题。Brave 给第一题返回结果，费用待核。冷启动查另一题的新查询同样得到 `external_search_unresolved`。此时只用了 1/10 次、占款 1/25 美元、在途 0。 | 查回已得材料、重试同一笔付费调用、新题开始新的调用分别由原有检索与账本入口负责。按单操作约束重派。 |
+| 预付搜索与 MCP 控制阶段 | 第一题的 initialize 已发、结果未知。重复原阶段及未就绪的原后续应受约束，但第二题的新 initialize 和搜索也报 `mcp_control_unresolved`。当时额度已用/占用均为 0，上限 2,400,000。完整序列的对照为 4 次、实扣 1,200,000 预付额度、现金待核、冷读 0 次新发送。 | 协议依赖看同一序列与父回执，账户余额看对应账户，历史未知费用仍留在原单。搜索及阶段共用一次付费准入判断。 |
+| 已证明成本高于预留的计价路线 | 代码查看发现现有范围仅按公司与预算版本，是否会误挡不同路线或漏挡同路线另一公司仍待运行验证。 | 先查清费用推断属于哪条路线、账户与费率版本，再统一决定能否发下一笔。 |
+
+用本仓 `tests/unit/test_quick_scan_external_context.py` 的 `test_unpriced_search_success_retains_reservation_and_requires_reconciliation` 构造原单，保持同一 entity/scope，加入另一 question 和新查询后冷开同一 SQLite。MCP 入口复用 `tests/unit/test_prepaid_search_quota.py` 中的 `test_unknown_control_never_receives_quota_proof_or_replays` 和 `test_complete_protocol_and_search_use_quota_without_fabricated_cash`；比较同序列、另一题新序列和完成后回读。三个入口统一比对原单、请求数、在途数、现金及预付余额，不按文案或错误码单独建修复。
+
+
+1. 三种未定价状态共用全局阻断计数。现由同一金额计算服务供准入与只读查询使用，保留原单的占款、请求数和实际仍在使用的并发槽。已经证实进程终止的占款继续留账、槽位可用。
+2. 把连接客户端传入的预算当作新的配置，旧进程可恢复旧上限。现在打开作业只读取有效预算；显式改变预算在原 SQLite 事务中推进修订。已连接的旧写入者不能覆盖真实限制，有意调整回原配置仍可执行。v27 历史数据可直接只读打开，迁移保留原收费收据。老二进制本身可能不能冷开升级后的库，组合消费者应通过当前 owner 公开接口访问。
+3. 原生预算传输原来在每次调用重新产生 dispatch，已携带相同执行号也可能获得第二张许可。预算 owner 绑定已有执行号，未知的同一独立任务也只检查该任务自己的未决尝试。输入文字相同的不同执行仍可运行；调用者在缺少任何稳定工作或执行身份时，不能靠猜测文本认定它是同一收费请求。
+
 ## 检索语言根因
 
 之前将标签大小写和有限缓冲区的最低要求当成检索许可，也误把供应商字段当成通用地区值。现有动作仅共享结构解析，把 Brave 的已公开能力留在适配器，账本保留实际冻结值和已付动作。[SQA-G13 检索语言交接](review/p3-r01/sqa-g13-locale/handoff.md)
@@ -254,3 +278,29 @@ The decision repository now separates the original read snapshot, owner confirma
 The WorkStore imported legacy owner refresh code at startup for binding and again inside the send paths. Subject receipt validation also re-entered that facade from the native writer. Direct single and question-pack admission now consume the native evidence and transaction owners. The old journal facades retain the existing versioned exports, while the native writer and budget observation no longer load them.
 
 The subject owner verifies the original prepared attempt and writes the same canonical bytes and SHA. The pre-send checks still require the original context receipt where applicable, enforce the existing fences and preserve the already acknowledged predecessor logic.
+
+## GR-01 原生请求、收据和费用边界（2026-12-03）
+
+原暂存树 `0b38245686b4` 的公开入口回归为 5 项失败、9 项通过。[原始 JUnit](C:/Temp/s6a/gr01-qa-red.xml)。第一题已返回有效材料但现金待核，重开原 SQLite 后不能无发送地复用。原 MCP initialize 结果未知时，现金和预付两种配置都错误地拒绝同公司另一道题的独立 initialize。
+
+同一原生 Tavily 适配器收到两个 credits，按冻结价格记录 6,000 micros。重开后执行新的题目，同公司下独立 Brave 账户被 Tavily 的超界误挡；另一公司使用原 Tavily 路线又放过了同一错误费率。回归按实际原操作、费率归属与真实余额断言，原收据仍保留在原费用账中。
+
+原版搜索计划把缺省 operation 解释为 search。同一已发送查询改用显式 search 时应继续按原请求处置。[跨版本 RED](C:/Temp/s6a/gr01-qa-v28-requests-red.xml)。同一用量费率曾实收两单位，而配置上限只认一单位。仅扩大钱包、沿用旧客户端省略费率字段、在普通预留时临时上调单位上限，均不能据此发新单。新配置由原账本接受且单位上限覆盖原证据后，另一题可运行，原收取的 6000 微元保持可查。[旧调用与费率修订 RED](C:/Temp/s6a/gr01-qa-price-revision-red.xml)。
+
+普通公司服务、冷读 receivers/export 在仍携废弃参数时曾报错。真实问题、公司和已存在的原工作足够定位。读一道并不存在的输入文件原生记录本地输入错误，零供应商调用，原 run/attempt 可从冷启动取回。[旧参数 RED](C:/Temp/s6a/gr01-qa-old-args-red.xml) [公开入口](C:/Temp/s6a/gr01-qa-old-args-accepted.xml) [原输入结果](C:/Temp/s6a/gr01-qa-local-source-feedback.xml)。
+
+Stage 1 历史兼容仅限明确名为 registered-permissions 的旧入口中原已登记且可核实的同一次请求。旧 IQS 的 dashboard_execution.py 显式要求 permission_authenticated=true。QA 自身工作登记收据的该位一直是 false。普通原生工作、待核费用和保存发布均不能借用旧位表示所获授权。Stage 2 移除 IQS 调用后再撤该专用旧适配。
+
+独审在 520839cd 找到另一处同类金额误拒。已连接进程在当前 owner 仅调整金额或请求数后，reserve_attempt 仍逐字比对整份 policy SHA 和版本，可能在余额足够时返回 budget_policy_version_stale。该表当前保存上限、路由名与并发数，实际 provider、model、quota group 与外部费率绑定只在提交的政策快照里。分别实测纯限额变化、币种或价目变化、路由改绑、真实新上限不足，使用同一个 SQLite 出入账事务。
+
+原生 Brave 路线另一组对照 gr01-qa-original-fare-scope-red.xml 实测 3 项失败。保留同一外部价目、单次现金上限降至一个微元时，原版仍准备发单。仅更换模型价目则误拒同一已验外部价目。旧交付登记属于别的公司时，指定实体和题号的公开读也误拒。改外部本身的单位价格时原生校验已经正确拒绝。
+
+正常执行的整组阻断位于 run 的前置参数、prepare_execution 取旧授权、ApprovedRefreshSession.check 在 POST 前重复查询。独立历史 registered-permissions 在旧 IQS 已明确传入同一旧登记时保留原语义。新普通路径按真实主体、期次、五件原输入、既有 work/attempt 与原响应绑定，新的付费派单才进入现行 Q09。CATL 原 task 的五个 native_inputs 各有字节数和 SHA，注册输入已由 StockQA 的本地部署按完整 SubjectRef 归位。后续整组验收覆盖 fresh、pack、shared、resume、seal，以及错主体、错原件、已有结果、同一未知单和余额边界。
+
+刷新预览重复比对全政策版本、费用上限、并发并把所有旧待核当作所有新题的拒绝条件。预览共用当前实际费用、当前路线和止付进程释放的在途槽，新的预留事务照常校验。1.4/1.5 的旧输出 schema 只能表达至少一个待核，真实计数为零时原账本仍返回零。1.6 的可替换路线中任何可用的一条都能承担该次请求。
+
+### GR-01 服务端公开作业的最后一次实物对照
+
+CATL 的原始任务有 IQS_12、IQS_16 两成员。10 月归档中使用的 102 笔真实账单含 99 笔 settled、2 笔 response_unpriced、1 笔 outcome_uncertain。两成员各有原始 SDK 返回，工作仍处于 uncertain，普通 checkpoint 恢复如实保留两笔未完成项。原任务、成员和来源无需当前模型配置、付款字样或 StockWiki 新收据。共享报告之前直接读取旧 confirmation 的 provider 别名，导致相同本地原作业在最后一步失败。取原始派发路线与工作坐标后，原生准入、恢复、封存和共享 pack 通过，102 笔账逐行相等。[实物修复验收](C:/Temp/s6a/gr01-qa-native-shared-recovery.xml)
+
+旧 1.4/1.5 wire 要求至少一笔 retained/unreconciled 且 cash_actual_complete=false。SQLite 恰无待核时，StockQA 仍给出真实计数和状态。旧消费者协议的表达限制留在后续消费者阶段；本节点只交付服务端。旧 IQS 的两个明确入口保留到消费者切换。正式 dashboard_prepare.py:1138 调用仅含 --config 和 --confirmation-id 的 refresh-admission 完成第一次登记，此时本地尚无该工作。dashboard_execution.py:490 通过 registered-permissions 查看同一旧登记的真实状态。新任务或已部署 manifest 路径直接走本地原输入和账本。

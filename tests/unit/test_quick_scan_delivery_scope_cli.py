@@ -78,8 +78,6 @@ def test_cli_reads_original_work_without_policy_or_writes(tmp_path):
         "mode_override",
         "duplicate_key",
         "no_ledger",
-        "no_confirmation_export",
-        "no_confirmation_receivers",
     ],
 )
 def test_cli_refuses_invalid_inputs_before_selecting_work(tmp_path, mutation):
@@ -117,3 +115,53 @@ def test_cli_refuses_invalid_inputs_before_selecting_work(tmp_path, mutation):
     }
     assert store.path.read_bytes() == before
     assert not (tmp_path / "unregistered.sqlite").exists()
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("operation", ["receivers", "export"])
+def test_public_read_uses_native_scope_and_never_requires_confirmation(tmp_path, operation, legacy):
+    store, item, _, _ = _checkpointed_work_item(tmp_path)
+    before = store.path.read_bytes()
+    reply = invoke(
+        store.path,
+        {
+            "protocol": REQUEST,
+            "operation": operation,
+            "scope": {
+                "entity_id": item["entity_id"],
+                "question_ids": [item["question_id"]],
+                **({"confirmation_id": "retired-confirmation"} if legacy else {}),
+            },
+        },
+    )
+    assert reply.returncode == 0, reply.stdout
+    result = json.loads(reply.stdout)
+    assert result["API_requests"] == result["network_calls"] == 0
+    assert result["result"]["work_items"][0]["work_item_id"] == item["work_item_id"]
+    assert before == store.path.read_bytes()
+
+
+def test_public_read_ignores_an_unrelated_old_registration_but_requires_all_pinned_work(tmp_path):
+    from src.utils.quick_scan_work_store import QuickScanWorkStore
+    from tests.unit.test_quick_scan_refresh_admission_journal import action, register
+
+    store = QuickScanWorkStore(tmp_path / "native.sqlite")
+    item = register(store)["items"][0]
+    before = store.path.read_bytes()
+    scope = {"entity_id": item["entity_id"], "question_ids": [item["question_id"]]}
+
+    def read(values):
+        return invoke(
+            store.path, {"protocol": REQUEST, "operation": "inspect", "scope": {**scope, **values}}
+        )
+
+    ordinary = read({"entity_id": "ENT_UNRELATED", "confirmation_id": action()["confirmation_id"]})
+    assert ordinary.returncode == 0, ordinary.stdout
+    assert json.loads(ordinary.stdout)["result"]["work_items"][0]["status"] == "missing"
+    pinned = read({"work_item_ids": [item["work_item_id"]]})
+    assert pinned.returncode == 0, pinned.stdout
+    missing = read(
+        {"question_ids": [item["question_id"], "IQS_109"], "work_item_ids": [item["work_item_id"]]}
+    )
+    assert missing.returncode == 2, missing.stdout
+    assert store.path.read_bytes() == before

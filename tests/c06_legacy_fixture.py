@@ -7,24 +7,22 @@ from src.storage import work_schema_program as module
 
 def remove_c06_additions(connection, *, after_version=13):
     """Keep all earlier schema and rows; never run against an owner workspace."""
-    assert 13 <= after_version < 23
+    assert 13 <= after_version < module.SCHEMA_VERSION
     # A historical fixture must remove every later additive release; lowering
     # only the pragma while retaining newer tables is not an old database.
     for version in range(module.SCHEMA_VERSION, after_version, -1):
 
         for statement in reversed(getattr(module, f"DDL_V{version}_ADDITIONS")):
-            if version == 26:
-                # All supported historical fixtures predate the v23 research
-                # intent table itself. Its later DROP also removes this column.
-                assert after_version < 23
-                assert (
-                    statement
-                    == "ALTER TABLE quick_scan_research_intent ADD COLUMN provided_context_json TEXT"
-                )
+            column = re.match(r"ALTER TABLE (\w+) ADD COLUMN (\w+) ", statement)
+            if column:
+                table, name = column.groups()
+                connection.execute(f"ALTER TABLE {table} DROP COLUMN {name}")
                 continue
             match = re.match(r"CREATE (TABLE|INDEX|TRIGGER) ([A-Za-z_]+)", statement)
             assert match is not None
             connection.execute(f"DROP {match[1]} {match[2]}")
+        if version == 29:
+            connection.execute(module.MCP_GUARD_V21)
     if after_version < 21 <= module.SCHEMA_VERSION:
         # v21 replaced a v13 trigger rather than adding a distinct name.
         connection.execute(module.MCP_GUARD_OLD)

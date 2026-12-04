@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -95,7 +96,7 @@ class OpaqueError(RuntimeError):
 
 @pytest.mark.parametrize("hosted", [False, True], ids=["standalone", "host"])
 @pytest.mark.parametrize("blocked", ["none", "diagnostics", "all"])
-def test_public_spend_preflight_is_cold_readable_by_the_original_identity(
+def test_missing_question_source_is_cold_readable_by_the_original_identity(
     tmp_path, hosted, blocked
 ):
     env = _offline_env(tmp_path)
@@ -146,21 +147,19 @@ def test_public_spend_preflight_is_cold_readable_by_the_original_identity(
         stdin=subprocess.DEVNULL,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    assert done.returncode == 2
-    machine = json.loads(done.stdout)
-    assert machine["schema"] == "stockqa.spend_preflight/1.0.0"
-    assert machine["status"] == "needs_configuration" and machine["blocked"]
-    assert machine["reason"] == "spend_authorization_missing"
-    if hosted:
-        assert machine["run_id"] == "host-run-a"
-        assert machine.get("attempt_id") == "host-attempt-1"
+    assert done.returncode == 1
+    assert b"ProjectFileNotFoundError" in done.stderr
+    assert b"spend_authorization" not in done.stdout + done.stderr
     if blocked == "none":
-        (event,) = [json.loads(path.read_bytes()) for path in source.glob("*.jsonl")]
-        assert event["run_id"] == machine["run_id"]
-        assert event["attempt_id"] == machine["attempt_id"]
+        (machine,) = [json.loads(path.read_bytes()) for path in source.glob("*.jsonl")]
     else:
-        assert machine["run_id"].encode() in done.stderr
-        assert machine["attempt_id"].encode() in done.stderr
+        machine = {}
+        for key in ("run_id", "attempt_id"):
+            match = re.search(r'"' + key + r'":\s*"([^"]+)"', done.stderr.decode("utf8"))
+            assert match is not None, done.stderr
+            machine[key] = match.group(1)
+    if hosted:
+        assert (machine["run_id"], machine["attempt_id"]) == ("host-run-a", "host-attempt-1")
     assert not (tmp_path / "result.json").exists()
     assert not list(tmp_path.rglob("*.sqlite"))
     assert not list(tmp_path.rglob("*.sqlite3"))
@@ -197,8 +196,8 @@ def test_public_spend_preflight_is_cold_readable_by_the_original_identity(
     else:
         assert history["status"] == "available"
         (failure,) = history["failures"]
-        assert failure["observation"]["refusal_code"] == machine["reason"]
-        assert failure["diagnostic"]["outcome_source"] == "returned_status"
+        assert failure["diagnostic"]["root_type"] == "ProjectFileNotFoundError"
+        assert failure["diagnostic"]["stage"] == "owner.local.company_inputs"
         assert failure["diagnostic"]["references"]["attempt_id"] == machine["attempt_id"]
         assert failure["cost_state"] == "not_applicable"
 

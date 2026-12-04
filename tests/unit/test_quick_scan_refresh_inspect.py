@@ -50,7 +50,6 @@ def test_inspection_uses_original_pending_work_and_durable_budget_without_writes
         "schema-tamper",
         "wrong-model",
         "wrong-scope",
-        "policy-change",
         "unknown-policy",
         "unexpected-key",
     ],
@@ -70,8 +69,6 @@ def test_unknown_or_changed_state_is_refused_without_initialization(tmp_path, fa
         request["model"] = "other-model"
     elif fault == "wrong-scope":
         request["scope_bindings"]["IQS_05"]["scope_id"] = "ENT_OTHER"
-    elif fault == "policy-change":
-        policy = {**policy, "policy_version": "changed-after-registration"}
     elif fault == "unknown-policy":
         request["policy_id"] = "unknown"
     else:
@@ -621,3 +618,27 @@ raise SystemExit(owner_controls([
     assert ledger.path.read_bytes() == database_before
     assert immutable(ledger) == physical_before
     assert ledger.get_quick_scan_budget_status(policy["policy_id"]) == budget_before
+
+
+def test_preview_uses_current_cash_and_slots_with_an_unpriced_previous_answer(tmp_path):
+    ledger, request, item, original = setup(tmp_path)
+    _reserve(ledger, original, "original-unpriced")
+    ledger.record_budget_outcome(
+        "original-unpriced", outcome="response_available", http_status_code=200
+    )
+    revision = _policy(
+        policy_version="owner-revised", max_cost=8, max_requests=2, max_cost_per_attempt=2
+    )
+    ledger.configure_quick_scan_budget(revision)
+    before = ledger.path.read_bytes()
+    preview = inspect_refresh(ledger.path, request, policy=original)
+    assert ledger.path.read_bytes() == before
+    assert preview["quote"]["budget_available"] is True
+    assert (
+        preview["quote"]["max_cost_micros"] == preview["max_cost_per_attempt_micros"] == 2_000_000
+    )
+    assert preview["quote"]["max_http_requests"] == 1
+    _reserve(ledger, original, "other-physical-request")
+    final = inspect_refresh(ledger.path, request, policy=original)
+    assert final["quote"]["budget_available"] is False
+    assert final["quote"]["max_http_requests"] == final["quote"]["max_cost_micros"] == 0

@@ -66,4 +66,7 @@ def build_external_request_context(
             for name in ("policy_id", "policy_version", "policy_snapshot_sha256")
         },
     }
+    terms = normalized.get("external_metering", {}).get(route_id)
+    if terms is not None:
+        context["budget"]["external_metering"] = terms
     return context

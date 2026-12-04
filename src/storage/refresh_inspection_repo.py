@@ -1,18 +1,21 @@
 """Original budget, decision, and allocation data for a refresh preview."""
 
-from collections.abc import Iterable
+import json
 from dataclasses import dataclass
 
 from src.interfaces.sqlite_reader import SQLiteReadConnection
+from src.storage.budget_journal import active_capacity
 from src.storage.budget_ledger_repo import read_budget_policy
 from src.storage.owner_decision_history_repo import read_native_owner_work_decision
-from src.storage.work_schema_base import SCHEMA_VERSION
+from src.storage.owner_exposure_repo import risk_hold_total
 
 
 @dataclass(frozen=True)
 class RefreshBudgetPolicy:
     policy_snapshot_sha256: str
     max_in_flight_total: int
+    max_cost_per_attempt_micros: int
+    route_identity: dict
     quota_group_limits_json: str
     route_limits_json: str
 
@@ -25,31 +28,17 @@ def read_refresh_policy(
     stored = read_budget_policy(connection, policy_id)
     if stored is None:
         raise ValueError("refresh_executor_policy_unavailable")
-    if (
-        stored["policy_snapshot_sha256"] != normalized["policy_snapshot_sha256"]
-        or stored["policy_version"] != normalized["policy_version"]
-    ):
-        raise ValueError("refresh_executor_policy_changed")
-    comparisons = {
-        k: normalized[k]
-        for k in (
-            "currency",
-            "pricing_basis",
-            "pricing_ref",
-            "max_cost_micros",
-            "max_requests",
-            "max_cost_per_attempt_micros",
-            "max_in_flight_total",
-            "route_limits_json",
-        )
-    }
-    comparisons["quota_group_limits_json"] = normalized["group_limits_json"]
-    if any(stored[k] != v for k, v in comparisons.items()):
-        raise ValueError("refresh_executor_policy_changed")
-
+    contracts = stored["route_contracts_json"] if "route_contracts_json" in stored.keys() else None
+    identities = (
+        normalized["route_identity"]
+        if not contracts
+        else {key: contract["identity"] for key, contract in json.loads(contracts).items()}
+    )
     return RefreshBudgetPolicy(
         policy_snapshot_sha256=stored["policy_snapshot_sha256"],
         max_in_flight_total=stored["max_in_flight_total"],
+        max_cost_per_attempt_micros=stored["max_cost_per_attempt_micros"],
+        route_identity=identities,
         quota_group_limits_json=stored["quota_group_limits_json"],
         route_limits_json=stored["route_limits_json"],
     )
@@ -70,52 +59,23 @@ def read_control_decision(
     return read_native_owner_work_decision(connection, row)
 
 
-def require_current_exposure_layout(connection: SQLiteReadConnection) -> None:
-    if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-        raise ValueError("owner_exposure_writer_schema_required")
-
-
-def read_exposure_blockers(
-    connection: SQLiteReadConnection,
-    policy_id: str,
-    retained_attempts: Iterable[str],
-) -> int:
-    refs = tuple(retained_attempts)
-    marks = ",".join("?" for _ in refs)
-    row = connection.execute(
-        "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=? "
-        "AND status IN ('response_unpriced','failure_unpriced','outcome_uncertain') "
-        "AND budget_attempt_id NOT IN (" + marks + ")",  # nosec B608 - placeholders only
-        (policy_id, *refs),
-    ).fetchone()
-    return int(row[0])
-
-
-def read_exposure_capacity(
-    connection: SQLiteReadConnection,
-    policy_id: str,
-    quota_group: str,
-    route_id: str,
-) -> tuple[int, int, int]:
-    row = connection.execute(
-        "SELECT COALESCE(SUM(in_flight),0),"
-        "COALESCE(SUM(CASE WHEN quota_group=? THEN in_flight ELSE 0 END),0),"
-        "COALESCE(SUM(CASE WHEN route_id=? THEN in_flight ELSE 0 END),0) "
-        "FROM quick_scan_budget_attempt WHERE policy_id=?",
-        (quota_group, route_id, policy_id),
-    ).fetchone()
-    return int(row[0]), int(row[1]), int(row[2])
-
-
-def continuation_cell_is_allocated(
-    connection: SQLiteReadConnection,
-    policy_id: str,
-    cell_key: str,
-) -> bool:
+def refresh_capacity(connection: SQLiteReadConnection, policy_id: str, group: str, route_id: str):
+    tables = {
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE name IN ('quick_scan_uncertain_seal','quick_scan_owner_continuation_cell')"
+        )
+    }
+    risk = 0
+    if "quick_scan_owner_continuation_cell" in tables:
+        risk = risk_hold_total(connection, policy_id)
     return (
-        connection.execute(
-            "SELECT 1 FROM quick_scan_owner_continuation_cell WHERE policy_id=? AND cell_key=?",
-            (policy_id, cell_key),
-        ).fetchone()
-        is not None
+        active_capacity(
+            connection,
+            policy_id,
+            group,
+            route_id,
+            supports_seals="quick_scan_uncertain_seal" in tables,
+        ),
+        risk,
     )

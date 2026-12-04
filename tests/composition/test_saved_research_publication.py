@@ -5,6 +5,8 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 from pathlib import Path
 
@@ -71,8 +73,6 @@ def source_inputs():
 
 
 def synthetic_authority():
-    from datetime import datetime, timezone
-
     from src.utils.quick_scan_known_outcome_journal import (
         OwnerWorkDecisionAuthority,
         OwnerWorkDecisionGrant,
@@ -302,3 +302,602 @@ def test_published_delivery_still_uses_original_grant_at_send_intent(owned_store
                 "SELECT * FROM quick_scan_budget_attempt ORDER BY budget_attempt_id"
             )
         ] == before
+
+
+def test_native_request_publishes_the_original_without_a_stockwiki_process(
+    owned_store, tmp_path, capsys
+):
+    from unittest.mock import patch
+
+    from src.utils.quick_scan_saved_research_publication import publish_saved_research
+    from src.utils.quick_scan_work_decision_apply_cli import main
+
+    root = Path(os.environ["IQS_SAVED_PUBLICATION_ROOT"])
+    projects = root.parents[3]
+    actual = root.parent / "actual-native-catl-profile-01"
+    original_bundle, original_authority = source_inputs()
+    task_path = tmp_path / "task-bundle.json"
+    task_path.write_bytes(original_bundle)
+    reference = json.loads(original_bundle)["raw"]["native_inputs"]["authority.json"]
+    raw_input = tmp_path / reference["path"]
+    raw_input.parent.mkdir(parents=True)
+    config = json.loads((actual / "run-config.json").read_bytes())
+    raw_input.write_bytes((Path(config["bundle"]) / "authority.json").read_bytes())
+    deploy = tmp_path / "deployment.json"
+    deploy.write_text(
+        json.dumps(
+            {
+                "company_agent_code_root": str(projects / "iqs-company-agent-lab"),
+                "runtime_code_root": str(projects / "iqs-agent-runtime-lab"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    intent = tmp_path / "intent.json"
+    sdk = "4d46a825-728f-4372-8947-26ec3737ff3f"
+    intent.write_text(
+        json.dumps(
+            {
+                "kind": "publish_saved_research",
+                "sdk_id": sdk,
+                "idempotency_key": "native-result",
+            }
+        ),
+        encoding="utf-8",
+    )
+    with closing(owned_store._connect()) as db:
+        before = [
+            tuple(r)
+            for r in db.execute(
+                "SELECT * FROM quick_scan_budget_attempt ORDER BY budget_attempt_id"
+            )
+        ]
+    argv = [
+        "--ledger",
+        str(owned_store.path),
+        "--intent",
+        str(intent),
+        "--saved-research-task",
+        str(task_path),
+        "--saved-research-deployment",
+        str(deploy),
+    ]
+    with patch(
+        "src.utils.quick_scan_work_decision_authority.StockWikiWorkDecisionAuthority.inspect_confirmation",
+        side_effect=AssertionError("unexpected StockWiki confirmation"),
+    ):
+        assert main(argv) == 0
+        first = json.loads(capsys.readouterr().out)["decision"]
+        assert first["confirmation_id"] is None
+        intent.write_text(
+            json.dumps(
+                {
+                    "kind": "publish_saved_research",
+                    "sdk_id": sdk,
+                    "idempotency_key": "second-click",
+                }
+            ),
+            encoding="utf-8",
+        )
+        replay_args = list(argv)
+        replay_args[replay_args.index(str(task_path))] = str(
+            actual / "cold-session/task-bundle.json"
+        )
+        cold = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "src.utils.quick_scan_work_decision_apply_cli",
+                *replay_args,
+                "--confirmation-id",
+                "old-unused-value",
+            ],
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
+            check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        assert json.loads(cold.stdout)["decision"] == first
+        with closing(owned_store._connect()) as db:
+            rows = db.execute(
+                "SELECT work_item_id,payload_json FROM answer_checkpoint ORDER BY work_item_id"
+            ).fetchall()
+            after = [
+                tuple(r)
+                for r in db.execute(
+                    "SELECT * FROM quick_scan_budget_attempt ORDER BY budget_attempt_id"
+                )
+            ]
+            assert (
+                db.execute("SELECT count(*) FROM quick_scan_delivery_consumer_binding").fetchone()[
+                    0
+                ]
+                == 0
+            )
+        assert before == after and len(rows) == 2
+        for row in rows:
+            cp = owned_store.get_answer_checkpoint(row[0], allow_research=True)
+            proof = cp["payload"]["publication"]
+            assert proof["method"] == "native_owner_request" and "grant" not in proof
+            assert owned_store.get_result_delivery(row[0])["state"] == "ready"
+        with pytest.raises(ValueError):
+            publish_saved_research(
+                owned_store,
+                original_bundle,
+                sdk_id="foreign-result",
+                idempotency_key="native-result",
+                c06_authority=original_authority,
+            )
+        raw_input.write_bytes(raw_input.read_bytes() + b"\n")
+        assert main(argv) == 2
+        from src.interfaces.quick_scan_work_values import WorkConflictError
+
+        with pytest.raises(WorkConflictError, match="consumer"):
+            owned_store.begin_result_delivery(rows[0][0])
+        persisted = owned_store.get_answer_checkpoint(rows[0][0], allow_research=True)
+        assert persisted["payload"] == json.loads(rows[0][1])
+
+        # A rewritten envelope and matching outer digests do not replace the original subject.
+        forged = json.loads(rows[0][1])
+        publication = forged["publication"]
+        publication["request"]["publication"]["subject_ref"]["entity_id"] = "other-entity"
+        from src.utils.quick_scan_result_outbox import canonical_sha256
+
+        publication["request_sha256"] = canonical_sha256(publication["request"])
+        encoded = json.dumps(forged, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        from src.storage.research_checkpoint_repo import (
+            validate_saved_research_checkpoint,
+        )
+
+        with closing(owned_store.connect()) as db:
+            with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+                db.execute(
+                    "UPDATE answer_checkpoint SET payload_json=?, payload_sha256=? WHERE work_item_id=?",
+                    (encoded, hashlib.sha256(encoded.encode()).hexdigest(), rows[0][0]),
+                )
+            row = db.execute(
+                "SELECT * FROM answer_checkpoint WHERE work_item_id=?", (rows[0][0],)
+            ).fetchone()
+            with pytest.raises(ValueError, match="original_members_invalid"):
+                validate_saved_research_checkpoint(db, row, forged)
+        assert owned_store.get_answer_checkpoint(rows[0][0], allow_research=True) == persisted
+
+
+def test_native_publication_refuses_substituted_task_subject_sdk_and_unverified_adapter(
+    owned_store,
+):
+    from src.utils.quick_scan_result_outbox import canonical_sha256
+    from src.utils.quick_scan_saved_research_publication import publish_saved_research
+
+    original, adapter = source_inputs()
+    raw = json.loads(original)
+    sdk = "4d46a825-728f-4372-8947-26ec3737ff3f"
+    raw["raw"]["owner_binding"]["subject_ref"]["analysis_subject_id"] = "ASJ_other"
+    raw["task_sha256"] = canonical_sha256(raw["raw"])
+    changed = json.dumps(raw, ensure_ascii=False).encode("utf-8")
+    actual = Path(os.environ["IQS_SAVED_PUBLICATION_ROOT"]).parent / "actual-native-catl-profile-01"
+    authority_file = (
+        Path(json.loads((actual / "run-config.json").read_bytes())["bundle"]) / "authority.json"
+    )
+    for bundle, attempt, authority in (
+        (changed, sdk, authority_file),
+        (original, "other-native-attempt", authority_file),
+        (original, sdk, {**adapter, "producer_build_id": "borrowed-hash"}),
+    ):
+        with pytest.raises(ValueError):
+            publish_saved_research(
+                owned_store,
+                bundle,
+                sdk_id=attempt,
+                idempotency_key="forgery-test",
+                c06_authority=authority,
+            )
+    with closing(owned_store.connect()) as connection:
+        assert connection.execute("SELECT count(*) FROM answer_checkpoint").fetchone()[0] == 0
+        assert (
+            connection.execute("SELECT count(*) FROM quick_scan_result_delivery").fetchone()[0] == 0
+        )
+
+
+def test_native_cold_replay_returns_the_original_confirmed_outbox(owned_store):
+    from src.utils.quick_scan_saved_research_publication import publish_saved_research
+
+    actual = Path(os.environ["IQS_SAVED_PUBLICATION_ROOT"]).parent / "actual-native-catl-profile-01"
+    original, adapter = source_inputs()
+    inputs = Path(json.loads((actual / "run-config.json").read_bytes())["bundle"])
+    sdk = "4d46a825-728f-4372-8947-26ec3737ff3f"
+    owner = synthetic_authority()
+    original_receipt = publish_saved_research(
+        owned_store,
+        original,
+        sdk_id=sdk,
+        idempotency_key="existing-confirmed",
+        owner_authority=owner,
+        c06_authority=adapter,
+    )
+    owner.revoked = True
+    calls = owner.calls
+    work = original_receipt["work_item_ids"][0]
+    original_package = owned_store.get_result_delivery(work)
+    receipt = publish_saved_research(
+        owned_store,
+        original,
+        sdk_id=sdk,
+        idempotency_key="existing-confirmed",
+        c06_authority=inputs / "authority.json",
+    )
+    assert receipt == original_receipt
+    assert owned_store.get_result_delivery(work) == original_package
+    assert owner.calls == calls
+
+
+def test_persisted_catl_epoch_returns_the_exact_historical_receipt_before_component_validation(
+    tmp_path, capsys
+):
+    from unittest.mock import patch
+
+    from src.utils.quick_scan_result_outbox import canonical_sha256
+    from src.utils.quick_scan_work_decision_apply_cli import main
+
+    root = Path(os.environ["IQS_SAVED_PUBLICATION_ROOT"])
+    original_db = root / "temp/realpub-prep/publish-copy.sqlite"
+    original_sha = hashlib.sha256(original_db.read_bytes()).hexdigest()
+    db = tmp_path / "historical.sqlite"
+    shutil.copyfile(original_db, db)
+    task = root.parent / "actual-native-catl-profile-01/cold-session/task-bundle.json"
+    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        rows = conn.execute(
+            "SELECT work_item_id, payload_json FROM answer_checkpoint ORDER BY work_item_id"
+        ).fetchall()
+        outbox = dict(
+            conn.execute("SELECT work_item_id, package_id FROM quick_scan_result_delivery")
+        )
+    assert len(rows) == len(outbox) == 2
+    publication = json.loads(rows[0][1])["publication"]
+    original = publication["request"]
+    intent = tmp_path / "intent.json"
+    intent.write_text(
+        json.dumps(
+            {
+                "kind": "publish_saved_research",
+                "sdk_id": original["publication"]["native_sdk_id"],
+                "idempotency_key": "cold-new-click",
+            }
+        ),
+        encoding="utf-8",
+    )
+    argv = ["--ledger", str(db), "--intent", str(intent), "--saved-research-task", str(task)]
+    with patch(
+        "src.utils.quick_scan_saved_research_publication.derive_publication",
+        side_effect=AssertionError("historical publication revalidated by a new component"),
+    ):
+        assert main(argv) == 0
+        assert main(argv + ["--confirmation-id", "obsolete"]) == 0
+    results = [json.loads(line)["decision"] for line in capsys.readouterr().out.splitlines()]
+    assert results[0] == results[1]
+    assert results[0]["confirmation_id"] == publication["grant"]["confirmation_id"]
+    assert results[0]["request_sha256"] == canonical_sha256(original)
+    assert results[0]["package_ids"] == [outbox[wid] for wid in results[0]["work_item_ids"]]
+    assert hashlib.sha256(db.read_bytes()).hexdigest() == original_sha
+    assert hashlib.sha256(original_db.read_bytes()).hexdigest() == original_sha
+
+    from src.storage.work_ledger_queries import ReadOnlyWorkView
+    from src.utils.quick_scan_saved_research_publication import derive_publication
+
+    # The same source can be inspected under a newer evidence-board implementation.
+    # Only that observed epoch may vary; the historical receipt remains authoritative.
+    current = derive_publication(
+        ReadOnlyWorkView(root / "fixtures/actual102-uncertain.sqlite"),
+        task.read_bytes(),
+        sdk_id=original["publication"]["native_sdk_id"],
+        idempotency_key=original["idempotency_key"],
+    )["request"]
+    assert (
+        current["publication"]["evidence_epoch_sha256"]
+        != original["publication"]["evidence_epoch_sha256"]
+    )
+    workspace = tmp_path / "owner"
+    config = workspace / "config/research-components.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        json.dumps(
+            {
+                "company_agent_code_root": str(root.parents[3] / "iqs-company-agent-lab"),
+                "runtime_code_root": str(root.parents[3] / "iqs-agent-runtime-lab"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    inspected = {
+        "protocol": "stockwiki.work_decision_inspection/1.3.0",
+        "request": {"decision_request": current},
+        "publication_source": {
+            "task_bundle": {
+                "path": str(task),
+                "sha256": hashlib.sha256(task.read_bytes()).hexdigest(),
+            },
+            "deployment_config": str(config),
+        },
+    }
+    request_file = tmp_path / "inspected.json"
+    request_file.write_text(json.dumps(inspected), encoding="utf-8")
+    argv = [
+        "--ledger",
+        str(db),
+        "--request",
+        str(request_file),
+        "--owner-workspace",
+        str(workspace),
+    ]
+    assert main(argv) == 0
+    assert json.loads(capsys.readouterr().out)["decision"] == results[0]
+    current["publication"]["evidence_epoch_sha256"] = "0" * 64
+    request_file.write_text(json.dumps(inspected), encoding="utf-8")
+    assert main(argv) == 2
+    assert hashlib.sha256(db.read_bytes()).hexdigest() == original_sha
+
+    from src.utils.quick_scan_work_decision_inspect_cli import main as inspect_main
+
+    recorded_config = json.loads(
+        (
+            root
+            / "public02/test_public_native_publication0/owner-workspace/config/quick_scan_refresh.json"
+        ).read_bytes()
+    )
+    preview = [
+        "--ledger",
+        str(db),
+        "--policy",
+        recorded_config["qa"]["budget_policy_file"],
+        "--saved-research-task",
+        str(task),
+        "--saved-research-deployment",
+        str(config),
+    ]
+    with patch(
+        "src.utils.quick_scan_saved_research_publication.derive_publication",
+        side_effect=AssertionError("recomputed an already sealed publication preview"),
+    ):
+        capsys.readouterr()
+        assert inspect_main(preview + ["--intent", str(intent)]) == 0
+        clicked = json.loads(capsys.readouterr().out)
+        assert clicked["request"] == {**original, "idempotency_key": "cold-new-click"}
+        assert clicked["API_requests"] == clicked["database_writes"] == 0
+        assert len(clicked["subject_dispatch_receipts"]) == len(original["publication"]["members"])
+        assert all(
+            row["receipt"]["dispatch_request"]["work_attempt_id"] == m["attempt_id"]
+            for row, m in zip(
+                clicked["subject_dispatch_receipts"], original["publication"]["members"]
+            )
+        )
+        request_file.write_text(json.dumps(original), encoding="utf-8")
+        assert inspect_main(preview + ["--request", str(request_file)]) == 0
+        explicit = json.loads(capsys.readouterr().out)
+        assert explicit["request_sha256"] == canonical_sha256(original)
+        assert explicit["subject_dispatch_receipts"] == clicked["subject_dispatch_receipts"]
+    request_file.write_text(json.dumps(current), encoding="utf-8")
+    assert inspect_main(preview + ["--request", str(request_file)]) == 2
+    assert hashlib.sha256(db.read_bytes()).hexdigest() == original_sha
+
+
+def test_stockwiki_public_source_uses_the_original_task_and_the_selected_workspace_config(
+    owned_store, tmp_path
+):
+    from unittest.mock import patch
+
+    from src.utils.quick_scan_work_decision_apply_cli import main
+
+    root = Path(os.environ["IQS_SAVED_PUBLICATION_ROOT"])
+    task = root.parent / "actual-native-catl-profile-01/cold-session/task-bundle.json"
+    request = json.loads(
+        (root / "public02/test_public_native_publication0/publication-request.json").read_bytes()
+    )
+    from src.utils.quick_scan_saved_research_publication import derive_publication
+
+    recorded = request["decision_request"]
+    request["decision_request"] = derive_publication(
+        owned_store,
+        task.read_bytes(),
+        sdk_id=recorded["publication"]["native_sdk_id"],
+        idempotency_key=recorded["idempotency_key"],
+    )["request"]
+    proof = request["decision_request"]["publication"]
+    workspace = tmp_path / "wiki"
+    config = workspace / "config/research-components.json"
+    config.parent.mkdir(parents=True)
+    deploy = {
+        "company_agent_code_root": str(root.parents[3] / "iqs-company-agent-lab"),
+        "runtime_code_root": str(root.parents[3] / "iqs-agent-runtime-lab"),
+    }
+    config.write_text(json.dumps(deploy), encoding="utf-8")
+    external = tmp_path / "unregistered-deployment.json"
+    external.write_text(config.read_text(encoding="utf-8"), encoding="utf-8")
+    source = {
+        "task_bundle": {"path": str(task), "sha256": proof["task_bundle_sha256"]},
+        "deployment_config": str(config),
+    }
+    inspection = tmp_path / "original-inspection.json"
+
+    def write(selected, owner_request):
+        inspection.write_text(
+            json.dumps(
+                {
+                    "protocol": "stockwiki.work_decision_inspection/1.3.0",
+                    "request": owner_request,
+                    "publication_source": selected,
+                    "confirmation": {"method": "native_owner_request"},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    argv = [
+        "--ledger",
+        str(owned_store.path),
+        "--request",
+        str(inspection),
+        "--owner-workspace",
+        str(workspace),
+    ]
+    other = json.loads(json.dumps(request))
+    other["decision_request"]["publication"]["members"][0]["generation"] += 1
+    foreign = json.loads(json.dumps(request))
+    foreign["decision_request"]["publication"]["subject_ref"]["entity_id"] = "another-entity"
+    false_epoch = json.loads(json.dumps(request))
+    false_epoch["decision_request"]["publication"]["evidence_epoch_sha256"] = "0" * 64
+    with patch("subprocess.Popen", side_effect=AssertionError("unexpected child process")):
+        for selected, owner_request in [
+            ({**source, "deployment_config": str(external)}, request),
+            ({**source, "company_agent_code_root": str(external.parent)}, request),
+            ({**source, "task_bundle": {"path": str(task), "sha256": "0" * 64}}, request),
+            (source, other),
+            (source, foreign),
+            (source, false_epoch),
+        ]:
+            write(selected, owner_request)
+            assert main(argv) == 2
+        with closing(owned_store.connect()) as db:
+            assert db.execute("SELECT count(*) FROM answer_checkpoint").fetchone()[0] == 0
+        alias = config.with_name("alias.json")
+        os.link(config, alias)
+        try:
+            write(source, request)
+            assert main(argv) == 2
+        finally:
+            alias.unlink()
+        # Compatibility fields cannot confer or withdraw the right to read these original bytes.
+        write(source, {**request, "permission_request": {"subject_refs": []}})
+        assert main(argv) == 0
+        assert main(argv) == 0
+    for member in proof["members"]:
+        work = member["work_item_id"]
+        assert (
+            owned_store.get_answer_checkpoint(work, allow_research=True)["attempt_id"]
+            == member["attempt_id"]
+        )
+        assert owned_store.get_result_delivery(work)["state"] == "ready"
+
+
+def test_paid_publication_inspection_keeps_original_dispatch_after_a_budget_change(
+    owned_store, tmp_path, capsys
+):
+    from src.utils.quick_scan_work_decision_inspect_cli import main
+
+    root = Path(os.environ["IQS_SAVED_PUBLICATION_ROOT"])
+    cfg = json.loads(
+        (
+            root
+            / "public02/test_public_native_publication0/owner-workspace/config/quick_scan_refresh.json"
+        ).read_bytes()
+    )
+    policy = json.loads(Path(cfg["qa"]["budget_policy_file"]).read_bytes())
+    policy["budget"]["max_cost"] = 1
+    budget = tmp_path / "current-budget.json"
+    budget.write_text(json.dumps(policy), encoding="utf-8")
+    deployment = tmp_path / "research-components.json"
+    deployment.write_text(
+        json.dumps(
+            {
+                "company_agent_code_root": str(root.parents[3] / "iqs-company-agent-lab"),
+                "runtime_code_root": str(root.parents[3] / "iqs-agent-runtime-lab"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    intent = tmp_path / "intent.json"
+    intent.write_text(
+        json.dumps(
+            {
+                "kind": "publish_saved_research",
+                "sdk_id": "4d46a825-728f-4372-8947-26ec3737ff3f",
+                "idempotency_key": "original-after-budget-change",
+            }
+        ),
+        encoding="utf-8",
+    )
+    task = root.parent / "actual-native-catl-profile-01/cold-session/task-bundle.json"
+    argv = [
+        "--ledger",
+        str(owned_store.path),
+        "--policy",
+        str(budget),
+        "--saved-research-task",
+        str(task),
+        "--saved-research-deployment",
+        str(deployment),
+    ]
+    before = hashlib.sha256(owned_store.path.read_bytes()).hexdigest()
+    assert main(argv + ["--intent", str(intent)]) == 0
+    inspected = json.loads(capsys.readouterr().out)
+    original = inspected["request"]
+    request = tmp_path / "original.json"
+    request.write_text(json.dumps(original), encoding="utf-8")
+    assert main(argv + ["--request", str(request)]) == 0
+    checked = json.loads(capsys.readouterr().out)
+    assert checked["request_sha256"] == inspected["request_sha256"]
+    assert checked["API_requests"] == checked["database_writes"] == 0
+    assert len(checked["subject_dispatch_receipts"]) == 2
+    changed = json.loads(json.dumps(original))
+    changed["publication"]["members"][0]["physical"]["budget_currency"] = "EUR"
+    request.write_text(json.dumps(changed), encoding="utf-8")
+    assert main(argv + ["--request", str(request)]) == 2
+    assert hashlib.sha256(owned_store.path.read_bytes()).hexdigest() == before
+
+
+def test_old_native_task_uses_its_recorded_c06_file_and_durable_dispatch(tmp_path, capsys):
+    from src.utils.quick_scan_saved_research_publication import publish_saved_research
+    from src.utils.quick_scan_work_decision_apply_cli import main
+    from src.utils.quick_scan_work_store import QuickScanWorkStore
+
+    root = Path(os.environ["IQS_SAVED_PUBLICATION_ROOT"])
+    original = root / "temp/s2c763fd6"
+    other = root / "temp/sc5c92829"
+    task_path = original / "task-bundle.json"
+    bundle = task_path.read_bytes()
+    raw = json.loads(bundle)["raw"]
+    assert "owner_binding" not in raw
+    assert Path(raw["native_inputs"]["authority.json"]["path"]).is_absolute()
+    catl = root.parent / "actual-native-catl-profile-01/run-config.json"
+    foreign_authority = Path(json.loads(catl.read_bytes())["bundle"]) / "authority.json"
+    intent = json.loads((original / "intent.json").read_bytes())
+    db = tmp_path / "original.sqlite"
+    shutil.copyfile(original / "native.sqlite", db)
+    store = QuickScanWorkStore(db)
+    for task, authority in (
+        ((other / "task-bundle.json").read_bytes(), other / "authority.json"),
+        (bundle, foreign_authority),
+    ):
+        with pytest.raises(ValueError):
+            publish_saved_research(
+                store,
+                task,
+                sdk_id=intent["sdk_id"],
+                idempotency_key=intent["idempotency_key"],
+                c06_authority=authority,
+            )
+    argv = [
+        "--ledger",
+        str(db),
+        "--intent",
+        str(original / "intent.json"),
+        "--saved-research-task",
+        str(task_path),
+    ]
+    assert main(argv) == 0
+    first = json.loads(capsys.readouterr().out)["decision"]
+    assert main(argv) == 0
+    assert json.loads(capsys.readouterr().out)["decision"] == first
+    assert len(first["package_ids"]) == len(first["work_item_ids"]) == 2
+    for wid in first["work_item_ids"]:
+        saved = store.get_answer_checkpoint(wid, allow_research=True)
+        work = saved["payload"]["work"]
+        dispatch = store.get_subject_dispatch_receipt(saved["attempt_id"])["receipt"][
+            "dispatch_request"
+        ]
+        assert dispatch["subject_ref"]["scope_id"] == work["scope_id"]
+        assert dispatch["work_item_id"] == wid
+        assert store.get_result_delivery(wid)["state"] == "ready"

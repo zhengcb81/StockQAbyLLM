@@ -25,6 +25,7 @@ from src.utils.quick_scan_work_transport import (
     QuickScanWorkUncertainError,
     bind_quick_scan_format_repair,
     external_answer_search_mode,
+    quick_scan_retry_cost_pending,
 )
 
 from .base_llm_provider import BaseLLMProvider, standard_answer_transport_enabled
@@ -981,15 +982,19 @@ class LLMProvider(BaseLLMProvider):
                         execution_metadata,
                     )
 
+            except QuickScanBudgetDeferredError as error:
+                error.attempts[:0] = transport_attempts
+                raise
             except (
-                QuickScanBudgetDeferredError,
                 QuickScanWorkPersistenceError,
                 QuickScanWorkUncertainError,
             ):
                 raise
             except LLMTransportAttemptError as error:
                 transport_attempts.append(error.attempt_receipt)
-                if retry < num_retries - 1:
+                if retry < num_retries - 1 and not quick_scan_retry_cost_pending(
+                    error.attempt_receipt
+                ):
                     wait_time = self.retry_strategy.get_wait_time(retry)
                     log_caught_failure(
                         logger,

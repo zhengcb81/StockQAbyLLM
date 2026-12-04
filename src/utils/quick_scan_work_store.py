@@ -86,6 +86,7 @@ from src.storage.attempt_repo import (
 from src.storage.budget_journal import (
     ReservationChecks,
     attempt_failure_is_settled,
+    ensure_policy,
     record_outcome,
 )
 from src.storage.budget_ledger_repo import BudgetLedgerRepository
@@ -262,9 +263,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         with self._transaction() as connection:
             insert_research_intent(connection, link)
 
-    def configure_quick_scan_budget(self, policy: dict) -> dict:
+    def configure_quick_scan_budget(self, policy: dict, *, update_existing: bool = True) -> dict:
         """Persist a secret-free budget/dispatch snapshot without resetting spend."""
-        return self.__budget.configure_quick_scan_budget(policy)
+        return self.__budget.configure_quick_scan_budget(policy, update_existing=update_existing)
 
     def reserve_budget_attempt(
         self,
@@ -292,7 +293,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             company_request_scope=company_request_scope,
         )
 
-    def configure_prepaid_search_quota(self, budget_policy, search_policy):
+    def configure_prepaid_search_quota(self, budget_policy, search_policy, *, update_existing=True):
         """Register prepaid quota for the admitted routes in the frozen search policy."""
         assert_policy_frozen(search_policy)
         routes = [
@@ -305,7 +306,10 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         if search_policy.schema_id != QUOTA_POLICY_SCHEMA_ID:
             raise ValueError("prepaid quota requires explicit policy 1.3")
         self.__budget.configure_prepaid_search_quota(
-            budget_policy, routes=routes, search_policy_sha256=search_policy.policy_sha256
+            budget_policy,
+            routes=routes,
+            search_policy_sha256=search_policy.policy_sha256,
+            update_existing=update_existing,
         )
 
     def register_external_research_continuation(
@@ -518,6 +522,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
 
         return amend_research_budget(
             self,
+            configure_policy=ensure_policy,
             old_policy=old_policy,
             new_policy=new_policy,
             expected_policy_snapshot_sha256=expected_policy_snapshot_sha256,
@@ -530,6 +535,14 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         """Record reviewed isolation, preserving unknown outcome and full reservation."""
 
         return seal_uncertain(self, budget_attempt_id, source_task=source_task, audit=audit)
+
+    def original_refusal_cost_pending(
+        self, policy_id: str, receipt_sha256: str, budget_only_id: str | None
+    ) -> bool:
+        """Read the disposition of one original refusal before another send."""
+        return self.__budget.original_refusal_cost_pending(
+            policy_id, receipt_sha256, budget_only_id
+        )
 
     def count_route_in_flight_budget_attempts(self, policy_id: str, route_id: str) -> int:
         """Count active reservations for one route without exposing ledger SQL."""
@@ -580,8 +593,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
     def claim_refresh_action_batch(
         self,
         *,
-        confirmation_id,
-        expected_input_sha256,
+        confirmation_id=None,
+        expected_input_sha256=None,
+        native_bindings=None,
         work_item_ids,
         run_id,
         scan_id,
@@ -598,8 +612,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         from .quick_scan_refresh_admission_journal import read_record
         from .quick_scan_result_outbox import canonical_sha256
 
-        _safe(confirmation_id, "confirmation_id")
-        _sha256(expected_input_sha256, "expected_input_sha256")
+        if native_bindings is None:
+            _safe(confirmation_id, "confirmation_id")
+            _sha256(expected_input_sha256, "expected_input_sha256")
         _safe(run_id, "run_id")
         _safe(scan_id, "scan_id")
         seconds = validate_positive_number(lease_seconds, "lease_seconds", maximum=86400)
@@ -619,12 +634,20 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         ):
             raise ValueError("refresh_batch_deadline_invalid")
         with self._transaction() as connection:
-            record = read_record(connection, confirmation_id)
-            if record is None or canonical_sha256(record["inputs"]) != expected_input_sha256:
-                raise WorkConflictError("refresh_batch_original_action_changed")
-            admitted = {row["work_item_id"] for row in record["receipt"]["items"]}
-            if not set(work_item_ids) <= admitted:
-                raise WorkConflictError("refresh_batch_work_not_registered")
+            if native_bindings is None:
+                record = read_record(connection, confirmation_id)
+                if record is None or canonical_sha256(record["inputs"]) != expected_input_sha256:
+                    raise WorkConflictError("refresh_batch_original_action_changed")
+                admitted = {row["work_item_id"] for row in record["receipt"]["items"]}
+                if not set(work_item_ids) <= admitted:
+                    raise WorkConflictError("refresh_batch_work_not_registered")
+            else:
+                for work_id in work_item_ids:
+                    binding = read_original_binding(connection, work_id)
+                    if binding is None or native_bindings.get(work_id) != canonical_sha256(
+                        binding["binding"]
+                    ):
+                        raise WorkConflictError("refresh_batch_original_binding_changed")
             pending = []
             for work_id in work_item_ids:
                 row = read_work_item(connection, work_id)
@@ -733,6 +756,21 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
                 (work_item_id,),
             ).fetchone()
+            prior_send = previous
+            if previous is not None and previous["phase"] == "abandoned_unsent":
+                prior_send = connection.execute(
+                    "SELECT attempt_id,phase FROM attempt WHERE work_item_id=? AND send_intent_at IS NOT NULL "
+                    "ORDER BY ordinal DESC LIMIT 1",
+                    (work_item_id,),
+                ).fetchone()
+            if (
+                prior_send is not None
+                and prior_send["phase"] == "confirmed_failure"
+                and not attempt_failure_is_settled(
+                    connection, prior_send["attempt_id"], allow_unmetered=True
+                )
+            ):
+                raise BudgetAdmissionError.for_rule("original_request_cost_pending")
             bound = read_original_binding(connection, work_item_id)
             if (
                 bound is not None
@@ -1524,7 +1562,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             snapshot = owner_port.snapshot()
             # Both approved modes can recover a settled failed response.
             # The recovery-only mode is checked separately for leased work.
-            if snapshot.kind != "approved" or not owner_port.is_bound_to(self):
+            if snapshot.kind not in {"registered", "approved"} or not owner_port.is_bound_to(self):
                 raise TypeError("received_checkpoint_recovery_owner_required")
             recovery = CheckpointRecovery(
                 recovery_only=lambda: owner_port.snapshot().recovery_only,
@@ -1949,8 +1987,10 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             comparison_controls=comparison_controls,
         )
 
-    def get_owner_retry_decision(self, work_item_id: str) -> Optional[dict]:
-        return self.__owner_decisions.get(work_item_id)
+    def get_owner_retry_decision(
+        self, work_item_id: str, *, decision_id: str | None = None
+    ) -> Optional[dict]:
+        return self.__owner_decisions.get(work_item_id, decision_id=decision_id)
 
     @classmethod
     def for_existing_ledger(
@@ -2082,6 +2122,7 @@ WORK_STORE_API_METHODS = frozenset(
         "claim",
         "company_scan_progress",
         "count_route_in_flight_budget_attempts",
+        "original_refusal_cost_pending",
         "configure_prepaid_search_quota",
         "configure_quick_scan_budget",
         "connect",

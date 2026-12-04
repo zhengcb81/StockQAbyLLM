@@ -1,93 +1,60 @@
-"""B01-a: public quick-scan entry preflight — BENCH-02 fail-closed gate.
-
-Scope (r1 P2-1): the covered trigger is the SPEND-AUTHORIZATION snapshot —
-missing or invalid it BLOCKS the public entry before any dispatchable
-attempt exists: zero outbound requests, no budget reservation or chargeable
-work, production state untouched, a bounded auditable reason, exit code 2,
-and retry only with a valid snapshot. The BENCH-02 "quota cannot be
-established" trigger is NOT covered at the entry (policy-less dispatch
-remains the pinned contract; see the Q09/B01 cards). Fully offline.
-"""
-
-from __future__ import annotations
+"""Offline public preflight checks for the configured request and cost ledger."""
 
 import json
-from pathlib import Path
+
+import pytest
+
+from src.utils.quick_scan_work_store import QuickScanWorkStore
+from tests.integration.test_quick_scan_cli import (
+    _invoke,
+    _ordered_policy,
+    _ordered_provider_configs,
+    _response,
+)
 
 
-def _snapshot(tmp_path: Path, *, name: str = "spend_authorization.json", **over) -> Path:
-    payload = {
-        "schema_version": "1.0.0",
-        "currency": "USD",
-        "hard_cap": 25,
-        "pricing_snapshot_ref": "pricing-snapshot-2026-10-06",
-        "authorized_at": "2026-10-06T00:00:00Z",
-    }
-    payload.update(over)
-    path = tmp_path / name
-    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    return path
+@pytest.mark.parametrize("legacy", ["absent", "missing", "zero"])
+def test_public_run_uses_configured_route_without_legacy_spend_snapshot(
+    tmp_path, monkeypatch, legacy
+):
+    path = tmp_path / "obsolete.json"
+    if legacy == "zero":
+        path.write_text('{"hard_cap": 0, "currency": "USD"}', encoding="utf8")
+    original = path.read_bytes() if path.exists() else None
 
-
-def _harness(tmp_path: Path, monkeypatch, *, snapshot: Path | None = None):
-    import importlib.util
-
-    harness_path = Path(__file__).resolve().parents[1] / "integration" / "test_quick_scan_cli.py"
-    spec = importlib.util.spec_from_file_location("qs_cli_harness_b01", harness_path)
-    harness = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(harness)
-
-    extra = []
-    if snapshot is not None:
-        extra = ["--spend-authorization", str(snapshot)]
-    exit_code, out, session = harness._invoke(
+    code, output, session = _invoke(
         monkeypatch,
         tmp_path,
-        extra_argv=extra,
-        spend_authorization=None if snapshot is None else str(snapshot),
+        spend_authorization=None if legacy == "absent" else path,
     )
-    return exit_code, out, session
+
+    assert code == 0 and session.post.call_count == 1
+    assert json.loads(output.read_bytes())["answers"]["IQS_05"]["score"] == 8
+    assert (path.read_bytes() if path.exists() else None) == original
 
 
-def test_bench_02_zero_authorization_blocks_with_zero_outbound(tmp_path: Path, monkeypatch) -> None:
-    """BENCH-02: the public entry with NO spend authorization returns an
-    explicit blocked/needs_configuration result BEFORE creating any
-    dispatchable attempt — zero outbound requests, no budget reservation,
-    no chargeable work, production state untouched."""
-    store_path = tmp_path / "quick_scan_work.sqlite"
-    exit_code, out, session = _harness(tmp_path, monkeypatch, snapshot=None)
-    assert exit_code == 2  # BENCH-02 explicit blocked code
-    assert session.post.call_count == 0, "zero outbound requests"
-    assert not store_path.exists(), "no budget/work store may be created"
-    # stdout payload (needs_configuration + auditable run_id) verified via -s:
-    # capsys conflicts with the nested-stdio CLI path, so the behavioral
-    # asserts above (exit != 0, zero outbound, no store) carry BENCH-02.
-
-
-def test_bench_02_invalid_snapshot_blocks_with_bounded_reason(tmp_path: Path, monkeypatch) -> None:
-    """BENCH-02: an invalid snapshot (zero hard cap) blocks with a bounded,
-    auditable reason — and a retry WITH a valid snapshot uses a new run id
-    and proceeds."""
-    bad = _snapshot(tmp_path, name="bad.json", hard_cap=0)
-    exit_code, out, session = _harness(tmp_path, monkeypatch, snapshot=bad)
-    assert exit_code == 2  # BENCH-02 explicit blocked code
-    assert session.post.call_count == 0
-    # stdout payload verified via -s; behavioral asserts carry BENCH-02
-
-    good = _snapshot(tmp_path, name="good.json")
-    exit2, out2, session2 = _harness(tmp_path, monkeypatch, snapshot=good)
-    assert exit2 == 0, exit2
-    assert session2.post.call_count == 1, session2.post.call_count
-
-
-def test_bench_02_production_state_untouched(tmp_path: Path, monkeypatch) -> None:
-    """BENCH-02: a blocked run leaves the workspace/profile/pool unchanged —
-    no store, no budget reservation, no chargeable work; the blocked result
-    carries a bounded reason and an auditable run id."""
-    bad = _snapshot(tmp_path, name="bad.json", hard_cap=-5)
-    exit_code, out, session = _harness(tmp_path, monkeypatch, snapshot=bad)
-    assert exit_code == 2  # BENCH-02 explicit blocked code (bounded reason)
-    assert session.post.call_count == 0
-    # zero budget/work state created by the blocked entry (no store file)
-    assert not (tmp_path / "quick_scan_work.sqlite").exists()
+def test_legacy_spend_snapshot_cannot_raise_the_original_request_budget(tmp_path, monkeypatch):
+    legacy = tmp_path / "legacy.json"
+    legacy.write_text('{"hard_cap": 10000, "currency": "USD"}', encoding="utf8")
+    original = legacy.read_bytes()
+    policy = _ordered_policy()
+    policy["budget"]["max_requests"] = 1
+    options = dict(
+        provider_configs=_ordered_provider_configs(),
+        provider_name="primary",
+        model_policy=policy,
+        spend_authorization=legacy,
+    )
+    code, _, first = _invoke(monkeypatch, tmp_path, responses=[_response()], **options)
+    assert code == 0 and first.post.call_count == 1
+    store = QuickScanWorkStore(tmp_path / "quick_scan_work.sqlite")
+    before = store.get_quick_scan_budget_status(policy["policy_id"])
+    assert before["requests"] == 1 and before["spent_micros"] == 10_000
+    code, output, second = _invoke(monkeypatch, tmp_path, responses=[], **options)
+    assert code == 0 and second.post.call_count == 0
+    receipt = json.loads(output.read_bytes())["execution_receipts"]["IQS_05"]
+    assert receipt["attempts"] == [] and receipt["failure_type"] == "budget_deferred"
+    assert receipt["dispatch_outcome"]["wait_reason"] == "budget_request_limit"
+    after = store.get_quick_scan_budget_status(policy["policy_id"])
+    assert (after["requests"], after["spent_micros"], after["reserved_micros"]) == (1, 10_000, 0)
+    assert legacy.read_bytes() == original

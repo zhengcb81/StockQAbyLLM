@@ -16,7 +16,11 @@ from src.interfaces.quick_scan_work_values import Lease
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.mcp_stage_repo import (
     McpStageRepository,
-    assert_no_unknown_scope,
+)
+from src.storage.mcp_stage_repo import (
+    assert_no_pending_control as assert_no_unknown_scope,
+)
+from src.storage.mcp_stage_repo import (
     bind_search,
     read_mcp_search_binding,
     read_search_binding,

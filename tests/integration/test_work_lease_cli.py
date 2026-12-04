@@ -65,7 +65,6 @@ def test_runner_forwards_valid_work_lease_without_changing_default_kwargs(tmp_pa
     runner = LLMRunner()
     entry = Mock(return_value=0)
     monkeypatch.setattr(runner, "_run_single_company", entry)
-    monkeypatch.setattr(module, "_spend_authorization_preflight", lambda _: None)
     monkeypatch.setattr(
         module, "load_identity_snapshot", lambda *_, **__: {"synthetic": "identity"}
     )

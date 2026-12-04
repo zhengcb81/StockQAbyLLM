@@ -4,6 +4,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from src.storage.refresh_admission_inputs import read_inspection_json as read
 from src.utils.logger import (
     ObservedArgumentParser,
     native_cli_exit,
@@ -12,15 +13,6 @@ from src.utils.logger import (
 )
 from src.utils.quick_scan_feedback_observation import emit_refresh_observation
 from src.utils.quick_scan_refresh_inspect import inspect_refresh
-from src.utils.quick_scan_result_outbox import strict_json_loads
-
-
-def read(path):
-    with path.open("rb") as stream:
-        raw = stream.read(8 * 1024 * 1024 + 1)
-    if len(raw) > 8 * 1024 * 1024:
-        raise ValueError("refresh_input_too_large")
-    return strict_json_loads(raw.decode("utf-8-sig"))
 
 
 @observed_command

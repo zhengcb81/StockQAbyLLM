@@ -44,7 +44,7 @@ from src.config.config_manager import ConfigManager
 from src.config.config_provider import ConfigProvider
 from src.config.json_config_manager import JSONConfigManager
 from src.config.llm_config import LLMConfig
-from src.core.exceptions import ProcessingError
+from src.core.exceptions import ProcessingError, ProjectFileNotFoundError
 from src.core.models import REUSABLE_ANSWER_STATUSES, Question
 from src.core.qa_engine import QAEngine
 from src.interfaces.quick_scan_lifecycle import CheckpointUnavailable
@@ -73,9 +73,9 @@ from src.runners.company_provider_setup import (
     build_company_provider_plan,
 )
 from src.runners.company_recovery_evidence import (
-    original_scope_preflight,
     read_original_execution_evidence,
     recover_original_shared_company_answers,
+    select_original_questions,
     shared_recovery_report_state,
 )
 from src.runners.company_run_io import (
@@ -94,10 +94,10 @@ from src.storage.atomic_output import atomic_write_text
 from src.storage.identity_snapshot import (
     load_identity_snapshot as load_identity_snapshot,
 )
+from src.utils import quick_scan_refresh_execution
 from src.utils.llm_integration import OrderedSearchProviderCascade
 from src.utils.logger import (
     ObservedArgumentParser,
-    current_execution_references,
     get_logger,
     log_caught_failure,
     observed_command,
@@ -105,6 +105,7 @@ from src.utils.logger import (
 )
 from src.utils.quick_scan_cost_resolver import QuickScanCostResolver
 from src.utils.quick_scan_owner_refresh_api import (
+    adapt_owner_refresh,
     owner_input_sources,
     owner_recovery_authority,
     owner_routing_policy,
@@ -112,6 +113,7 @@ from src.utils.quick_scan_owner_refresh_api import (
     validate_owner_refresh_session,
 )
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
+from src.utils.quick_scan_refresh_admission import locate_execution_inputs, safe_read
 from src.utils.quick_scan_result_proof import result_proof_port_for_store
 from src.utils.quick_scan_work_store import QuickScanWorkStore, WorkConflictError
 from src.utils.quick_scan_work_transport import bind_quick_scan_budget
@@ -130,6 +132,8 @@ class _QuestionProcessingOptions(_SearchGenerationOptions, total=False):
 
 
 class _SingleCompanyOptions(_QuestionProcessingOptions, total=False):
+    native_work_selection: str
+    native_source: Any
     shared_company_config: str
     work_lease_seconds: float
 
@@ -205,11 +209,11 @@ class RegisteredResearchWork:
         from src.utils.quick_scan_owner_refresh_api import runtime_projection
 
         projection = runtime_projection(self.owner)
-        if projection.request_protocol is None:
-            raise ValueError("original_refresh_proof_required")
-        if projection.request_protocol != "iqs.refresh_request/1.6.0":
+        targets = projection.ordered_route_targets
+        if targets is None:
+            if projection.kind not in {"approved", "registered"}:
+                raise ValueError("original_refresh_work_required")
             return cast(str, projection.plan_bindings["provider"])
-        targets = projection.ordered_route_targets or ()
         matches = [
             target["provider"]
             for target in targets
@@ -356,7 +360,10 @@ class QuickScanWorkLifecycle:
         owner = self._owner_refresh
         if owner is None or not is_owner_refresh_port(owner):
             raise ValueError("original_registered_owner_required")
-        if runtime_projection(owner).kind != "approved" or not owner.is_bound_to(self._store):
+        if runtime_projection(owner).kind not in {
+            "registered",
+            "approved",
+        } or not owner.is_bound_to(self._store):
             raise ValueError("original_registered_owner_required")
         return cast("QuickScanOwnerRefreshPort", owner)
 
@@ -558,7 +565,7 @@ class QuickScanWorkLifecycle:
             not self._transport_managed
             or owner is None
             or not is_owner_refresh_port(owner)
-            or owner.snapshot().kind != "approved"
+            or owner.snapshot().kind not in {"registered", "approved"}
             or not owner.is_bound_to(self._store)
         ):
             raise ValueError("owner_batch_original_approved_transport_required")
@@ -769,7 +776,7 @@ class QuickScanWorkLifecycle:
         references = {"question_id": question_id, "run_id": self._run_id}
         try:
             if self._owner_refresh is not None:
-                if runtime_projection(self._owner_refresh).kind == "approved":
+                if runtime_projection(self._owner_refresh).kind in {"registered", "approved"}:
                     recovery = owner_recovery_authority(self._owner_refresh)
                     checkpoint = recovery.restore_registered_checkpoint(question, store=self._store)
                     if checkpoint is None:
@@ -1813,38 +1820,6 @@ def cancel_pending_work(store: QuickScanWorkStore, work_item_ids: List[str]) -> 
     return outcomes
 
 
-def _spend_authorization_preflight(path: Optional[str]) -> Optional[str]:
-    """B01-a/BENCH-02: validate the spend-authorization snapshot for a
-    require-search run. Returns None when a valid snapshot authorizes the
-    run; otherwise a BOUNDED reason code for the explicit
-    needs_configuration result — before any attempt, reservation, or store
-    file exists."""
-    # r1 LOW-2: an absent flag falls back to the conventional default path
-    # (cwd-relative), matching the card wording; absence still blocks.
-    resolved = Path(path) if path else Path("spend_authorization.json")
-    try:
-        raw = resolved.read_text(encoding="utf-8")
-        payload = json.loads(raw)
-    except OSError:
-        return "spend_authorization_missing"
-    except ValueError:
-        return "spend_authorization_invalid"
-    if not isinstance(payload, dict) or payload.get("schema_version") != "1.0.0":
-        return "spend_authorization_invalid"
-    currency = payload.get("currency")
-    if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
-        return "spend_authorization_invalid_currency"
-    hard_cap = payload.get("hard_cap")
-    if isinstance(hard_cap, bool) or not isinstance(hard_cap, (int, float)) or hard_cap <= 0:
-        return "spend_authorization_invalid_hard_cap"
-    snapshot_ref = payload.get("pricing_snapshot_ref")
-    if not isinstance(snapshot_ref, str) or not snapshot_ref.strip():
-        return "spend_authorization_missing_pricing_snapshot"
-    if not isinstance(payload.get("authorized_at"), str) or not payload["authorized_at"].strip():
-        return "spend_authorization_invalid_authorized_at"
-    return None
-
-
 def load_run_c06_authority(
     path: Optional[str],
     *,
@@ -2138,6 +2113,8 @@ class LLMRunner:
         owner_refresh_config: Optional[str] = None,
         refresh_admission_config: Optional[str] = None,
         refresh_confirmation_id: Optional[str] = None,
+        native_task_bundle: Optional[str] = None,
+        native_work_selection: Optional[str] = None,
         question_pack_size: int = 1,
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
@@ -2165,23 +2142,68 @@ class LLMRunner:
         Returns:
             退出码（0 表示成功，1 表示失败）
         """
-        if recover_checkpoints:
+        legacy_arguments = (refresh_confirmation_id, spend_authorization)
+        if any(value is not None for value in legacy_arguments):
+            self.logger.warning("StockQA received deprecated refresh or spending options.")
+        spend_authorization = None
+        if not (identity_snapshot or question_manifest or native_task_bundle or seal_deliveries):
+            # An ordinary question has no identity-bound C06 publication.
+            c06_authority = None
+        if not (question_manifest or native_task_bundle):
+            owner_refresh_config = None
+        native_source = None
+        if native_task_bundle is not None and not refresh_admission_config:
+            raise ValueError("native_execution_deployment_required")
+        scoped_input = bool(refresh_admission_config and (native_task_bundle or question_manifest))
+        selection = {}
+        if native_work_selection is not None:
             if (
-                not seal_deliveries
+                not scoped_input
+                or not question_manifest
+                or native_task_bundle is not None
                 or batch_file
-                or not refresh_admission_config
-                or not refresh_confirmation_id
-                or not all(
-                    (
-                        config,
-                        identity_snapshot,
-                        question_manifest,
-                        c06_authority,
-                        owner_refresh_config,
-                    )
-                )
             ):
-                raise ValueError("received_checkpoint_complete_registered_inputs_required")
+                raise ValueError("native_work_selection_manifest_required")
+            selection["native_work_selection"] = native_work_selection
+            refresh_confirmation_id = None
+        if scoped_input and not recover_checkpoints and not (selection and seal_deliveries):
+            native_source = locate_execution_inputs(
+                safe_read(cast(str, refresh_admission_config)),
+                manifest=question_manifest,
+                task_bundle=native_task_bundle,
+            )
+            subject, paths, originals, _ = native_source
+            if entity_id is not None and subject["entity_id"] != entity_id:
+                raise ValueError("original_execution_subject_mismatch")
+            if (
+                identity_snapshot is not None
+                and Path(identity_snapshot).read_bytes() != originals["identity.json"]
+            ):
+                raise ValueError("original_execution_identity_mismatch")
+            if config != "config.json" and Path(config).read_bytes() != originals["questions.json"]:
+                raise ValueError("original_execution_questions_mismatch")
+            entity_id = subject["entity_id"]
+            question_manifest, identity_snapshot, config = (
+                str(paths["manifest"]),
+                str(paths["identity_snapshot"]),
+                str(paths["questions"]),
+            )
+            c06_authority, owner_refresh_config = str(paths["c06_authority"]), str(
+                paths["owner_config"]
+            )
+        elif not scoped_input:
+            refresh_confirmation_id = None
+        if recover_checkpoints:
+            if not seal_deliveries or batch_file or not scoped_input:
+                raise ValueError("received_checkpoint_original_task_required")
+            source = {"task_bundle": native_task_bundle} if native_task_bundle else selection
+            input_paths = {
+                "questions.json": None if config == "config.json" else config,
+                "identity.json": identity_snapshot,
+                "manifest.json": question_manifest,
+                "authority.json": c06_authority,
+                "owner-config.json": owner_refresh_config,
+            }
             if shared_company_config is not None:
                 if not company or not require_search:
                     raise ValueError("shared_recovery_original_company_required")
@@ -2193,9 +2215,6 @@ class LLMRunner:
                     config_format=config_format,
                     entity_id=entity_id,
                     require_search=True,
-                    identity_payload=load_identity_snapshot(
-                        cast(str, identity_snapshot), expected_entity_id=entity_id
-                    ),
                     identity_snapshot_path=identity_snapshot,
                     c06_authority_path=c06_authority,
                     question_manifest=question_manifest,
@@ -2209,28 +2228,34 @@ class LLMRunner:
                     max_output_tokens=max_output_tokens,
                     shared_company_config=shared_company_config,
                     shared_company_recovery_only=True,
+                    received_runtime=quick_scan_refresh_execution.prepare_runtime_execution(
+                        refresh_admission_config,
+                        refresh_confirmation_id,
+                        recovery_only=True,
+                        allow_unknown_only=True,
+                        input_paths=input_paths,
+                        **source,
+                    ),
                 )
             from src.providers.llm_provider import final_answer_diagnostic_policy
-            from src.utils.quick_scan_owner_refresh_api import adapt_owner_refresh
-            from src.utils.quick_scan_refresh_execution import prepare_execution
 
             policy = final_answer_diagnostic_policy(
                 Path.cwd() / "llm_apis.json", recovery_only=True
             )
             session = adapt_owner_refresh(
-                prepare_execution(
+                quick_scan_refresh_execution.prepare_execution(
                     refresh_admission_config,
                     refresh_confirmation_id,
                     recovery_only=True,
-                    input_paths={
-                        "questions.json": config,
-                        "identity.json": identity_snapshot,
-                        "manifest.json": question_manifest,
-                        "authority.json": c06_authority,
-                        "owner-config.json": owner_refresh_config,
-                    },
+                    input_paths=input_paths,
+                    **source,
                 )
             )
+            if (
+                entity_id is not None
+                and owner_input_sources(session).identity_payload()["entity_id"] != entity_id
+            ):
+                raise ValueError("original_execution_subject_mismatch")
             result = owner_recovery_authority(session).recover_received_checkpoints(
                 capture_policy=policy
             )
@@ -2250,10 +2275,9 @@ class LLMRunner:
                 or batch_file
                 or seal_deliveries
                 or not require_search
-                or not refresh_admission_config
-                or not refresh_confirmation_id
+                or native_source is None
             ):
-                raise ValueError("shared_company_requires_original_approved_single_company")
+                raise ValueError("shared_company_original_task_required")
             from src.utils.quick_scan_shared_company import read_shared_company_config
 
             read_shared_company_config(shared_company_config)
@@ -2280,34 +2304,32 @@ class LLMRunner:
             or not company
             or batch_file
             or seal_deliveries
-            or not identity_snapshot
-            or not question_manifest
-            or not c06_authority
-            or not owner_refresh_config
+            or native_source is None
         ):
             raise ValueError("question packs require one complete native owner-bound company")
-        # 验证参数互斥性
-        approved_refresh = (
-            refresh_admission_config is not None or refresh_confirmation_id is not None
-        )
-        if approved_refresh and (
-            not refresh_admission_config
-            or not refresh_confirmation_id
-            or not company
-            or batch_file
-            or seal_deliveries
-            or not require_search
-            or not identity_snapshot
-            or not question_manifest
-            or not c06_authority
-            or not owner_refresh_config
-        ):
-            raise ValueError(
-                "refresh admission requires paired config/confirmation and one complete owner-bound company"
-            )
         if seal_deliveries:
             if company or batch_file:
                 raise ValueError("--seal-deliveries 不能与 company/batch 同时使用")
+            if native_source is not None or selection:
+                selected = quick_scan_refresh_execution.prepare_execution(
+                    refresh_admission_config,
+                    refresh_confirmation_id,
+                    recovery_only=True,
+                    allow_unknown_only=True,
+                    located=native_source,
+                    **(
+                        {"input_paths": {"manifest.json": question_manifest}, **selection}
+                        if selection
+                        else {}
+                    ),
+                )
+                if (
+                    selection
+                    and entity_id is not None
+                    and selected.bundle["identity"]["entity_id"] != entity_id
+                ):
+                    raise ValueError("original_execution_subject_mismatch")
+                return self._run_seal_deliveries(c06_authority=c06_authority, selected=selected)
             return self._run_seal_deliveries(c06_authority=c06_authority)
 
         if company and batch_file:
@@ -2341,31 +2363,6 @@ class LLMRunner:
             raise ValueError(
                 "--quick-scan-owner-config requires one identity-bound question manifest"
             )
-        # B01-a/BENCH-02: the public quick-scan entry fails closed on
-        # zero/unknown spend authorization BEFORE creating any dispatchable
-        # attempt — an explicit bounded blocked result, a fresh auditable run
-        # id, zero outbound requests, and zero budget/work rows.
-        if require_search and not approved_refresh:
-            blocked = _spend_authorization_preflight(spend_authorization)
-            if blocked is not None:
-                identity = current_execution_references()
-                record_execution_failure(
-                    self.logger,
-                    None,
-                    stage="spend.preflight",
-                    refusal_code=blocked,
-                    references=identity,
-                )
-                payload = {
-                    "schema": "stockqa.spend_preflight/1.0.0",
-                    "status": "needs_configuration",
-                    "blocked": True,
-                    "reason": blocked,
-                    "run_id": identity["run_id"],
-                    "attempt_id": identity["attempt_id"],
-                }
-                print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
-                return 2
         identity_payload = (
             load_identity_snapshot(identity_snapshot, expected_entity_id=entity_id)
             if identity_snapshot
@@ -2375,6 +2372,10 @@ class LLMRunner:
         self.logger.info("=" * 70)
         if company:
             single_options: _SingleCompanyOptions = {}
+            if native_source is not None:
+                single_options["native_source"] = native_source
+            if native_work_selection is not None:
+                single_options["native_work_selection"] = native_work_selection
             if shared_company_config is not None:
                 single_options["shared_company_config"] = shared_company_config
             if work_lease_seconds != 600.0:
@@ -2420,7 +2421,7 @@ class LLMRunner:
                 config_format=config_format,
             )
 
-    def _run_seal_deliveries(self, *, c06_authority: Optional[str]) -> int:
+    def _run_seal_deliveries(self, *, c06_authority: Optional[str], selected=None) -> int:
         """Q10 public recovery entry: settle checkpoints into C06 packages.
 
         Zero model requests, zero HTTP — it only reads the durable store,
@@ -2428,10 +2429,20 @@ class LLMRunner:
         """
         from src.utils.quick_scan_delivery_seal import seal_pending_deliveries
 
-        authority = load_run_c06_authority(c06_authority)
-        llm_config = LLMConfig("llm_apis.json")
-        store = QuickScanWorkStore(llm_config.config_file.parent / "quick_scan_work.sqlite")
-        report = seal_pending_deliveries(store, authority=authority)
+        if selected is not None:
+            authority = selected.bundle["authority"]
+            store = selected.service.store
+            work_ids = {
+                entry["work_item_id"]
+                for entry in selected.entries.values()
+                if entry["kind"] == "work"
+            }
+            report = seal_pending_deliveries(store, authority=authority, work_item_ids=work_ids)
+        else:
+            authority = load_run_c06_authority(c06_authority)
+            llm_config = LLMConfig("llm_apis.json")
+            store = QuickScanWorkStore(llm_config.config_file.parent / "quick_scan_work.sqlite")
+            report = seal_pending_deliveries(store, authority=authority)
         payload = {
             "schema": "stockqa.seal_deliveries/1.0.0",
             "authority_sha256": (None if authority is None else authority["authority_sha256"]),
@@ -2466,6 +2477,9 @@ class LLMRunner:
         work_lease_seconds: float = 600.0,
         shared_company_config: Optional[str] = None,
         shared_company_recovery_only: bool = False,
+        native_source=None,
+        native_work_selection: Optional[str] = None,
+        received_runtime: Optional[quick_scan_refresh_execution.ApprovedExecutionPorts] = None,
     ) -> int:
         """运行单公司处理模式：显式请求 → 原证据 → 模型执行 → 报告。"""
         from src.providers.base_llm_provider import standard_answer_transport
@@ -2476,7 +2490,6 @@ class LLMRunner:
             runtime_projection,
             validate_owner_refresh_session,
         )
-        from src.utils.quick_scan_refresh_execution import prepare_runtime_execution
 
         draft = draft_company_run_request(
             company=company,
@@ -2502,6 +2515,7 @@ class LLMRunner:
             work_lease_seconds=work_lease_seconds,
             shared_company_config=shared_company_config,
             shared_company_recovery_only=shared_company_recovery_only,
+            native_source=native_source,
         )
         request = admit_company_run_request(
             draft,
@@ -2522,24 +2536,56 @@ class LLMRunner:
                 request,
                 validate_search_generation_controls=validate_search_generation_controls,
             )
+            if request.shared_company_recovery_only:
+                if received_runtime is None or shared_document is None:
+                    raise ValueError("shared_recovery_original_registered_inputs_required")
+                scope = received_runtime.owner.snapshot()
+                if scope.bundle is None or not scope.recovery_only:
+                    raise ValueError("shared_recovery_original_registered_inputs_required")
+                identity = scope.bundle["identity"]
+                if request.entity_id is not None and identity["entity_id"] != request.entity_id:
+                    raise ValueError("original_execution_subject_mismatch")
+                return self._recover_shared_company_answers(
+                    received_runtime.owner,
+                    shared_document,
+                    [scope.bundle["questions"][qid] for qid in scope.requested_question_ids],
+                    ledger=received_runtime.ledger,
+                    result_proof=received_runtime.result_proof,
+                    lifecycle_factory=self._paid_lifecycle_factory(received_runtime.ledger),
+                    identity=identity,
+                    company=request.company,
+                    entity_id=identity["entity_id"],
+                    output=request.output_path,
+                )
             manifest_binding = None
             if request.question_manifest is not None:
                 from src.utils.quick_scan_question_manifest import read_bound_manifest
 
                 manifest_binding = partial(read_bound_manifest, request.question_manifest)
 
-            inputs = prepare_company_run_inputs(
-                config_path=request.config_path,
-                config_format=request.config_format,
-                require_search=request.require_search,
-                identity_payload=request.identity_payload,
-                authority_path=request.c06_authority_path,
-                make_json_config=JSONConfigManager,
-                make_plain_config=ConfigManager,
-                read_bound_manifest=manifest_binding,
-                read_authority=load_run_c06_authority,
-                logger=self.logger,
-            )
+            try:
+                inputs = prepare_company_run_inputs(
+                    config_path=request.config_path,
+                    config_format=request.config_format,
+                    require_search=request.require_search,
+                    identity_payload=request.identity_payload,
+                    authority_path=request.c06_authority_path,
+                    make_json_config=JSONConfigManager,
+                    make_plain_config=ConfigManager,
+                    read_bound_manifest=manifest_binding,
+                    read_authority=load_run_c06_authority,
+                    logger=self.logger,
+                )
+            except ProjectFileNotFoundError as error:
+                record_execution_failure(None, error, stage="owner.local.company_inputs")
+                log_caught_failure(
+                    self.logger,
+                    error,
+                    logging.ERROR,
+                    "公司输入文件不可用: %s",
+                    type(error).__name__,
+                )
+                return 1
             questions = inputs.questions
             manifest = inputs.manifest
             c06_authority = inputs.authority
@@ -2548,33 +2594,15 @@ class LLMRunner:
                 request,
                 shared_document=shared_document,
                 runtime_authority=c06_authority,
-                prepare_runtime_execution=prepare_runtime_execution,
+                prepare_runtime_execution=(
+                    partial(
+                        quick_scan_refresh_execution.prepare_runtime_execution,
+                        native_work_selection=native_work_selection,
+                    )
+                    if native_work_selection is not None
+                    else quick_scan_refresh_execution.prepare_runtime_execution
+                ),
             )
-            if request.shared_company_recovery_only:
-                if (
-                    evidence.approved_runtime is None
-                    or shared_document is None
-                    or request.identity_payload is None
-                ):
-                    raise ValueError("shared_recovery_original_registered_inputs_required")
-                selected = set(evidence.approved_runtime.owner.snapshot().requested_question_ids)
-                original_questions = [
-                    q for q in questions if isinstance(q, Question) and q.question_id in selected
-                ]
-                return self._recover_shared_company_answers(
-                    evidence.approved_runtime.owner,
-                    shared_document,
-                    original_questions,
-                    ledger=evidence.approved_runtime.ledger,
-                    result_proof=evidence.approved_runtime.result_proof,
-                    lifecycle_factory=self._paid_lifecycle_factory(
-                        evidence.approved_runtime.ledger
-                    ),
-                    identity=request.identity_payload,
-                    company=request.company,
-                    entity_id=request.entity_id,
-                    output=request.output_path,
-                )
             if evidence.readonly_recovery and evidence.approved_session is not None:
                 return publish_recovery_report(
                     evidence.approved_session.recovery_report(),
@@ -2610,15 +2638,7 @@ class LLMRunner:
                     "--seal-deliveries 补封（模型请求不增加）"
                 )
 
-            blocked_status = original_scope_preflight(
-                evidence,
-                request,
-                questions,
-                spend_authorization_preflight=_spend_authorization_preflight,
-                record_execution_failure=record_execution_failure,
-            )
-            if blocked_status is not None:
-                return blocked_status
+            select_original_questions(evidence, questions)
 
             self.logger.info(f"\n成功加载 {len(questions)} 个问题")
             self.logger.info(f"配置文件: {request.config_path} ({request.config_format}格式)")

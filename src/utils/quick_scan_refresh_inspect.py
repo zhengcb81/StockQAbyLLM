@@ -13,13 +13,11 @@ from contextlib import closing
 from pathlib import Path
 
 from src.interfaces.quick_scan_work_values import budget_policy_projection
+from src.storage.owner_exposure_repo import registered_cells_for_acceptance
 from src.storage.refresh_inspection_repo import (
-    continuation_cell_is_allocated,
     read_control_decision,
-    read_exposure_blockers,
-    read_exposure_capacity,
     read_refresh_policy,
-    require_current_exposure_layout,
+    refresh_capacity,
 )
 from src.storage.work_ledger_queries import (
     READ_ONLY_VIEW_API_METHODS as READ_ONLY_VIEW_API_METHODS,
@@ -57,10 +55,18 @@ def delivery_scope_projection(path: Path, request: dict) -> dict:
     ):
         raise ValueError("original_work_scope_invalid")
     work_ids = request.get("work_ids")
+    pinned = work_ids is not None
     registered = {}
-    if request.get("confirmation_id"):
-        record = store.get_registered_refresh_action(request["confirmation_id"])
-        if record is None or record["receipt"]["confirmation_id"] != request["confirmation_id"]:
+    confirmation = request.get("confirmation_id") or request.get("historical_registration")
+    record = (
+        store.get_registered_refresh_action(confirmation)
+        if confirmation and work_ids is None
+        else None
+    )
+    if request.get("confirmation_id") and record is None:
+        raise ValueError("original_refresh_action_missing")
+    if record is not None:
+        if record["receipt"]["confirmation_id"] != confirmation:
             raise ValueError("original_refresh_action_missing")
         registered = {
             row["work_item_id"]: row
@@ -80,21 +86,22 @@ def delivery_scope_projection(path: Path, request: dict) -> dict:
             )
         }
         covered = {row["question_id"] for row in registered.values()}
-        if covered | references != set(qids):
+        if covered | references == set(qids):
+            work_ids = list(registered)
+            for qid in references - covered:
+                items.append(
+                    {
+                        "question_id": qid,
+                        "work_item_id": None,
+                        "status": "referenced",
+                        "reason": "original_observation_reference",
+                    }
+                )
+        elif request.get("confirmation_id"):
             raise ValueError("original_registered_scope_mismatch")
-        work_ids = list(registered)
-        for qid in references - covered:
-            items.append(
-                {
-                    "question_id": qid,
-                    "work_item_id": None,
-                    "status": "referenced",
-                    "reason": "original_observation_reference",
-                }
-            )
-    elif work_ids is None:
-        if not request.get("read_only_scope"):
-            raise ValueError("original_refresh_action_required")
+        else:
+            registered = {}
+    if work_ids is None:
         projection = store.owner_refresh_projection(
             entity_id=request["entity_id"], question_ids=qids, scope_bindings=bindings
         )
@@ -174,6 +181,8 @@ def delivery_scope_projection(path: Path, request: dict) -> dict:
                 "delivery_state": row["state"],
             }
         )
+    if pinned and {row["question_id"] for row in work_items} != set(qids):
+        raise ValueError("original_work_scope_mismatch")
     return {
         "items": items,
         "work_items": work_items,
@@ -260,13 +269,7 @@ def inspect_refresh(
     if not isinstance(request, dict) or set(request) != required:
         raise ValueError("refresh_inspection_request_invalid")
     normalized = budget_policy_projection(policy)
-    route = normalized["route_identity"].get(request["route_id"])
-    if (
-        request["policy_id"] != normalized["policy_id"]
-        or route is None
-        or route["provider_config_ref"] != request["provider_config_ref"]
-        or route["model"] != request["model"]
-    ):
+    if request["policy_id"] != normalized["policy_id"]:
         raise ValueError("refresh_executor_policy_route_mismatch")
     bindings = request["scope_bindings"]
     if (
@@ -281,44 +284,31 @@ def inspect_refresh(
         )
     ):
         raise ValueError("refresh_inspection_scope_invalid")
-    exposure_control = None
-    if schema_version in {"1.4.0", "1.5.0"}:
-        if admission_config is None or budget_policy_file is None:
-            raise ValueError("refresh_exposure_native_deployment_required")
-        from .quick_scan_owner_budget_continuation import accepted_control
-        from .quick_scan_owner_budget_permissions import current_policy
-
-        native_policy = current_policy(
-            admission_config,
-            request["refresh_request"],
-            ledger_path=path,
-            budget_policy_file=budget_policy_file,
-        )
-        if (
-            request["continuation_decision_ref"]
-            != request["refresh_request"]["continuation_decision_ref"]
-            or request["cohort_id"] != request["refresh_request"]["cohort_id"]
-        ):
-            raise ValueError("refresh_exposure_native_action_mismatch")
-        _, exposure_control = accepted_control(
-            native_policy, request["refresh_request"], path, now=time.time()
-        )
-        if native_policy["qa"]["provider_config_ref"] != request["provider_config_ref"]:
-            raise ValueError("owner_exposure_original_route_alias_mismatch")
-        if any(
-            c["route_id"] != request["route_id"]
-            or c["provider"] != native_policy["provider"]
-            or c["model"] != request["model"]
-            or c["subject_ref"]["entity_id"] != request["entity_id"]
-            for c in exposure_control["cells"]
-        ):
-            raise ValueError("refresh_exposure_native_target_mismatch")
+    continuation_ref = request.get("continuation_decision_ref")
+    if continuation_ref is not None and (
+        request["refresh_request"].get("continuation_decision_ref") != continuation_ref
+        or request["refresh_request"].get("cohort_id") != request["cohort_id"]
+    ):
+        raise ValueError("refresh_exposure_native_action_mismatch")
     view = _snapshot_view if _snapshot_view is not None else ReadOnlyWorkView(path)
     connection_scope = (
         view.inspection_transaction() if _snapshot_view is None else closing(view.connect())
     )
     with connection_scope as connection:
         stored = read_refresh_policy(connection, request["policy_id"], normalized)
+        route_id = request["route_id"]
+        route = stored.route_identity.get(route_id)
+        if route is None or any(
+            route[key] != request[key] for key in ("provider_config_ref", "model")
+        ):
+            raise ValueError("refresh_executor_policy_route_mismatch")
+        group = route["quota_group"]
+        capacity, risk_hold = refresh_capacity(connection, request["policy_id"], group, route_id)
+        room = (
+            capacity[0] < stored.max_in_flight_total
+            and capacity[1] < json.loads(stored.quota_group_limits_json).get(group, 0)
+            and capacity[2] < json.loads(stored.route_limits_json).get(route_id, 0)
+        )
         status = view.get_quick_scan_budget_status(request["policy_id"])
         work = view.owner_refresh_projection(
             entity_id=request["entity_id"],
@@ -438,7 +428,10 @@ def inspect_refresh(
             raise ValueError("refresh_executor_currency_unsupported")
         remaining = max(
             0,
-            status["max_cost_micros"] - status["spent_micros"] - status["reserved_micros"],
+            status["max_cost_micros"]
+            - status["spent_micros"]
+            - status["reserved_micros"]
+            - risk_hold,
         )
         requests = max(0, status["max_requests"] - status["requests"])
         quote = dict(
@@ -450,65 +443,28 @@ def inspect_refresh(
                     policy_sha256=stored.policy_snapshot_sha256,
                     status=status,
                     work_items=work,
+                    risk_hold_micros=risk_hold,
+                    slots_available=room,
                     ledger_ref=canonical_sha256(str(view.path)),
                 )
             ),
-            budget_available=(
-                status["unreconciled_attempts"] == 0
-                and requests > 0
-                and remaining >= normalized["max_cost_per_attempt_micros"]
-            ),
+            budget_available=requests > 0
+            and remaining >= stored.max_cost_per_attempt_micros
+            and room,
         )
-        if exposure_control is not None:
-            require_current_exposure_layout(connection)
-            from .quick_scan_owner_budget_continuation import (
-                risk_hold_total,
-                validate_retained_rows,
+        if continuation_ref is not None:
+            cells = registered_cells_for_acceptance(
+                connection, request["policy_id"], continuation_ref
             )
-
-            refs = validate_retained_rows(connection, exposure_control, request["policy_id"])
-            blockers = read_exposure_blockers(connection, request["policy_id"], refs)
-            risk_hold = risk_hold_total(
-                connection,
-                request["policy_id"],
-                prospective_ref=request["continuation_decision_ref"],
-                prospective_control=exposure_control,
+            # Before a physical plan is registered, this preview describes the requested
+            # works. Once registered, use the recorded physical cells for this route.
+            planned = (
+                len({row["cell_key"] for row in cells}) if cells else len(request["question_ids"])
             )
-            remaining = max(0, remaining - risk_hold)
-            physical = len(exposure_control["cells"])
-            max_new = min(requests, exposure_control["max_new_http_requests"])
-            cell = exposure_control["cells"][0]
-            group_limits = json.loads(stored.quota_group_limits_json)
-            route_limits = json.loads(stored.route_limits_json)
-            capacities = read_exposure_capacity(
-                connection, request["policy_id"], cell["quota_group"], cell["route_id"]
-            )
-            capacity_available = (
-                capacities[0] < stored.max_in_flight_total
-                and capacities[1] < group_limits[cell["quota_group"]]
-                and capacities[2] < route_limits[cell["route_id"]]
-            )
-            from .quick_scan_owner_budget_continuation import cell_key
-
-            if schema_version == "1.5.0":
-                from .quick_scan_owner_budget_continuation_v15 import assert_independent
-
-                assert_independent(connection, exposure_control)
-            already_allocated = continuation_cell_is_allocated(
-                connection, request["policy_id"], cell_key(cell)
-            )
-
             quote.update(
-                max_cost_micros=min(remaining, max_new * normalized["max_cost_per_attempt_micros"]),
-                max_http_requests=max_new,
-                planned_physical_requests=physical,
-                retained_unreconciled_attempts=len(refs),
-                cash_actual_complete=False,
-                budget_available=blockers == 0
-                and capacity_available
-                and not already_allocated
-                and max_new >= physical
-                and remaining >= physical * normalized["max_cost_per_attempt_micros"],
+                planned_physical_requests=planned,
+                retained_unreconciled_attempts=status["unreconciled_attempts"],
+                cash_actual_complete=status["cash_actual_complete"],
             )
         return dict(
             protocol="stockqa.refresh_inspection/" + schema_version,
@@ -519,10 +475,11 @@ def inspect_refresh(
                 dict(
                     policy_sha256=stored.policy_snapshot_sha256,
                     status=status,
+                    risk_hold_micros=risk_hold,
                     ledger_ref=canonical_sha256(str(view.path)),
                 )
             ),
-            max_cost_per_attempt_micros=normalized["max_cost_per_attempt_micros"],
+            max_cost_per_attempt_micros=stored.max_cost_per_attempt_micros,
             pricing_basis="remaining_shared_Q09_budget_cap",
             reservation_created=False,
             API_requests=0,
@@ -542,14 +499,16 @@ def _inspect_ordered_refresh(path, request, *, policy):
         raise ValueError("refresh_executor_policy_route_mismatch")
     frozen_policy = copy.deepcopy(policy)
     normalized = budget_policy_projection(frozen_policy)
-    for target in selected:
-        if normalized["route_identity"].get(target["route_id"]) != {
-            key: target[key] for key in ("provider_config_ref", "model", "quota_group")
-        }:
-            raise ValueError("refresh_executor_policy_route_mismatch")
     view = ReadOnlyWorkView(path)
     inspections = []
-    with view.inspection_transaction():
+    with view.inspection_transaction() as connection:
+        stored = read_refresh_policy(connection, request["policy_id"], normalized)
+        if any(
+            stored.route_identity.get(target["route_id"])
+            != {key: target[key] for key in ("provider_config_ref", "model", "quota_group")}
+            for target in selected
+        ):
+            raise ValueError("refresh_executor_policy_route_mismatch")
         for target in selected:
             current = {
                 key: copy.deepcopy(value)
@@ -581,7 +540,7 @@ def _inspect_ordered_refresh(path, request, *, policy):
     result["quote"].update(
         max_cost_micros=min(value["quote"]["max_cost_micros"] for value in inspections),
         max_http_requests=min(value["quote"]["max_http_requests"] for value in inspections),
-        budget_available=all(value["quote"]["budget_available"] for value in inspections),
+        budget_available=any(value["quote"]["budget_available"] for value in inspections),
         budget_state_sha256=canonical_sha256(
             dict(
                 ordered_route_targets=selected,

@@ -332,6 +332,7 @@ def observe_arguments(parser, argv=None):
                 "batch",
                 "config",
                 "question_manifest",
+                "native_work_selection",
                 "identity_snapshot",
                 "policy",
                 "request",

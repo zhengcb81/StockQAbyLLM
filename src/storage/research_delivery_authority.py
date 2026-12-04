@@ -6,7 +6,11 @@ from src.interfaces.owner_work_decision_authority import (
     authorize_owner_work_decision as authorize_saved_work_decision,
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
-from src.storage.research_checkpoint_repo import reject_saved_research
+from src.storage.research_checkpoint_repo import (
+    native_publication_proof,
+    reject_saved_research,
+    validate_saved_research_checkpoint,
+)
 from src.utils.quick_scan_result_outbox import canonical_sha256, strict_json_loads
 
 
@@ -19,12 +23,14 @@ def require_checkpoint_publisher(
     preauthorized_grant: dict | None = None,
 ) -> dict | None:
     row = connection.execute(
-        "SELECT payload_json,checkpoint_schema_version FROM answer_checkpoint WHERE work_item_id=?",
+        "SELECT * FROM answer_checkpoint WHERE work_item_id=?",
         (work_item_id,),
     ).fetchone()
     if row is None or row["checkpoint_schema_version"] != 3:
         return None
     payload = strict_json_loads(row["payload_json"])
+    if "method" in payload["publication"]:
+        validate_saved_research_checkpoint(connection, row, payload)
     return require_saved_publication_authority(
         payload["publication"],
         authority,
@@ -42,6 +48,12 @@ def require_saved_publication_authority(
 ) -> dict:
     """Check the owner grant of a previously validated original publication."""
     request: dict = publication["request"]
+    if "method" in publication:
+        # Upstream has validated the checkpoint and its native SQLite proofs.
+        # The outbox independently requires a bound consumer before dispatch.
+        if preauthorized_grant is not None or publication != native_publication_proof(request):
+            reject_saved_research("checkpoint_publication_proof_invalid")
+        return request
     if preauthorized_grant is not None:
         # Inside the publishing transaction the publisher was already authorized
         # for this exact request. A fresh owner round-trip here would spawn a

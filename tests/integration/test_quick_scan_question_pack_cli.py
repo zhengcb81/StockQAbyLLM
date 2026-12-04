@@ -85,7 +85,6 @@ def test_runner_forwards_explicit_single_thinking_to_actual_company_entry(tmp_pa
     runner = LLMRunner()
     entry = Mock(return_value=0)
     monkeypatch.setattr(runner, "_run_single_company", entry)
-    monkeypatch.setattr("src.runners.llm_runner._spend_authorization_preflight", lambda _: None)
     assert (
         runner.run(
             company="Synthetic Co",

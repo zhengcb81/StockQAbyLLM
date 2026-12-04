@@ -15,7 +15,7 @@ from src.utils.quick_scan_owner_research import OwnerResearchServices
 from src.utils.quick_scan_refresh_admission import AdmissionRejected
 from src.utils.quick_scan_refresh_execution import ApprovedRefreshSession
 from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
-from src.utils.quick_scan_work_store import BudgetAdmissionError, WorkConflictError
+from src.utils.quick_scan_work_store import WorkConflictError
 from src.utils.quick_scan_work_transport import current_quick_scan_owner_refresh_guard
 from tests.unit.owner_refresh_port_test_support import approved_owner_refresh_port
 from tests.unit.test_owner_batch_claim import invoke, prepare, rows, sha
@@ -319,10 +319,10 @@ def test_batch_claim_does_not_clear_unknown_budget_or_count_a_send(tmp_path):
             )
         ]
         assert db.execute("SELECT COUNT(*) FROM attempt").fetchone()[0] == 0
-    with pytest.raises(BudgetAdmissionError, match="reconciliation_required"):
+    with pytest.raises(WorkConflictError, match="budget attempt already reserved"):
         store.reserve_budget_attempt(
             policy,
-            budget_attempt_id="DISPATCH_new",
+            budget_attempt_id="DISPATCH_unknown",
             route_id="route",
             provider="alias",
             model_requested="model",

@@ -31,7 +31,8 @@ from src.core.quick_scan_external_match import (
     assert_external_operation_reusable,
     bind_external_candidate,
     external_identity_basis,
-    external_usage_accounted,
+    external_outcome_pending,
+    same_external_request,
 )
 from src.interfaces.json_fields import canonical_external_json, digest_external_json
 from src.interfaces.json_fields import strict_search_json as strict_search_json
@@ -50,7 +51,11 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import response_record
-from src.storage.budget_journal import record_outcome
+from src.storage.budget_journal import (
+    current_budget_route,
+    ensure_policy,
+    record_outcome,
+)
 from src.storage.external_journal_reads import (
     operation_by_id,
     operation_for_request,
@@ -59,8 +64,8 @@ from src.storage.external_journal_reads import (
 from src.storage.external_request_repo import (
     build_external_request_context as read_external_request_context,
 )
-from src.storage.mcp_stage_repo import assert_no_unknown_scope as assert_mcp_scope
 from src.storage.mcp_stage_repo import (
+    assert_no_pending_control,
     bind_search,
     read_mcp_search_binding,
     read_search_binding,
@@ -303,36 +308,43 @@ def validate_fetch_parent(store: "QuickScanWorkStore", record: dict) -> dict:
     return cast(dict, entries[0])
 
 
-def _assert_no_unknown_scope(connection: SQLiteReadConnection, context: dict) -> None:
-    item = context["work_fingerprint"]
+def _check_external_dispatch(connection: SQLiteReadConnection, context: dict) -> None:
     for row in connection.execute(
-        "SELECT o.* FROM quick_scan_external_operation o JOIN work_item w USING(work_item_id) WHERE w.entity_id=? AND w.scope=? AND w.scope_id=?",
-        (item["entity_id"], item["scope"], item["scope_id"]),
+        "SELECT * FROM quick_scan_external_operation WHERE work_item_id=?",
+        (context["work_item_id"],),
     ):
         old = read_record(connection, row)
-        terminal = connection.execute(
-            "SELECT terminal_outcome FROM quick_scan_budget_terminal WHERE budget_attempt_id=?",
-            (old["budget_attempt_id"],),
-        ).fetchone()
-        if not external_usage_accounted(old) or (
-            old.get("quota_accounting") is None and (terminal is None or terminal[0] == "unknown")
+        if external_outcome_pending(old) and same_external_request(old["plan"], context["plan"]):
+            raise BudgetAdmissionError.for_rule("external_search_unresolved")
+    assert_no_pending_control(connection, context)
+    route = context["route"]
+    for row in connection.execute(
+        "SELECT o.* FROM quick_scan_external_operation o JOIN quick_scan_budget_attempt b "
+        "USING(budget_attempt_id) JOIN quick_scan_external_result r USING(operation_id) "
+        "WHERE b.policy_id=? AND b.provider=? AND b.quota_group=? "
+        "AND json_extract(r.receipt_json,'$.usage_status')='exceeds_verified_bound'",
+        (context["budget"]["policy_id"], route["provider"], route["quota_group"]),
+    ):
+        old = read_record(connection, row)
+        previous = old["context"]
+        observed = old["result"]["receipt"]["usage"]["count"]
+        old_terms = previous["budget"].get("external_metering")
+        terms = context["budget"].get("external_metering")
+        if terms is not None and old_terms is not None:
+            if old_terms["pricing_ref"] != terms["pricing_ref"]:
+                continue
+        elif previous["route"]["route_id"] != route["route_id"]:
+            continue
+        if terms is not None:
+            maximum = terms["max_usage_units"]
+            if maximum is not None and observed <= maximum:
+                continue
+        elif (
+            old_terms is None
+            and previous["budget"]["policy_version"] != context["budget"]["policy_version"]
         ):
-            from src.utils.quick_scan_external_continuation import may_exclude
-
-            if not may_exclude(connection, context, old["budget_attempt_id"]):
-                raise BudgetAdmissionError.for_rule("external_search_unresolved")
-        # Changing only the scan generation/query cannot make an observed
-        # under-declared price bound trustworthy. A changed, admitted pricing
-        # policy gets a different shared budget version; historical fees stay.
-        if (
-            old["result"] is not None
-            and old["result"]["receipt"].get("usage_status") == "exceeds_verified_bound"
-            and old["context"]["budget"]["policy_version"] == context["budget"]["policy_version"]
-        ):
-            raise BudgetAdmissionError.for_rule("external_pricing_bound_exceeded")
-    # MCP control uncertainty must remain visible even when a caller changes
-    # search route or budget identity. Both journals use this same Q09 owner.
-    assert_mcp_scope(connection, context)
+            continue
+        raise BudgetAdmissionError.for_rule("external_pricing_bound_exceeded")
 
 
 def lookup(
@@ -349,7 +361,7 @@ def lookup(
         build_context=lambda connection: build_external_request_context(
             store, connection, work_item_id, lease, normalized=normalized, **request
         ),
-        verify_scope=_assert_no_unknown_scope,
+        verify_scope=_check_external_dispatch,
         decode=read_record,
     )
 
@@ -370,7 +382,7 @@ def begin(
     endpoint: str,
     independent_task: dict | None = None,
 ) -> dict:
-    normalized = store.configure_quick_scan_budget(policy)
+    normalized = budget_policy_projection(policy)
     now = store.now()
     with store.transaction() as connection:
         context = build_external_request_context(
@@ -388,7 +400,6 @@ def begin(
             endpoint=endpoint,
             independent_task=independent_task,
         )
-        operation_id = "SEARCH_" + digest_external_json(context)
         cache_key, corpus_key = external_operation_cache_key(context), _corpus_key(context)
         previous = connection.execute(
             "SELECT * FROM quick_scan_external_operation WHERE cache_key=?", (cache_key,)
@@ -399,7 +410,13 @@ def begin(
                 return {**record, "send_required": True, "resumed_unsent_intent": True}
             assert_external_operation_reusable(record, now)
             return {**record, "send_required": False}
-        _assert_no_unknown_scope(connection, context)
+        _check_external_dispatch(connection, context)
+        ensure_policy(connection, normalized, now=now)
+        current = current_budget_route(connection, normalized, route_id)
+        context["budget"].update(
+            {key: current[key] for key in ("policy_version", "policy_snapshot_sha256")}
+        )
+        operation_id = "SEARCH_" + digest_external_json(context)
         if provider == "zai_mcp_streamable":
             read_mcp_search_binding(connection, cache_key, now=now)
         budget_attempt_id = "DISPATCH_" + digest_external_json({"external_operation": operation_id})
@@ -679,7 +696,6 @@ def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         result = record["result"]
         if (
             result is None
-            or not external_usage_accounted(record)
             or result["receipt"]["outcome"] != "response_available"
             or record["context"]["search_policy_sha256"] != meta["search_policy_sha256"]
             or record["plan"]["question_manifest_sha256"] != meta["question_manifest_sha256"]
@@ -871,4 +887,4 @@ MODULE_API_EXPORTS = frozenset(
         "validate_tables",
     ]
 )
-assert_scope_resolved = _assert_no_unknown_scope
+assert_scope_resolved = _check_external_dispatch

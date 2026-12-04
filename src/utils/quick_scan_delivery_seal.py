@@ -266,6 +266,7 @@ def seal_pending_deliveries(
     *,
     authority: dict[str, Any] | None,
     limit: int = 100,
+    work_item_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     """Finish up to ``limit`` new seals/revisions with LLM=0.
 
@@ -285,7 +286,11 @@ def seal_pending_deliveries(
     counts = dict.fromkeys(diagnostics, 0)
     completed = 0
     processed = 0
-    candidates = store.list_result_seal_candidates()
+    candidates = [
+        work_id
+        for work_id in store.list_result_seal_candidates()
+        if work_item_ids is None or work_id in work_item_ids
+    ]
 
     def record_diagnostic(kind: str, outcome: dict[str, Any]) -> None:
         counts[kind] += 1
