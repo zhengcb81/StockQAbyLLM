@@ -1,5 +1,13 @@
 # S6 P3-01 StockQA 只读账本边界
 
+## 2026-12-04 定向回归与发布批次
+
+[总控验证与发布规则](https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布)约定各仓独立验收和总控的公开接口验收范围。以下是 StockQA 的执行入口。
+
+- 普通改动先验证受影响模块的基本用例、原失败和直接受影响的公开消费者。首次以目标分支为基线，返工对照最近已验证候选，只补实际变化和失败组。基线、源码、公开接口、测试夹具或工具链变化时，重验对应范围。仅更新 PWF 的改动核对差异和链接。本地对已提交候选用 `python .github/scripts/ci_scope.py test --base <对照候选>`，必要时用重复的 `--target` 指定原失败或直接消费者节点，也可用 `python -m pytest -q <用例节点>` 直接跑精确回归。防重复派发重点查 `tests/integration/test_quick_scan_cli.py` 和 `tests/unit/test_quick_scan_work_decision_inspection.py`，从公开命令同时核对原 401 或 429、退出状态、原工作 ID、实际发送次数和费用行。选题登记、读回或封存协议变化时，加测 IQS 对同一题集和已付原工作的消费。
+- 冻结候选统一做一次正式发布全量，沿用本仓的双平台覆盖。同一有效源码、测试、依赖、工具链、平台和相关对端输入的完整成功回执，可以覆盖其中的普通检查、源码树等价的并线和纯文档更新。无法匹配时按实际缺口补验。失败或取消的结果留作排查记录。正式入口为 [CI 手动工作流](../../../.github/workflows/ci.yml)的 `checks_mode=default`，由 `tools.stockqa_release_tests` 跑 Ubuntu 和 Windows。保留当次实际版本、平台、用例清单、执行回执、运行链接和相关对端版本，核对普通、正式入口的 Python、UTF-8 子进程通信和隔离夹具。 [GR-01 正式回执](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47431173327)
+- 当前 PR 自动检查仍按目标分支差异选择；PR 描述里的 `S6-Tests:` 可补直接消费者节点。增量基线和普通检查与发布批次的自动归并待选择器接线。
+
 ## GR-01 服务端发布已验收
 
 正式主线为 `e74c8890`，发布回执与独审见 [进度](progress.md#2026-12-04--gr-01-服务端正式发布)。原工作与付费归本仓。后续按 IQS、Dashboard 的公开接口切换和独审结果确认可以清除的旧服务端入口。
@@ -10,7 +18,7 @@
 
 运行、恢复和封存用等长唯一的题目 ID、原工作 ID 列表一一对应。每条记录仍由原主体、题义、来源和代际绑定验证。已付结果读原账，新增发送才由实际派发者判断额度。
 
-本候选与 429 原拒绝投影同批冻结，等待最终独审和正式双平台全量。上游发布后 IQS 按公开接口切换，再验 Dashboard。
+该候选与 429 原拒绝投影同批通过独审及正式双平台验收，随 StockQA PR #25 发布。下游仍按 IQS 再 Dashboard 的顺序切换。
 
 ## 2026-12-04 · GR-01 发布批次
 
