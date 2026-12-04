@@ -343,6 +343,7 @@ def main():
     parser.add_argument(
         "--native-task-bundle", help="已保存的原生任务包，用于选择原任务、主体及实际成员"
     )
+    parser.add_argument("--native-work-selection", help="原问卷所选题目及其已登记的工作项 JSON")
     parser.add_argument(
         "--refresh-confirmation-id",
         default=None,
@@ -440,6 +441,11 @@ def main():
                 else {}
             ),
             refresh_confirmation_id=args.refresh_confirmation_id,
+            **(
+                {"native_work_selection": args.native_work_selection}
+                if args.native_work_selection is not None
+                else {}
+            ),
             **(
                 {"shared_company_config": args.shared_company_config}
                 if args.shared_company_config is not None

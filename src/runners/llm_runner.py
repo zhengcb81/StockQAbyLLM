@@ -132,6 +132,7 @@ class _QuestionProcessingOptions(_SearchGenerationOptions, total=False):
 
 
 class _SingleCompanyOptions(_QuestionProcessingOptions, total=False):
+    native_work_selection: str
     native_source: Any
     shared_company_config: str
     work_lease_seconds: float
@@ -2113,6 +2114,7 @@ class LLMRunner:
         refresh_admission_config: Optional[str] = None,
         refresh_confirmation_id: Optional[str] = None,
         native_task_bundle: Optional[str] = None,
+        native_work_selection: Optional[str] = None,
         question_pack_size: int = 1,
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
@@ -2153,7 +2155,18 @@ class LLMRunner:
         if native_task_bundle is not None and not refresh_admission_config:
             raise ValueError("native_execution_deployment_required")
         scoped_input = bool(refresh_admission_config and (native_task_bundle or question_manifest))
-        if scoped_input and not recover_checkpoints:
+        selection = {}
+        if native_work_selection is not None:
+            if (
+                not scoped_input
+                or not question_manifest
+                or native_task_bundle is not None
+                or batch_file
+            ):
+                raise ValueError("native_work_selection_manifest_required")
+            selection["native_work_selection"] = native_work_selection
+            refresh_confirmation_id = None
+        if scoped_input and not recover_checkpoints and not (selection and seal_deliveries):
             native_source = locate_execution_inputs(
                 safe_read(cast(str, refresh_admission_config)),
                 manifest=question_manifest,
@@ -2183,7 +2196,7 @@ class LLMRunner:
         if recover_checkpoints:
             if not seal_deliveries or batch_file or not scoped_input:
                 raise ValueError("received_checkpoint_original_task_required")
-            source = {"task_bundle": native_task_bundle} if native_task_bundle else {}
+            source = {"task_bundle": native_task_bundle} if native_task_bundle else selection
             input_paths = {
                 "questions.json": None if config == "config.json" else config,
                 "identity.json": identity_snapshot,
@@ -2297,14 +2310,25 @@ class LLMRunner:
         if seal_deliveries:
             if company or batch_file:
                 raise ValueError("--seal-deliveries 不能与 company/batch 同时使用")
-            if native_source is not None:
+            if native_source is not None or selection:
                 selected = quick_scan_refresh_execution.prepare_execution(
                     refresh_admission_config,
                     refresh_confirmation_id,
                     recovery_only=True,
                     allow_unknown_only=True,
                     located=native_source,
+                    **(
+                        {"input_paths": {"manifest.json": question_manifest}, **selection}
+                        if selection
+                        else {}
+                    ),
                 )
+                if (
+                    selection
+                    and entity_id is not None
+                    and selected.bundle["identity"]["entity_id"] != entity_id
+                ):
+                    raise ValueError("original_execution_subject_mismatch")
                 return self._run_seal_deliveries(c06_authority=c06_authority, selected=selected)
             return self._run_seal_deliveries(c06_authority=c06_authority)
 
@@ -2350,6 +2374,8 @@ class LLMRunner:
             single_options: _SingleCompanyOptions = {}
             if native_source is not None:
                 single_options["native_source"] = native_source
+            if native_work_selection is not None:
+                single_options["native_work_selection"] = native_work_selection
             if shared_company_config is not None:
                 single_options["shared_company_config"] = shared_company_config
             if work_lease_seconds != 600.0:
@@ -2452,6 +2478,7 @@ class LLMRunner:
         shared_company_config: Optional[str] = None,
         shared_company_recovery_only: bool = False,
         native_source=None,
+        native_work_selection: Optional[str] = None,
         received_runtime: Optional[quick_scan_refresh_execution.ApprovedExecutionPorts] = None,
     ) -> int:
         """运行单公司处理模式：显式请求 → 原证据 → 模型执行 → 报告。"""
@@ -2567,7 +2594,14 @@ class LLMRunner:
                 request,
                 shared_document=shared_document,
                 runtime_authority=c06_authority,
-                prepare_runtime_execution=quick_scan_refresh_execution.prepare_runtime_execution,
+                prepare_runtime_execution=(
+                    partial(
+                        quick_scan_refresh_execution.prepare_runtime_execution,
+                        native_work_selection=native_work_selection,
+                    )
+                    if native_work_selection is not None
+                    else quick_scan_refresh_execution.prepare_runtime_execution
+                ),
             )
             if evidence.readonly_recovery and evidence.approved_session is not None:
                 return publish_recovery_report(

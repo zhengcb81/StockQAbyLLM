@@ -166,3 +166,204 @@ def test_public_task_refuses_changed_source_or_unrelated_original(original, tmp_
     with pytest.raises(ValueError):
         prepare_execution(deployment, task_bundle=file, recovery_only=True)
     assert _wallet(database) == before
+
+
+@pytest.mark.parametrize("question", ["IQS_16", "IQS_22"])
+def test_public_manifest_selection_registers_only_requested_original_work(
+    original, tmp_path, capsys, question
+):
+    from src.utils.quick_scan_refresh_admission_cli import main
+
+    database, deployment, _, _ = original
+    manifest = next(Path(_read(deployment)["execution_inputs_root"]).glob("*/manifest.json"))
+    assert {"IQS_12", "IQS_16"} <= {row["id"] for row in _read(manifest)["questions"]}
+    selection = tmp_path / "selection.json"
+    selection.write_text(json.dumps({"question_ids": [question]}), encoding="utf8")
+    before = _wallet(database)
+    exit_code = main(
+        [
+            "--config",
+            str(deployment),
+            "--question-manifest",
+            str(manifest),
+            "--native-work-selection",
+            str(selection),
+        ]
+    )
+    received = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert received["API_requests"] == 0
+    assert received["permission_authenticated"] is False
+    if question == "IQS_22":  # The entity's manifest also lists unrelated listing questions.
+        assert exit_code == 2
+        assert received["reason"] == "native_work_selection_subject_mismatch"
+    else:
+        assert exit_code == 0
+        assert [
+            (item["question_id"], item["work_item_id"])
+            for item in received["registration"]["items"]
+        ] == [("IQS_16", "WORK_f38973dc131c4535965340e63f9ad444")]
+    assert _wallet(database) == before
+
+
+@pytest.mark.parametrize("wrong_original", [False, True])
+def test_public_manifest_selection_resumes_only_exact_pinned_original(
+    original, tmp_path, monkeypatch, wrong_original
+):
+    import main_with_llm
+    from src.utils.quick_scan_refresh_execution import prepare_execution
+
+    database, deployment, _, _ = original
+    manifest = next(Path(_read(deployment)["execution_inputs_root"]).glob("*/manifest.json"))
+    expected = "WORK_f38973dc131c4535965340e63f9ad444"
+    work_id = "WORK_b476c416e53647869da7c0258818d560" if wrong_original else expected
+    selection = tmp_path / "selection.json"
+    selection.write_text(
+        json.dumps(
+            {
+                "question_ids": ["IQS_16"],
+                "work_item_ids": [work_id],
+            }
+        ),
+        encoding="utf8",
+    )
+    out = tmp_path / "selected-recovery.json"
+    before = _wallet(database)
+    if wrong_original:
+        with pytest.raises(ValueError, match="original_work_scope_mismatch"):
+            prepare_execution(
+                deployment,
+                recovery_only=True,
+                input_paths={"manifest.json": str(manifest)},
+                native_work_selection=selection,
+            )
+    else:
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "main_with_llm.py",
+                "--refresh-admission-config",
+                str(deployment),
+                "--question-manifest",
+                str(manifest),
+                "--native-work-selection",
+                str(selection),
+                "--seal-deliveries",
+                "--recover-checkpoints",
+                "--output",
+                str(out),
+            ],
+        )
+        assert main_with_llm.main() == 0
+        received = _read(out)
+        assert received["remaining_work_item_ids"] == [expected]
+        assert received["API_requests"] == 0
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "main_with_llm.py",
+                "--refresh-admission-config",
+                str(deployment),
+                "--question-manifest",
+                str(manifest),
+                "--native-work-selection",
+                str(selection),
+                "--seal-deliveries",
+            ],
+        )
+        assert main_with_llm.main() == 0
+    assert _wallet(database) == before
+
+
+def test_public_manifest_selection_exposes_cached_reference_beside_original_work(
+    original, tmp_path, monkeypatch, capsys
+):
+    from types import SimpleNamespace
+
+    from src.utils import quick_scan_native_execution
+    from src.utils.quick_scan_owner_refresh import OwnerRefreshClient
+    from src.utils.quick_scan_refresh_admission_cli import main
+    from src.utils.quick_scan_refresh_execution import prepare_execution
+
+    database, deployment, task, _ = original
+    previous = prepare_execution(deployment, task_bundle=task, recovery_only=True)
+    manifest = next(Path(_read(deployment)["execution_inputs_root"]).glob("*/manifest.json"))
+    Path(_read(deployment)["budget_policy_file"]).write_text("{}", encoding="utf8")
+    selected_work = "IQS_16"
+    cached_question = "IQS_01"
+    ref = {"observation_id": "original-cached-observation", "payload_sha256": "a" * 64}
+    route = {
+        "provider": "openai",
+        "model": "original-model",
+        "route_id": "original-route",
+        "provider_config_ref": "original",
+        "quota_group": "original",
+    }
+
+    def prepare_from_local_owner(client, manifest, store, **options):
+        assert options["ordered_route_targets"] == [route]
+        assert options["provider"] == route["provider"]
+        assert options["cache_clock"] == "successful_scan"
+        assert options.get("recovery_entries") is None
+
+        def reference(question):
+            assert question.question_id == cached_question
+            return SimpleNamespace(metadata={"owner_observation_reference": {**ref, "payload": {}}})
+
+        return SimpleNamespace(
+            fields={
+                selected_work: previous.native.fields[selected_work],
+                cached_question: {
+                    "decision": "reuse",
+                    "reuse_observation_id": ref["observation_id"],
+                },
+            },
+            plan={**previous.native.plan, "reused_observations": {ref["observation_id"]: ref}},
+            observation_context=previous.native.observation_context,
+            scope_bindings={
+                **previous.native.scope_bindings,
+                cached_question: previous.native.scope_bindings[selected_work],
+            },
+            projection=previous.native.projection,
+            ordered_route_targets=[route],
+            reference=reference,
+        )
+
+    monkeypatch.setattr(OwnerRefreshClient, "prepare", prepare_from_local_owner)
+    monkeypatch.setattr(quick_scan_native_execution, "_new_route", lambda *a, **k: [route])
+    request = tmp_path / "selection.json"
+    request.write_text(
+        json.dumps(
+            {
+                "question_ids": [selected_work, cached_question],
+                "provider": "openai",
+                "ordered_route_targets": [route],
+                "cache_clock": "successful_scan",
+            }
+        ),
+        encoding="utf8",
+    )
+    before = _wallet(database)
+    assert (
+        main(
+            [
+                "--config",
+                str(deployment),
+                "--question-manifest",
+                str(manifest),
+                "--native-work-selection",
+                str(request),
+            ]
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    work, cached = result["registration"]["items"]
+    assert [work["question_id"], cached["question_id"]] == [selected_work, cached_question]
+    assert work["work_item_id"] == previous.entries[selected_work]["work_item_id"]
+    assert "reference" not in work
+    assert cached["work_item_id"] is None
+    assert cached["reference"] == ref
+    assert result["API_requests"] == 0
+    assert _wallet(database) == before

@@ -21,6 +21,9 @@ def main(argv=None):
     action.add_argument("--native-task-bundle")
     action.add_argument("--question-manifest")
     parser.add_argument("--confirmation-id", help="Historical registered work locator")
+    parser.add_argument(
+        "--native-work-selection", help="Original manifest question IDs to register"
+    )
     action.add_argument(
         "--input-locations",
         action="store_true",
@@ -37,6 +40,8 @@ def main(argv=None):
     )
 
     try:
+        if args.native_work_selection is not None and args.question_manifest is None:
+            raise AdmissionRejected("native_work_selection_manifest_required")
         if args.input_locations:
             root = safe_read(args.config).get("execution_inputs_root")
             refs = json.load(sys.stdin)
@@ -61,6 +66,14 @@ def main(argv=None):
                 None,
                 task_bundle=args.native_task_bundle,
                 input_paths={"manifest.json": args.question_manifest},
+                **(
+                    {
+                        "native_work_selection": args.native_work_selection,
+                        "selection_registration": True,
+                    }
+                    if args.native_work_selection is not None
+                    else {}
+                ),
             )
             result = {
                 "protocol": "stockqa.refresh_admission/1.0.0",
@@ -77,6 +90,17 @@ def main(argv=None):
                             "question_id": qid,
                             "work_item_id": entry.get("work_item_id"),
                             "subject_ref": entry["item"]["subject_ref"],
+                            **(
+                                {
+                                    "reference": {
+                                        key: entry["reference"][key]
+                                        for key in ("observation_id", "payload_sha256")
+                                    }
+                                }
+                                if args.native_work_selection is not None
+                                and entry["kind"] == "reference"
+                                else {}
+                            ),
                         }
                         for qid, entry in session.entries.items()
                     ],

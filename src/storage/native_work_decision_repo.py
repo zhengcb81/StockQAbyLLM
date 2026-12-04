@@ -213,7 +213,9 @@ class NativeWorkDecisionRepository:
 
         return self.__apply(check, authorize, write)
 
-    def get(self, work_item_id: str) -> dict | None:
+    def get(self, work_item_id: str, *, decision_id: str | None = None) -> dict | None:
         validate_decision_identifier(work_item_id, "work_id")
+        if decision_id is not None:
+            validate_decision_identifier(decision_id, "decision_id")
         with closing(open_owned_read_snapshot(self.__path)) as connection:
-            return read_owner_retry_projection(connection, work_item_id)
+            return read_owner_retry_projection(connection, work_item_id, decision_id=decision_id)

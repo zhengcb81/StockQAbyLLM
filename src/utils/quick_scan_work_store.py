@@ -1987,8 +1987,10 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             comparison_controls=comparison_controls,
         )
 
-    def get_owner_retry_decision(self, work_item_id: str) -> Optional[dict]:
-        return self.__owner_decisions.get(work_item_id)
+    def get_owner_retry_decision(
+        self, work_item_id: str, *, decision_id: str | None = None
+    ) -> Optional[dict]:
+        return self.__owner_decisions.get(work_item_id, decision_id=decision_id)
 
     @classmethod
     def for_existing_ledger(
