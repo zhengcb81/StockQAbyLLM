@@ -2,11 +2,12 @@
 
 ## 2026-12-04 定向回归与发布批次
 
-[总控验证与发布规则](https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布)约定各仓独立验收和总控的公开接口验收范围。以下是 StockQA 的执行入口。
+按[总控验证与发布规则](https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布)执行。以下为 G8 复盘后的 StockQA 本仓入口。
 
-- 普通改动先验证受影响模块的基本用例、原失败和直接受影响的公开消费者。首次以目标分支为基线，返工对照最近已验证候选，只补实际变化和失败组。基线、源码、公开接口、测试夹具或工具链变化时，重验对应范围。仅更新 PWF 的改动核对差异和链接。本地对已提交候选用 `python .github/scripts/ci_scope.py test --base <对照候选>`，必要时用重复的 `--target` 指定原失败或直接消费者节点，也可用 `python -m pytest -q <用例节点>` 直接跑精确回归。防重复派发重点查 `tests/integration/test_quick_scan_cli.py` 和 `tests/unit/test_quick_scan_work_decision_inspection.py`，从公开命令同时核对原 401 或 429、退出状态、原工作 ID、实际发送次数和费用行。选题登记、读回或封存协议变化时，加测 IQS 对同一题集和已付原工作的消费。
-- 冻结候选统一做一次正式发布全量，沿用本仓的双平台覆盖。同一有效源码、测试、依赖、工具链、平台和相关对端输入的完整成功回执，可以覆盖其中的普通检查、源码树等价的并线和纯文档更新。无法匹配时按实际缺口补验。失败或取消的结果留作排查记录。正式入口为 [CI 手动工作流](../../../.github/workflows/ci.yml)的 `checks_mode=default`，由 `tools.stockqa_release_tests` 跑 Ubuntu 和 Windows。保留当次实际版本、平台、用例清单、执行回执、运行链接和相关对端版本，核对普通、正式入口的 Python、UTF-8 子进程通信和隔离夹具。 [GR-01 正式回执](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47431173327)
-- 当前 PR 自动检查仍按目标分支差异选择；PR 描述里的 `S6-Tests:` 可补直接消费者节点。增量基线和普通检查与发布批次的自动归并待选择器接线。
+- **本仓改动与修复。** 首轮从目标分支起步，先用最小公开入口覆盖原失败、正常输入及变动的直接消费者。返修从最近一次实际通过的受测树计算增量，合跑本轮差异、上次失败组和变化的接口接缝。若基线或证据不足，或依赖、夹具、协议、工具链发生变化，扩到实际受影响的范围。相同根因合批修复。 本地用 `python .github/scripts/ci_scope.py test --base <实际已验候选>`，通过重复的 `--target` 或 `python -m pytest -q <用例节点>`补原失败组或直接消费者。费用和恢复改动重点走公开 CLI，选择 `tests/integration/test_quick_scan_cli.py` 和 `tests/unit/test_quick_scan_work_decision_inspection.py` 的相关用例。用原 401 或 429、已付恢复和在余额内可新派发三类情形核对用户可见状态、原工作 ID、发送次数、费用行和 F4 冷读。选题登记、读回或封存协议变化时，加验 IQS 对同一题集和已付原工作的消费。
+- **冻结和发布。** 受影响用例及已有关键节点独审通过后，选定最终的受测版本，再触发一次所属仓正式批次。开发提交留在普通分支，专用发布引用只承载冻结候选。失败先汇总各平台现象、按根因修复并定向复验，再决定新的冻结候选。中断后先查原运行号。 用 [CI 手动工作流](../../../.github/workflows/ci.yml)的 `checks_mode=default`，由 `tools.stockqa_release_tests` 跑 Ubuntu 和 Windows 离线矩阵。保留实际运行号、版本、平台、用例及相关对端版本。
+- **复用已有结果。** 本仓可信的成功回执可以跨触发事件覆盖同一输入的普通或正式验证。核对实际 checkout 的受测树和变更范围、测试与夹具、锁定依赖、工具链和运行环境、平台、相关对端版本及实跑步骤。PR 的 head SHA 只用于定位，若 CI 实测合并树，须按合并树核对。正式成功结果已覆盖同版普通范围时统一引用，只补真实缺口或正式入口未执行的检查。失败和取消只作诊断。 尤其核对普通、正式入口同一 Python 版本、UTF-8 子进程通信和隔离夹具，避免把环境差异认成同版验证。
+- 当前 PR 自动检查仍以目标分支为起点。PR 描述里的 `S6-Tests:` 可补直接消费者节点。纯 PWF 改动只核文档、链接和差异，沿用工作流的轻量检查。自动增量与普通、正式回执自动归并仍待实现，当前按实际验证结果记录复用范围。 [GR-01 正式回执](https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47431173327)
 
 ## GR-01 服务端发布已验收
 
