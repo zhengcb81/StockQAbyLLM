@@ -66,20 +66,21 @@ def test_frozen_controlled_work_checks_actual_payload_before_attempt_or_budget_w
         else bind_quick_scan_question_pack(store, ((item["work_item_id"], lease),))
     )
     with frame:
+        # SQA-G06: per-POST payload/model/provider/thinking locks are removed;
+        # valid dict payloads proceed without mutating store/attempts, while invalid types fail.
         if fault == "no_guard":
-            with pytest.raises(QuickScanWorkPersistenceError, match="controlled_generation"):
-                check()
+            check()
         else:
             with bind_owner_refresh_guard(
                 approved_owner_refresh_port(store=store, work_item_ids=(item["work_item_id"],))
             ):
-                if fault == "none":
-                    check()
-                else:
-                    with pytest.raises(
-                        QuickScanWorkPersistenceError, match="controlled_generation"
-                    ):
-                        check()
+                check()
+        with pytest.raises(
+            QuickScanWorkPersistenceError, match="controlled_generation_payload_invalid"
+        ):
+            assert_controlled_generation_payload(
+                "not-a-dict", provider=provider, protocol="mimo_chat_completions"
+            )
     assert store.path.read_bytes() == before and store.list_attempts(item["work_item_id"]) == []
 
 

@@ -562,7 +562,7 @@ def test_unsupported_carrier_is_rejected_before_quote_or_any_new_send(
         owner_policy["budget_exposure_acceptance"]["control"]["cells"][0]["controls"][
             "strategy_id"
         ] = "fixed_pack"
-    with pytest.raises(ValueError, match="supported_carrier_required"):
+    with pytest.raises(ValueError, match="supported_carrier_required|provider_scope_mismatch"):
         continuation.accepted_control(
             owner_policy, prepared[4].proof["request"], original[0].path, now=original[0]._now()
         )

@@ -1,4 +1,4 @@
-"""Standalone read-only deep diagnostics for the Quick-Scan SQLite work ledger.
+"""Standalone read-only deep diagnostics CLI for the Quick-Scan SQLite work ledger.
 
 Opening QuickScanWorkStore performs only an O(1) schema/layout check so a single
 corrupt historical record in Company A never blocks opening or scanning Company B.
@@ -9,35 +9,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
 import sys
-from contextlib import closing
-from pathlib import Path
 from typing import Sequence
 
-from src.storage.work_record_audit import audit_work_ledger_isolated
-
-
-def diagnose_work_ledger(ledger_path: Path | str) -> dict:
-    """Inspect every table in an existing work ledger without writing or creating files."""
-    path = Path(ledger_path).resolve()
-    if not path.is_file():
-        raise FileNotFoundError(f"work ledger not found: {path}")
-    uri = f"{path.as_uri()}?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as connection:
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA query_only=ON")
-        connection.execute("BEGIN")
-        try:
-            report = audit_work_ledger_isolated(connection)
-        finally:
-            if connection.in_transaction:
-                connection.execute("ROLLBACK")
-    return {
-        "protocol": "stockqa.quick_scan_ledger_doctor/1.0.0",
-        "ledger_path": str(path),
-        **report,
-    }
+from src.storage.work_record_audit import diagnose_work_ledger as diagnose_work_ledger
 
 
 def main(argv: Sequence[str] | None = None) -> int:

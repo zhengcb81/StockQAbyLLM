@@ -132,15 +132,22 @@ def initialize_work_ledger(
             if schema_objects(connection):
                 raise ValueError("quick-scan work database has an unknown schema")
             _execute_schema(connection, plan.fresh_schema)
-        elif 1 <= original <= plan.version:
-            _validate_layout_only(validate, connection, schema_version=original)
+        elif 1 <= original < plan.version:
+            # Upgrading an older schema MUST audit existing historical rows and roll back
+            # on any corruption before bumping user_version (SQA-G09 preserves migration safety).
+            validate(connection, schema_version=original)
             for target in range(original + 1, plan.version + 1):
                 _apply_step(connection, plan.steps[target])
+        elif original == plan.version:
+            _validate_layout_only(validate, connection, schema_version=original)
         else:
             raise ValueError("unsupported quick-scan work database schema version")
         if original != plan.version:
             connection.execute(f"PRAGMA user_version={plan.version}")
-            _validate_layout_only(validate, connection, schema_version=plan.version)
+            if original == 0:
+                _validate_layout_only(validate, connection, schema_version=plan.version)
+            else:
+                validate(connection, schema_version=plan.version)
         connection.execute("COMMIT")
     except BaseException:
         if connection.in_transaction:

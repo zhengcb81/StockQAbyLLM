@@ -366,6 +366,8 @@ def accepted_control(owner_policy, request, ledger_path, *, now):
         raise ValueError("owner_exposure_action_or_clock_mismatch")
     if request["consumer_id"] not in owner_policy["allowed_consumer_ids"]:
         raise ValueError("owner_exposure_consumer_denied")
+    if any(cell["provider"] != owner_policy["provider"] for cell in control["cells"]):
+        raise ValueError("owner_exposure_provider_scope_mismatch")
     if any(cell["model"] != owner_policy["model"] for cell in control["cells"]):
         raise ValueError("owner_exposure_model_scope_mismatch")
     return accepted["continuation_decision_ref"], control

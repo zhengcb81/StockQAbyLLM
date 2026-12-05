@@ -314,9 +314,16 @@ def test_sync_provider_discards_score_without_search_execution_receipt(tmp_path)
 
     result = provider.search("公司竞争优势")[0]
 
-    assert result.score is None
-    assert result.status == "insufficient_evidence"
+    # SQA-G15: paid HTTP 200 answer body is preserved with search_status='unverified'.
+    assert result.score == 10
+    assert result.status == "scored"
     assert result.metadata["search_status"] == "unverified"
+
+    provider.client.send_search_request = Mock(return_value=_search_response("", verified=False))
+    empty_result = provider.search("公司竞争优势")[0]
+    assert empty_result.score is None
+    assert empty_result.status == "insufficient_evidence"
+    assert empty_result.metadata["search_status"] == "unverified"
 
 
 def test_sync_provider_sanitizes_unexpected_transport_error_details(tmp_path):
@@ -575,8 +582,18 @@ async def test_async_provider_rejects_unverified_search_and_keeps_null_score(tmp
 
     result = (await provider.search_async("公司竞争优势"))[0]
 
-    assert result.score is None
-    assert result.status == "insufficient_evidence"
+    # SQA-G15: paid HTTP 200 answer body is preserved with search_status='unverified'.
+    assert result.score == 10
+    assert result.status == "scored"
+    assert result.metadata["search_status"] == "unverified"
+
+    provider.client.send_search_request_async = AsyncMock(
+        return_value=_search_response("", verified=False)
+    )
+    empty_result = (await provider.search_async("公司竞争优势"))[0]
+    assert empty_result.score is None
+    assert empty_result.status == "insufficient_evidence"
+    assert empty_result.metadata["search_status"] == "unverified"
 
 
 @pytest.mark.asyncio

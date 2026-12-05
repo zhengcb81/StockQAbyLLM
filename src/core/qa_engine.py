@@ -615,10 +615,9 @@ class QAEngine:
         question_pack_size: int,
         thinking_enabled: bool,
         max_output_tokens: int,
+        pack_result_type: type[Any],
     ) -> QABatchResult:
         import inspect
-
-        from src.providers.llm_provider import QuestionPackSearchResult
 
         search_pack = getattr(self.search_provider, "search_question_pack", None)
         if not callable(search_pack):
@@ -671,7 +670,7 @@ class QAEngine:
                 pack_kwargs["standalone"] = True
             try:
                 response = search_pack(chunk, **pack_kwargs)
-                if not isinstance(response, QuestionPackSearchResult):
+                if not isinstance(response, pack_result_type):
                     raise ValueError("invalid question-pack provider result contract")
             except Exception as error:
                 for q in chunk:
@@ -735,6 +734,7 @@ class QAEngine:
                 question_pack_size=question_pack_size,
                 thinking_enabled=thinking_enabled,
                 max_output_tokens=max_output_tokens,
+                pack_result_type=QuestionPackSearchResult,
             )
         search_pack = getattr(self.search_provider, "search_question_pack", None)
         ready = getattr(lifecycle, "assert_question_pack_ready", None)

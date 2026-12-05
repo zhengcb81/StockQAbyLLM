@@ -2,6 +2,9 @@
 
 import hashlib
 import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import resolution_record, response_record
@@ -396,3 +399,25 @@ def _validate_single_delivery_revision(row) -> None:
         or row["package_id"] != package["package_id"]
     ):
         raise ValueError("quick-scan delivery revision binding is corrupt")
+
+
+def diagnose_work_ledger(ledger_path) -> dict:
+    """Inspect every table in an existing work ledger without writing or creating files."""
+    path = Path(ledger_path).resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"work ledger not found: {path}")
+    uri = f"{path.as_uri()}?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("BEGIN")
+        try:
+            report = audit_work_ledger_isolated(connection)
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+    return {
+        "protocol": "stockqa.quick_scan_ledger_doctor/1.0.0",
+        "ledger_path": str(path),
+        **report,
+    }

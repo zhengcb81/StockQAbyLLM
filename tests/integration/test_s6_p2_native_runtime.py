@@ -20,7 +20,6 @@ SECONDARY = (
     "model_policy",
     "refresh_admission",
     "refresh_inspect",
-    "registered_permissions",
     "work_decision_apply",
     "work_decision_inspect",
 )

@@ -331,6 +331,8 @@ class ResearchChatSession:
                 validate_search_generation_controls(True, max_output_tokens)
             except ValueError as error:
                 raise ValueError("research_limits_invalid") from error
+        elif response_channel == "tools" and max_output_tokens > _RESEARCH_TOOLS_MAX_OUTPUT_TOKENS:
+            raise ValueError("research_limits_invalid")
         if response_channel not in {"tools", "final_json"}:
             raise ValueError("research_response_channel_invalid")
         if (

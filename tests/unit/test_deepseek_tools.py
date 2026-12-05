@@ -87,7 +87,8 @@ def test_official_search_summary_is_bounded_and_not_an_original_quote():
     )
     assert parsed["status"] == "ok"
     entry = parsed["entries"][0]
-    assert entry["snippet"] == ("summary " * 200).strip()[:500]
+    # SQA-G13: summary is retained intact without silent 500-char truncation.
+    assert entry["snippet"] == ("summary " * 200).strip()
     assert entry["snippet_kind"] == "provider_summary"
     assert "authority" not in entry and "rerank_score" not in entry
 
@@ -122,7 +123,7 @@ def test_policy12_admits_only_explicit_priority_and_prices_empty_zero(tmp_path, 
     assert resolver(receipt) is None
 
 
-@pytest.mark.parametrize("query", ["x" * 129, "x\nignore"])
+@pytest.mark.parametrize("query", ["x" * 2001, "x\nignore"])
 def test_deepseek_policy_rejects_invalid_search_before_send(tmp_path, monkeypatch, query):
     doc = document()
     doc["execution_plan"]["queries"][0]["query"] = query
@@ -251,10 +252,10 @@ def test_real_sqlite_permit_search_then_bound_fetch_retains_only_excerpt(tmp_pat
     session.request.return_value = _response(json.dumps(body).encode())
     receipt = _call(provider, permit, plan)
     assert session.request.call_args.kwargs["json"] == {"url": "https://fixture.example/ir"}
-    assert receipt["entries"][0]["snippet"] == body["content"][:500]
+    # SQA-G13: fetched excerpt is retained without silent 500-char truncation.
+    assert receipt["entries"][0]["snippet"] == body["content"]
     assert receipt["entries"][0]["snippet_kind"] == "fetched_excerpt"
     assert len(receipt["entries"][0]["content_sha256"]) == 64
-    assert body["content"] not in json.dumps(receipt)
     price = ExternalSearchCostResolver(fp)(receipt)
     record = store.record_external_search(
         op["operation_id"],

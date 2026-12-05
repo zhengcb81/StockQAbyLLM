@@ -383,6 +383,17 @@ def _admit(
         pricing, metering = route.get("pricing") or {}, route.get("metering") or {}
         if metering.get("max_usage_units_per_request", 1) != 1:
             return False, "prepaid_single_tool_call_required"
+        source_checked_at = metering.get("source_checked_at")
+        if source_checked_at is not None:
+            if not isinstance(source_checked_at, str) or not source_checked_at.strip():
+                return False, "invalid_prepaid_metering_source"
+            try:
+                date.fromisoformat(source_checked_at)
+            except ValueError:
+                return False, "invalid_prepaid_metering_source"
+        source_ref = metering.get("source_ref")
+        if source_ref is not None and (not isinstance(source_ref, str) or not source_ref.strip()):
+            return False, "invalid_prepaid_metering_source"
         dispatch = route.get("dispatch") or {}
         if (
             "max_in_flight" in dispatch
@@ -413,12 +424,16 @@ def _admit(
             return False, "quota_group_missing"
     if "metering" in route and isinstance(route["metering"], dict):
         metering = route["metering"]
+        for field_name in ("source_ref", "pricing_ref"):
+            val = metering.get(field_name)
+            if val is not None and (not isinstance(val, str) or not val.strip()):
+                return False, "invalid_metering_source"
         pricing = route.get("pricing") or {}
         unit = pricing.get("unit_cost_micros")
         cap = pricing.get("per_request_cap_micros")
         units = metering.get("max_usage_units_per_request", 1)
         rejected = metering.get("rejected_request_cost_micros")
-        if unit is not None and cap is not None:
+        if "pricing" in route:
             if (
                 type(unit) is not int
                 or type(cap) is not int

@@ -2237,6 +2237,7 @@ WORK_STORE_API_METHODS = frozenset(
         "research_intents",
         "record_question_pack_outcome",
         "recover_expired",
+        "recover_paid_checkpoint_from_sqlite",
         "reserve_budget_attempt",
         "resolve_known_response",
         "seal_uncertain_budget_attempt",

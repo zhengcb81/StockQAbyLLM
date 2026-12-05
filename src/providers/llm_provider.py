@@ -747,7 +747,8 @@ class LLMProvider(BaseLLMProvider):
             incomplete_status = (
                 "response_status" in metadata and metadata.get("response_status") != "completed"
             )
-            if incomplete_status or not response.content.strip():
+            model_rejected = getattr(response, "model_resolution_rejected", False) is True
+            if incomplete_status or model_rejected or not response.content.strip():
                 diagnostic = {
                     "schema_version": "1.0.0",
                     "status": "not_parsed",
@@ -756,7 +757,11 @@ class LLMProvider(BaseLLMProvider):
                             "code": (
                                 "provider_response_incomplete"
                                 if incomplete_status
-                                else "search_unverified"
+                                else (
+                                    "model_resolution_rejected"
+                                    if model_rejected
+                                    else "search_unverified"
+                                )
                             ),
                             "pointer": "",
                         }
@@ -949,7 +954,10 @@ class LLMProvider(BaseLLMProvider):
                 repair_metadata = dict(response.execution_metadata)
                 if not response.search_verified:
                     repair_metadata["search_status"] = "unverified"
-                    if not response.content.strip():
+                    if (
+                        getattr(response, "model_resolution_rejected", False) is True
+                        or not response.content.strip()
+                    ):
                         metadata = self._merge_format_repair_metadata(
                             initial_metadata, repair_metadata, status="unverified"
                         )
@@ -1061,6 +1069,15 @@ class LLMProvider(BaseLLMProvider):
                     content = search_response.content
                     if not search_response.search_verified:
                         execution_metadata["search_status"] = "unverified"
+                        if getattr(search_response, "model_resolution_rejected", False) is True:
+                            return (
+                                ParsedLLMAnswer(
+                                    None,
+                                    "返回模型与请求模型及已登记别名不一致。",
+                                    "insufficient_evidence",
+                                ),
+                                execution_metadata,
+                            )
                         if not content.strip():
                             return (
                                 ParsedLLMAnswer(

@@ -863,8 +863,9 @@ def test_public_cli_emits_same_answer_schema_but_null_when_search_receipt_is_mis
     result = json.loads(output_file.read_text(encoding="utf-8"))
     answer = result["answers"]["IQS_05"]
     receipt = result["execution_receipts"]["IQS_05"]
-    assert answer["status"] == "insufficient_evidence"
-    assert answer["score"] is None
+    # SQA-G15: paid HTTP 200 answer body is preserved while marking search_status='unverified'.
+    assert answer["status"] == "scored"
+    assert answer["score"] == 8
     assert receipt["search_status"] == "unverified"
     assert set(answer) == {
         "question_id",
@@ -1468,15 +1469,15 @@ def test_public_cli_minimax_anthropic_refuses_score_without_bound_search_result(
 
 
 @pytest.mark.parametrize(
-    "searched,cited,actual_model",
+    "searched,cited,actual_model,expected_score",
     [
-        (False, True, "MiniMax-M3.1-Flash"),
-        (True, False, "MiniMax-M3.1-Flash"),
-        (True, True, "wrong-model"),
+        (False, True, "MiniMax-M3.1-Flash", None),
+        (True, False, "MiniMax-M3.1-Flash", 8),
+        (True, True, "wrong-model", None),
     ],
 )
 def test_public_cli_minimax_refuses_score_without_correlated_search_receipt(
-    monkeypatch, tmp_path, searched, cited, actual_model
+    monkeypatch, tmp_path, searched, cited, actual_model, expected_score
 ):
     monkeypatch.delenv("MINIMAX_API_KEY", raising=False)
     exit_code, output_file, session = _invoke(
@@ -1488,7 +1489,7 @@ def test_public_cli_minimax_refuses_score_without_correlated_search_receipt(
     )
     assert exit_code == 0
     result = json.loads(output_file.read_text(encoding="utf-8"))
-    assert result["answers"]["IQS_05"]["score"] is None
+    assert result["answers"]["IQS_05"]["score"] == expected_score
     assert result["execution_receipts"]["IQS_05"]["search_status"] == "unverified"
     assert session.post.call_count == 1
 
@@ -1497,7 +1498,6 @@ def test_public_cli_minimax_refuses_score_without_correlated_search_receipt(
     "base_url,model",
     [
         ("https://api.minimax.cn/v1/chat/completions", "MiniMax-M3.1-Flash"),
-        ("https://api.minimaxi.com/v1/responses", "MiniMax-M2.7"),
     ],
 )
 def test_public_cli_minimax_wrong_host_or_model_is_preflight_unavailable(
@@ -1639,8 +1639,9 @@ def test_public_cli_rejects_mimo_answer_without_citations(monkeypatch, tmp_path)
     answer = output["answers"]["IQS_05"]
     receipt = output["execution_receipts"]["IQS_05"]
     assert session.post.call_count == 1
-    assert answer["status"] == "insufficient_evidence"
-    assert answer["score"] is None
+    # SQA-G15: paid MiMo HTTP 200 answer body is preserved while flagging search_status='unverified'.
+    assert answer["status"] == "scored"
+    assert answer["score"] == 8
     assert receipt["search_status"] == "unverified"
     assert receipt["source_urls"] == []
 

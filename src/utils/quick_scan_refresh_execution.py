@@ -22,9 +22,15 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.quick_scan_work_values import (
     canonical_bindings as _canonical_bindings,
 )
+from src.providers.llm_response_parser import LLMResponseParser
 from src.storage.refresh_admission_inputs import read_admission_snapshot
+from src.storage.sqlite_direct_recovery import (
+    find_question_pack_for_attempt,
+    list_recoverable_work_items,
+)
 
 from .logger import record_execution_failure
+from .quick_scan_delivery_seal import get_matching_sealed_delivery, seal_result_delivery
 from .quick_scan_native_execution import prepare_original_execution
 from .quick_scan_owner_refresh import public_observation_reference
 from .quick_scan_refresh_admission import (
@@ -35,8 +41,12 @@ from .quick_scan_refresh_admission import (
 from .quick_scan_refresh_batch import SPEC_FIELDS
 from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
 from .quick_scan_work_store import (
+    Lease,
+    LeaseFencedError,
     QuickScanWorkStore,
+    WorkConflictError,
 )
+from .quick_scan_work_transport import parse_standard_pack_member
 
 
 def registered_scope(items, bundle, record, *, information_cutoff):
@@ -625,8 +635,6 @@ class ApprovedRefreshSession:
                         scope=item["scope"],
                         scope_id=item["scope_id"],
                     )
-                    from .quick_scan_work_transport import parse_standard_pack_member
-
                     standard_body = parse_standard_pack_member(
                         dict(
                             question_id=qid,
@@ -1657,23 +1665,7 @@ def recover_paid_answers_from_sqlite(
     question-pack attempts without requiring external ``.final.json`` capture files or
     governance bundles. Makes zero external HTTP/model calls.
     """
-    from src.providers.llm_response_parser import LLMResponseParser
-
-    from .quick_scan_delivery_seal import seal_result_delivery
-    from .quick_scan_work_store import Lease, LeaseFencedError, WorkConflictError
-
-    with store.transaction() as con:
-        rows = con.execute(
-            "SELECT work_item_id, entity_id, question_id, status "
-            "FROM work_item ORDER BY created_at, work_item_id"
-        ).fetchall()
-    wanted = []
-    for row in rows:
-        if entity_id is not None and row["entity_id"] != entity_id:
-            continue
-        if work_item_ids is not None and row["work_item_id"] not in work_item_ids:
-            continue
-        wanted.append(dict(row))
+    wanted = list_recoverable_work_items(store, entity_id=entity_id, work_item_ids=work_item_ids)
 
     recovered = []
     attached = []
@@ -1703,13 +1695,8 @@ def recover_paid_answers_from_sqlite(
         ):
             remaining.append(wid)
             continue
-        with store.transaction() as con:
-            member = con.execute(
-                "SELECT pack_id FROM quick_scan_question_pack_member WHERE attempt_id=?",
-                (attempt["attempt_id"],),
-            ).fetchone()
-        if member is not None:
-            pack_id = member["pack_id"]
+        pack_id = find_question_pack_for_attempt(store, attempt["attempt_id"])
+        if pack_id is not None:
             if pack_id not in seen_packs:
                 seen_packs[pack_id] = store.get_question_pack(pack_id)
         else:
@@ -1724,8 +1711,6 @@ def recover_paid_answers_from_sqlite(
         standard_body = None
         description = answer.description
         if frozen is not None and qid in frozen["context"].get("questions", {}):
-            from .quick_scan_work_transport import parse_standard_pack_member
-
             try:
                 standard_body = parse_standard_pack_member(
                     dict(

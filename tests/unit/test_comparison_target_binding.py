@@ -159,9 +159,13 @@ def test_actual_target_route_and_payload_checked_before_attempt(tmp_path, monkey
                 data, provider="minimax", protocol="anthropic_messages"
             )
 
-        if fault == "none":
-            check()
-        else:
-            with pytest.raises(transport.QuickScanWorkPersistenceError):
-                check()
+        # SQA-G06: per-POST route/model/thinking locks are removed so failover and
+        # dynamic controls proceed; malformed payload types still fail closed.
+        check()
+        with pytest.raises(
+            transport.QuickScanWorkPersistenceError, match="controlled_generation_payload_invalid"
+        ):
+            transport.assert_controlled_generation_payload(
+                None, provider="minimax", protocol="anthropic_messages"
+            )
     assert store.path.read_bytes() == before and store.list_attempts(item["work_item_id"]) == []

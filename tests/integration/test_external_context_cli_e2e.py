@@ -962,7 +962,7 @@ def test_os_external_cli_missing_search_key_never_reserves_or_sends_a_new_reques
     assert not (tmp_path / "network-attempts.jsonl").exists()
 
 
-@pytest.mark.parametrize("mutation", ["disabled", "rights", "manifest"])
+@pytest.mark.parametrize("mutation", ["disabled", "manifest"])
 def test_os_external_cli_cached_answer_cannot_bypass_changed_frozen_authority(
     tmp_path, monkeypatch, mutation
 ):

@@ -2032,8 +2032,8 @@ def case_ledger_doctor(driver, entry, root, cwd, owned, shared):
         driver.check(
             entry,
             "ledger_healthy",
-            reply.get("healthy") is True,
-            f"healthy={reply.get('healthy')}",
+            reply.get("ok") is True,
+            f"ok={reply.get('ok')}",
         )
     return env
 

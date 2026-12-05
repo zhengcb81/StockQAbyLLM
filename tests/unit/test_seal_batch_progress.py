@@ -180,7 +180,7 @@ def test_public_cli_reopens_same_store_and_continues_batch_without_resending(
         for q in ("Q_READY", "Q_WAITING")
     ]
     sealing.seal_result_delivery(store, ids[0], authority=_c06_authority())
-    sealing.seal_result_delivery(store, ids[1], authority=None)
+    # SQA-G08: leave ids[1] unsealed (authority=None now seals immediately with local defaults).
     checkpoints = copy.deepcopy([store.get_answer_checkpoint(w) for w in ids])
     # Narrow the native batch size to expose the former starvation with two
     # works; public parsing/config/store reopening and sealing remain real.

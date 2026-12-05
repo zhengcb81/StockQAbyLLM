@@ -68,6 +68,7 @@ class LLMSearchResponse:
     source_urls: Tuple[str, ...]
     execution_metadata: Dict[str, Any]
     reasoning_content: Optional[str] = None
+    model_resolution_rejected: bool = False
 
     @property
     def search_verified(self) -> bool:
@@ -495,6 +496,14 @@ def _parse_search_response(
         protocol="responses",
         observed_search_calls=observed_search_calls,
     )
+    model_allowed = model_resolution_allowed(
+        provider,
+        "responses",
+        requested_model,
+        actual_model,
+        model_resolution,
+        allow_custom_provider=allow_custom_provider,
+    )
     reasoning_content: Optional[str] = None
     if provider == "minimax":
         # MiniMax's documented Responses example places URLs in the final message
@@ -506,14 +515,7 @@ def _parse_search_response(
         search_verified = bool(
             response_status == "completed"
             and response_id
-            and model_resolution_allowed(
-                provider,
-                "responses",
-                requested_model,
-                actual_model,
-                model_resolution,
-                allow_custom_provider=allow_custom_provider,
-            )
+            and model_allowed
             and verified_calls
             and source_urls
             and content
@@ -522,17 +524,7 @@ def _parse_search_response(
         source_urls = tuple(dict.fromkeys(verified_call_urls + annotation_urls))
         content, reasoning_content = _split_reasoning_and_answer("\n".join(text_parts).strip())
         search_verified = bool(
-            response_status == "completed"
-            and response_id
-            and verified_calls
-            and model_resolution_allowed(
-                provider,
-                "responses",
-                requested_model,
-                actual_model,
-                model_resolution,
-                allow_custom_provider=allow_custom_provider,
-            )
+            response_status == "completed" and response_id and verified_calls and model_allowed
         )
     execution_metadata: Dict[str, Any] = {
         "provider": provider,
@@ -557,6 +549,7 @@ def _parse_search_response(
         source_urls=source_urls,
         execution_metadata=execution_metadata,
         reasoning_content=reasoning_content,
+        model_resolution_rejected=not model_allowed,
     )
 
 
@@ -669,16 +662,17 @@ def _parse_anthropic_search_response(
     base_resp_ok = not base_resp_present or (
         isinstance(base_resp, dict) and type(base_resp_status) is int and base_resp_status == 0
     )
+    model_allowed = model_resolution_allowed(
+        provider,
+        "anthropic_messages",
+        requested_model,
+        actual_model,
+        model_resolution,
+        allow_custom_provider=allow_custom_provider,
+    )
     search_verified = bool(
         response_id
-        and model_resolution_allowed(
-            provider,
-            "anthropic_messages",
-            requested_model,
-            actual_model,
-            model_resolution,
-            allow_custom_provider=allow_custom_provider,
-        )
+        and model_allowed
         and stop_reason == "end_turn"
         and base_resp_ok
         and len(calls) == 1
@@ -722,6 +716,7 @@ def _parse_anthropic_search_response(
         source_urls=source_urls,
         execution_metadata=metadata,
         reasoning_content=reasoning_content,
+        model_resolution_rejected=not model_allowed,
     )
 
 
@@ -771,16 +766,17 @@ def _parse_mimo_search_response(
     ]
     source_urls = tuple(_extract_source_urls(citation_annotations))
     request_id = _response_request_id(response)
+    model_allowed = model_resolution_allowed(
+        provider,
+        protocol,
+        requested_model,
+        actual_model,
+        model_resolution,
+        allow_custom_provider=allow_custom_provider,
+    )
     verified = bool(
         response_id
-        and model_resolution_allowed(
-            provider,
-            protocol,
-            requested_model,
-            actual_model,
-            model_resolution,
-            allow_custom_provider=allow_custom_provider,
-        )
+        and model_allowed
         and finish_reason == "stop"
         and content.strip()
         and citation_annotations
@@ -828,6 +824,7 @@ def _parse_mimo_search_response(
         source_urls=source_urls,
         execution_metadata=metadata,
         reasoning_content=reasoning_content,
+        model_resolution_rejected=not model_allowed,
     )
 
 
@@ -1255,6 +1252,7 @@ def _with_attempt_receipt(
         source_urls=parsed.source_urls,
         execution_metadata=metadata,
         reasoning_content=parsed.reasoning_content,
+        model_resolution_rejected=parsed.model_resolution_rejected,
     )
 
 

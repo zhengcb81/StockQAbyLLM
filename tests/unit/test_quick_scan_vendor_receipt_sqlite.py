@@ -265,10 +265,13 @@ def test_legacy11_does_not_gain_nullable_header_by_new_profile_support(tmp_path)
     bad = _forged_complete_package(
         package, lambda obs: obs["execution"].__setitem__("request_id", None)
     )
+    # SQA-G15: absent x-request-id (None) is accepted when checkpoint provenance matches,
+    # while a mismatched request_id still raises ValueError.
+    with pytest.raises(ValueError):
+        validate_checkpoint_binding(bad, saved)
     changed = copy.deepcopy(saved)
     changed["payload"]["provenance"]["request_id"] = None
-    with pytest.raises(ValueError):
-        validate_checkpoint_binding(bad, changed)
+    validate_checkpoint_binding(bad, changed)
 
 
 def test_native_fact_is_immutable_and_seals_after_sqlite_restart(tmp_path, exported):

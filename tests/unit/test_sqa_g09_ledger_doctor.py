@@ -120,22 +120,33 @@ def test_ledger_doctor_cli_healthy_and_unhealthy_without_writes(tmp_path, capsys
     assert payload["issues"] == []
     assert store.path.read_bytes() == before
 
-    # Downgrading to v27 with a corrupt row still migrates cleanly on open without crashing Company B.
-    from tests.c06_legacy_fixture import remove_c06_additions
-
+    # Injecting a corrupt row in an already-upgraded ledger does not block O(1) reopen for
+    # Company B, while the read-only doctor CLI flags it cleanly.
     with closing(sqlite3.connect(store.path)) as con:
         con.execute(
             "INSERT INTO quick_scan_observation_context VALUES (?,?,?)",
             ("a" * 64, "{corrupt", 1.0),
         )
-        remove_c06_additions(con, after_version=27)
-        con.execute("PRAGMA user_version=27")
         con.commit()
 
-    upgraded = QuickScanWorkStore(store.path, clock=lambda: clock[0])
-    assert upgraded.get_answer_checkpoint(item["work_item_id"]) is not None
+    reopened = QuickScanWorkStore(store.path, clock=lambda: clock[0])
+    assert reopened.get_answer_checkpoint(item["work_item_id"]) is not None
     rc_bad = doctor_main(["--ledger", str(store.path)])
     assert rc_bad == 1
     bad_payload = json.loads(capsys.readouterr().out)
     assert bad_payload["ok"] is False
     assert any(i["table"] == "quick_scan_observation_context" for i in bad_payload["issues"])
+
+    # Historical schema migrations (user_version < current) still run the full audit and roll back
+    # corruption so historical ledgers never migrate silently across damaged rows.
+    from tests.c06_legacy_fixture import remove_c06_additions
+
+    with closing(sqlite3.connect(store.path)) as con:
+        remove_c06_additions(con, after_version=27)
+        con.execute("PRAGMA user_version=27")
+        con.commit()
+
+    with pytest.raises(ValueError, match="not valid JSON"):
+        QuickScanWorkStore(store.path, clock=lambda: clock[0])
+    with closing(sqlite3.connect(store.path)) as con:
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 27

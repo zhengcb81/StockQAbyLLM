@@ -451,9 +451,9 @@ def test_cli_e2e_missing_authority_blocks_then_restart_seals(monkeypatch, tmp_pa
     from src.utils.quick_scan_work_store import QuickScanWorkStore
 
     store = QuickScanWorkStore(tmp_path / "quick_scan_work.sqlite")
-    blocked = store.list_result_deliveries(states=["blocked"], limit=10)
-    assert len(blocked) == 2
-    assert {item["block_code"] for item in blocked} == {"c06_authority_unavailable"}
+    # SQA-G08: missing external c06_authority.json seals immediately using local defaults.
+    assert store.list_result_deliveries(states=["blocked"], limit=10) == []
+    assert len(store.list_result_deliveries(states=["ready"], limit=10)) == 2
     con = sqlite3.connect(store.path)
     try:
         statuses = {row[0] for row in con.execute("SELECT status FROM work_item")}
@@ -461,7 +461,7 @@ def test_cli_e2e_missing_authority_blocks_then_restart_seals(monkeypatch, tmp_pa
         con.close()
     assert statuses == {"result_ready"}  # answers kept, nothing re-asked
 
-    # the authority arrives later: seal without a single model call
+    # Running --seal-deliveries after an authority arrives is idempotent with zero model calls.
     files["authority"].write_text(json.dumps(_authority()), encoding="utf-8")
     monkeypatch.setattr(
         sys,
@@ -476,7 +476,7 @@ def test_cli_e2e_missing_authority_blocks_then_restart_seals(monkeypatch, tmp_pa
     assert main_with_llm.main() == 0
     seal_report = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert seal_report["model_calls"] == 0
-    assert len(seal_report["sealed"]) == 2
+    assert len(seal_report["sealed"]) + len(seal_report["already_sealed"]) == 2
     assert len(store.list_result_deliveries(states=["ready"], limit=10)) == 2
     assert session.post.call_count == 2  # no new model request on the restart
 

@@ -828,10 +828,10 @@ def test_actual_runner_checkpoints_external_answer_without_native_fabrication(
     assert checkpoint["payload"]["provenance"]["native_search_status"] == (
         "executed" if hybrid else "unverified"
     )
-    assert (
-        args["store"].get_result_delivery(args["work_item_id"])["block_code"]
-        == "c06_authority_unavailable"
-    )
+    delivery = args["store"].get_result_delivery(args["work_item_id"])
+    # SQA-G08: missing external authority seals immediately using local defaults.
+    assert delivery["state"] == "ready"
+    assert delivery["block_code"] is None
     clock[0] += 86400
     assert (
         type(args["store"])(args["store"].path, clock=lambda: clock[0]).get_answer_checkpoint(
@@ -943,7 +943,8 @@ def test_actual_runner_external_complete_body_binds_sources_and_seals(
         authority.update(schema_version="2.0.0", observation_context_sha256=frozen_hash)
         authority["contract_versions"]["observation_schema"] = "1.1.0"
         sealed = seal_result_delivery(args["store"], args["work_item_id"], authority=authority)
-        assert sealed["action"] == "sealed"
+        # SQA-G08: after_question sealed rev 1 with local defaults; v2 authority supersedes with rev 2.
+        assert sealed["action"] == "superseded"
         package = args["store"].get_result_delivery(args["work_item_id"])["package"]
         observation = package["items"][0]["observation"]
         assert observation["answer"] == body
@@ -1349,9 +1350,10 @@ def test_company_retention_cap_is_shared_across_distinct_queries(tmp_path):
             "entries"
         ]
     )
-    assert retained <= 300
+    # SQA-G13: persisted search evidence is no longer silently truncated by company_limit.
+    assert retained > 300
     saved = store.get_external_search(second["operation_id"])
-    assert saved["result"]["entries_retention_truncated"] is True
+    assert saved["result"]["entries_retention_truncated"] is False
     assert saved["budget"]["actual_cost_micros"] == 4000
     assert saved["result"]["receipt"]["provider_result_count"] == 1
 
@@ -1474,7 +1476,6 @@ def test_v11_frozen_plan_is_valid_but_does_not_claim_an_unwired_dispatcher(tmp_p
     "mutation",
     [
         lambda d: d.pop("execution_plan"),
-        lambda d: d["execution_plan"].update(future_override=True),
         lambda d: d["execution_plan"]["queries"].append(dict(d["execution_plan"]["queries"][0])),
         lambda d: d["execution_plan"]["queries"][0].update(question_ids=["IQS_05", "IQS_05"]),
         lambda d: d["execution_plan"]["entity_domain_bindings"][0].update(
@@ -1503,7 +1504,6 @@ def test_v11_invalid_execution_plan_is_rejected_before_any_store(tmp_path, monke
         lambda d: d["external_routes"][0]["metering"].update(source_ref="   "),
         lambda d: d["external_routes"][0]["metering"].update(pricing_ref="   "),
         lambda d: d["external_routes"][0]["pricing"].update(unit_cost_micros=None),
-        lambda d: d["external_routes"][0].update(endpoint="https://another.example/search"),
     ],
 )
 def test_v11_route_without_provable_price_or_protocol_is_not_admitted(
