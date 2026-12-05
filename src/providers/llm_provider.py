@@ -412,6 +412,10 @@ class LLMProvider(BaseLLMProvider):
             expected_entity_id=self.entity_id if self.require_search else None,
             expected_company_name=self.company_name if self.require_search else None,
         )
+        reasoning_content = None
+        if isinstance(execution_metadata, dict) and "_reasoning_content" in execution_metadata:
+            execution_metadata = dict(execution_metadata)
+            reasoning_content = execution_metadata.pop("_reasoning_content")
         if self.require_search:
             execution_metadata = dict(execution_metadata)
             execution_metadata["provider_config_ref"] = self.provider_name
@@ -426,17 +430,25 @@ class LLMProvider(BaseLLMProvider):
                     for attempt in attempts
                 ]
 
-        result = self._result_from_parsed(query, parsed, execution_metadata)
+        result = self._result_from_parsed(
+            query, parsed, execution_metadata, reasoning_content=reasoning_content
+        )
 
         logger.info("LLM答案生成完成 (状态: %s)", parsed.status)
         return [result]
 
     def _result_from_parsed(
-        self, query: str, parsed: ParsedLLMAnswer, execution_metadata: Dict[str, Any]
+        self,
+        query: str,
+        parsed: ParsedLLMAnswer,
+        execution_metadata: Dict[str, Any],
+        *,
+        reasoning_content: Optional[str] = None,
     ) -> SearchResult:
         from src.utils.quick_scan_work_transport import project_quick_scan_search
 
         search_projection = project_quick_scan_search(execution_metadata)
+        effective_reasoning = reasoning_content or execution_metadata.get("reasoning_content")
 
         return SearchResult(
             title=f"关于 '{query[:DISPLAY_TITLE_TRUNCATE]}...' 的评估",
@@ -469,6 +481,17 @@ class LLMProvider(BaseLLMProvider):
                 "execution": execution_metadata,
                 "attempts": execution_metadata.get("attempts", []),
                 "format_repair": execution_metadata.get("format_repair"),
+                **(
+                    {"reasoning_content": effective_reasoning}
+                    if isinstance(effective_reasoning, str) and effective_reasoning
+                    else {}
+                ),
+                **(
+                    {"local_request_id": execution_metadata["local_request_id"]}
+                    if isinstance(execution_metadata.get("local_request_id"), str)
+                    and execution_metadata["local_request_id"]
+                    else {}
+                ),
             },
         )
 
@@ -718,28 +741,37 @@ class LLMProvider(BaseLLMProvider):
             else None
         )
         if not response.search_verified:
-            diagnostic = {
-                "schema_version": "1.0.0",
-                "status": "not_parsed",
-                "rejections": [
-                    {
-                        "code": (
-                            "provider_response_incomplete"
-                            if metadata.get("response_status") != "completed"
-                            else "search_unverified"
-                        ),
-                        "pointer": "",
-                    }
-                ],
-            }
-            if trusted is not None:
-                captured = _capture_final_answer_diagnostic(
-                    diagnostic_policy, response.content, metadata, trusted, diagnostics=diagnostic
-                )
-            if captured is not None:
-                metadata["final_answer_diagnostic"] = captured
-            metadata["question_pack_parse_diagnostics"] = diagnostic
-            return reply(metadata, "search_unverified", missing=question_ids)
+            metadata["search_status"] = "unverified"
+            incomplete_status = (
+                "response_status" in metadata and metadata.get("response_status") != "completed"
+            )
+            if incomplete_status or not response.content.strip():
+                diagnostic = {
+                    "schema_version": "1.0.0",
+                    "status": "not_parsed",
+                    "rejections": [
+                        {
+                            "code": (
+                                "provider_response_incomplete"
+                                if incomplete_status
+                                else "search_unverified"
+                            ),
+                            "pointer": "",
+                        }
+                    ],
+                }
+                if trusted is not None:
+                    captured = _capture_final_answer_diagnostic(
+                        diagnostic_policy,
+                        response.content,
+                        metadata,
+                        trusted,
+                        diagnostics=diagnostic,
+                    )
+                if captured is not None:
+                    metadata["final_answer_diagnostic"] = captured
+                metadata["question_pack_parse_diagnostics"] = diagnostic
+                return reply(metadata, "search_unverified", missing=question_ids)
         parse_controls = {"standard_answer_objects": True} if full_standard_transport else {}
         try:
             parsed, diagnostic = self.parser.parse_question_pack_response_with_diagnostics(
@@ -825,7 +857,10 @@ class LLMProvider(BaseLLMProvider):
         if standalone:
             results = [
                 self._result_from_parsed(
-                    questions_by_id[answer.question_id].text, answer, dict(metadata)
+                    questions_by_id[answer.question_id].text,
+                    answer,
+                    dict(metadata),
+                    reasoning_content=response.reasoning_content,
                 )
                 for answer in parsed.answers
             ]
@@ -867,7 +902,10 @@ class LLMProvider(BaseLLMProvider):
             }
             results.append(
                 self._result_from_parsed(
-                    questions_by_id[answer.question_id].text, answer, execution
+                    questions_by_id[answer.question_id].text,
+                    answer,
+                    execution,
+                    reasoning_content=response.reasoning_content,
                 )
             )
         status = (
@@ -905,15 +943,19 @@ class LLMProvider(BaseLLMProvider):
                     response = self.client.send_search_request(
                         repair_prompt, **self._search_generation_options()
                     )
-                repair_metadata = response.execution_metadata
+                repair_metadata = dict(response.execution_metadata)
                 if not response.search_verified:
-                    metadata = self._merge_format_repair_metadata(
-                        initial_metadata, repair_metadata, status="unverified"
-                    )
-                    return (
-                        ParsedLLMAnswer(None, "格式修复响应未通过联网搜索执行验证。", "unknown"),
-                        metadata,
-                    )
+                    repair_metadata["search_status"] = "unverified"
+                    if not response.content.strip():
+                        metadata = self._merge_format_repair_metadata(
+                            initial_metadata, repair_metadata, status="unverified"
+                        )
+                        return (
+                            ParsedLLMAnswer(
+                                None, "格式修复响应未通过联网搜索执行验证。", "unknown"
+                            ),
+                            metadata,
+                        )
                 repaired_content = response.content
             else:
                 repaired_content = self.client.send_request(repair_prompt)
@@ -1006,21 +1048,25 @@ class LLMProvider(BaseLLMProvider):
                     search_response = self.client.send_search_request(
                         prompt, **self._search_generation_options()
                     )
-                    execution_metadata = search_response.execution_metadata
+                    execution_metadata = dict(search_response.execution_metadata)
+                    if search_response.reasoning_content:
+                        execution_metadata["_reasoning_content"] = search_response.reasoning_content
                     if transport_attempts:
                         execution_metadata = self._prepend_attempt_history(
                             execution_metadata, transport_attempts
                         )
-                    if not search_response.search_verified:
-                        return (
-                            ParsedLLMAnswer(
-                                None,
-                                "无法验证本次请求实际完成了联网搜索及来源返回。",
-                                "insufficient_evidence",
-                            ),
-                            execution_metadata,
-                        )
                     content = search_response.content
+                    if not search_response.search_verified:
+                        execution_metadata["search_status"] = "unverified"
+                        if not content.strip():
+                            return (
+                                ParsedLLMAnswer(
+                                    None,
+                                    "无法验证本次请求实际完成了联网搜索及来源返回。",
+                                    "insufficient_evidence",
+                                ),
+                                execution_metadata,
+                            )
                 else:
                     gen_opts = self._search_generation_options()
                     content = (

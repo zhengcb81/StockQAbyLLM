@@ -1437,7 +1437,23 @@ class OrderedSearchProviderCascade(SearchProvider):
                     and first.status != "error"
                     and self._search_status(first) != "executed"
                 ):
-                    failure_category = "runtime_search_unavailable"
+                    paid_unverified = (
+                        self._search_status(first) == "unverified"
+                        and isinstance(first.snippet, str)
+                        and bool(first.snippet.strip())
+                        and (
+                            first.status in {"scored", "answered"}
+                            or (
+                                isinstance(first.metadata.get("execution"), dict)
+                                and isinstance(
+                                    first.metadata["execution"].get("http_status_code"), int
+                                )
+                                and 200 <= first.metadata["execution"]["http_status_code"] < 300
+                            )
+                        )
+                    )
+                    if not paid_unverified:
+                        failure_category = "runtime_search_unavailable"
                 if failure_category is None:
                     route_trace[-1]["decision"] = (
                         "stopped_non_fallback_error"

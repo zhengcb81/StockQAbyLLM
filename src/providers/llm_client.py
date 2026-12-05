@@ -67,6 +67,7 @@ class LLMSearchResponse:
     actual_model: Optional[str]
     source_urls: Tuple[str, ...]
     execution_metadata: Dict[str, Any]
+    reasoning_content: Optional[str] = None
 
     @property
     def search_verified(self) -> bool:
@@ -112,6 +113,11 @@ class LLMSearchResponse:
                 and self.execution_metadata.get("search_status") == "executed"
             )
         )
+
+    @property
+    def local_request_id(self) -> Optional[str]:
+        value = self.execution_metadata.get("local_request_id")
+        return value if isinstance(value, str) and value else None
 
 
 _CANONICAL_PROVIDER_NAMES = frozenset(
@@ -314,11 +320,68 @@ def _response_retry_after_seconds(response: Any) -> Optional[float]:
         return None
 
 
+_THINK_BLOCK_RE = re.compile(
+    r"<\s*(think(?:ing)?)\b[^>]*>(.*?)<\s*/\s*\1\s*>",
+    flags=re.IGNORECASE | re.DOTALL,
+)
+_OPEN_THINK_TAG_RE = re.compile(r"<\s*think(?:ing)?\b[^>]*>", flags=re.IGNORECASE)
+_CLOSE_THINK_TAG_RE = re.compile(r"<\s*/\s*think(?:ing)?\s*>", flags=re.IGNORECASE)
+
+
+def _split_reasoning_and_answer(content: str) -> Tuple[str, Optional[str]]:
+    """Strip <think>/<thinking> blocks into reasoning_content while keeping the answer body."""
+    reasoning_parts: list[str] = []
+
+    def _collect(match: re.Match[str]) -> str:
+        inner = match.group(2).strip()
+        if inner:
+            reasoning_parts.append(inner)
+        return ""
+
+    cleaned = _THINK_BLOCK_RE.sub(_collect, content)
+
+    # Handle stray closing </think> without opening tag (reasoning leaked before closing tag).
+    close_match = _CLOSE_THINK_TAG_RE.search(cleaned)
+    if (
+        close_match is not None
+        and _OPEN_THINK_TAG_RE.search(cleaned[: close_match.start()]) is None
+    ):
+        prefix = cleaned[: close_match.start()].strip()
+        suffix = cleaned[close_match.end() :]
+        if prefix:
+            reasoning_parts.append(prefix)
+        cleaned = suffix
+
+    # Handle any remaining unclosed <think> tag without discarding paid answer text.
+    open_match = _OPEN_THINK_TAG_RE.search(cleaned)
+    if open_match is not None:
+        before = cleaned[: open_match.start()].strip()
+        after = cleaned[open_match.end() :].strip()
+        if before:
+            if after:
+                reasoning_parts.append(after)
+            cleaned = before
+        else:
+            brace = after.find("{")
+            if brace >= 0:
+                lead = after[:brace].strip()
+                if lead:
+                    reasoning_parts.append(lead)
+                cleaned = after[brace:]
+            else:
+                if after:
+                    reasoning_parts.append(after)
+                cleaned = ""
+
+    cleaned = _CLOSE_THINK_TAG_RE.sub("", cleaned).strip()
+    reasoning = "\n\n".join(reasoning_parts).strip() or None
+    return cleaned, reasoning
+
+
 def _final_answer_text(content: str) -> str:
-    """Reject reasoning mixed into final text; do not strip it into a plausible answer."""
-    if re.search(r"<\s*/?\s*think(?:ing)?\b", content, flags=re.IGNORECASE):
-        raise ValueError("reasoning marker present in final answer text")
-    return content
+    """Return final answer text with <think>/<thinking> blocks stripped cleanly."""
+    clean, _ = _split_reasoning_and_answer(content)
+    return clean
 
 
 def _parse_search_response(
@@ -432,11 +495,14 @@ def _parse_search_response(
         protocol="responses",
         observed_search_calls=observed_search_calls,
     )
+    reasoning_content: Optional[str] = None
     if provider == "minimax":
         # MiniMax's documented Responses example places URLs in the final message
         # after web_search_call, while action.sources may be absent.
         source_urls = tuple(dict.fromkeys(verified_call_urls))
-        content = _final_answer_text("\n".join(post_search_text_parts).strip())
+        content, reasoning_content = _split_reasoning_and_answer(
+            "\n".join(post_search_text_parts).strip()
+        )
         search_verified = bool(
             response_status == "completed"
             and response_id
@@ -454,10 +520,9 @@ def _parse_search_response(
         )
     else:
         source_urls = tuple(dict.fromkeys(verified_call_urls + annotation_urls))
-        content = _final_answer_text("\n".join(text_parts).strip())
+        content, reasoning_content = _split_reasoning_and_answer("\n".join(text_parts).strip())
         search_verified = bool(
             response_status == "completed"
-            and request_id
             and response_id
             and verified_calls
             and model_resolution_allowed(
@@ -469,7 +534,7 @@ def _parse_search_response(
                 allow_custom_provider=allow_custom_provider,
             )
         )
-    execution_metadata = {
+    execution_metadata: Dict[str, Any] = {
         "provider": provider,
         "search_status": "executed" if search_verified else "unverified",
         "request_id": request_id,
@@ -480,6 +545,8 @@ def _parse_search_response(
         "web_search_calls": search_calls,
         "source_urls": list(source_urls),
     }
+    if request_id is None:
+        execution_metadata["local_request_id"] = str(uuid.uuid4())
     if usage is not None:
         execution_metadata["usage"] = usage
     return LLMSearchResponse(
@@ -489,6 +556,7 @@ def _parse_search_response(
         actual_model=actual_model,
         source_urls=source_urls,
         execution_metadata=execution_metadata,
+        reasoning_content=reasoning_content,
     )
 
 
@@ -594,7 +662,7 @@ def _parse_anthropic_search_response(
 
     request_id = _response_request_id(response)
     source_urls = tuple(dict.fromkeys(url for call in calls for url in call["source_urls"]))
-    content = _final_answer_text("\n".join(answer_parts).strip())
+    content, reasoning_content = _split_reasoning_and_answer("\n".join(answer_parts).strip())
     base_resp_present = "base_resp" in payload
     base_resp = payload.get("base_resp")
     base_resp_status = base_resp.get("status_code") if isinstance(base_resp, dict) else None
@@ -623,7 +691,7 @@ def _parse_anthropic_search_response(
         and source_urls
         and content
     )
-    metadata = {
+    metadata: Dict[str, Any] = {
         "provider": provider,
         "search_status": "executed" if search_verified else "unverified",
         "request_id": request_id,
@@ -637,6 +705,8 @@ def _parse_anthropic_search_response(
         "web_search_calls": calls,
         "source_urls": list(source_urls),
     }
+    if request_id is None:
+        metadata["local_request_id"] = str(uuid.uuid4())
     usage = _normalize_provider_usage(
         payload.get("usage"),
         protocol="anthropic_messages",
@@ -651,6 +721,7 @@ def _parse_anthropic_search_response(
         actual_model=actual_model,
         source_urls=source_urls,
         execution_metadata=metadata,
+        reasoning_content=reasoning_content,
     )
 
 
@@ -684,7 +755,9 @@ def _parse_mimo_search_response(
     raw_message = choice.get("message")
     message: Dict[str, Any] = raw_message if isinstance(raw_message, dict) else {}
     raw_content = message.get("content")
-    content: str = _final_answer_text(raw_content) if isinstance(raw_content, str) else ""
+    content, reasoning_content = (
+        _split_reasoning_and_answer(raw_content) if isinstance(raw_content, str) else ("", None)
+    )
     finish_reason = (
         choice.get("finish_reason") if isinstance(choice.get("finish_reason"), str) else None
     )
@@ -729,7 +802,7 @@ def _parse_mimo_search_response(
         if citation_annotations
         else []
     )
-    metadata = {
+    metadata: Dict[str, Any] = {
         "provider": provider,
         "search_status": "executed" if verified else "unverified",
         "request_id": request_id,
@@ -740,6 +813,8 @@ def _parse_mimo_search_response(
         "web_search_calls": search_calls,
         "source_urls": list(source_urls),
     }
+    if request_id is None:
+        metadata["local_request_id"] = str(uuid.uuid4())
     usage = _normalize_provider_usage(
         payload.get("usage"), protocol="chat_completions", observed_search_calls=None
     )
@@ -752,6 +827,7 @@ def _parse_mimo_search_response(
         actual_model=actual_model,
         source_urls=source_urls,
         execution_metadata=metadata,
+        reasoning_content=reasoning_content,
     )
 
 
@@ -876,8 +952,8 @@ def _parse_external_answer_response(
         ):
             raise ValueError("external-only response contains an unrequested tool")
         parts.append(message["content"])
-    content = _final_answer_text("\n".join(parts).strip())
-    if not content or not parsed.response_id or not parsed.request_id:
+    content, reasoning_content = _split_reasoning_and_answer("\n".join(parts).strip())
+    if not content or not parsed.response_id:
         raise ValueError("external answer has no complete response identity/text")
     usage = _normalize_provider_usage(
         payload.get("usage"),
@@ -885,9 +961,16 @@ def _parse_external_answer_response(
         observed_search_calls=0,
     )
     metadata = dict(parsed.execution_metadata)
+    if parsed.request_id is None and "local_request_id" not in metadata:
+        metadata["local_request_id"] = str(uuid.uuid4())
     if usage is not None:
         metadata["usage"] = usage
-    return replace(parsed, content=content, execution_metadata=metadata)
+    return replace(
+        parsed,
+        content=content,
+        execution_metadata=metadata,
+        reasoning_content=reasoning_content or parsed.reasoning_content,
+    )
 
 
 def _canonical_http_json(response: Any) -> Tuple[Any, str, str]:
@@ -1120,6 +1203,8 @@ def _with_attempt_receipt(
     model_resolution: Any,
 ) -> LLMSearchResponse:
     metadata = dict(parsed.execution_metadata)
+    if parsed.request_id is None:
+        metadata["local_request_id"] = attempt_id
     metadata.update(
         {
             "http_status_code": _response_status_code(response),
@@ -1169,6 +1254,7 @@ def _with_attempt_receipt(
         actual_model=parsed.actual_model,
         source_urls=parsed.source_urls,
         execution_metadata=metadata,
+        reasoning_content=parsed.reasoning_content,
     )
 
 

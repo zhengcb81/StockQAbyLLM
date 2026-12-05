@@ -378,7 +378,11 @@ def validate_checkpoint_binding(
     evidence = answer.get("evidence")
     if not isinstance(source_urls, list) or not isinstance(evidence, list):
         raise ValueError("checkpoint evidence provenance is missing")
-    if saved_answer.get("status") in {"scored", "answered"} and not evidence:
+    if (
+        saved_answer.get("status") in {"scored", "answered"}
+        and provenance.get("search_status") != "unverified"
+        and not evidence
+    ):
         raise ValueError(f"{saved_status} exchange answer requires evidence")
     if any(not isinstance(source_url, str) or not source_url.strip() for source_url in source_urls):
         raise ValueError("checkpoint evidence provenance is invalid")
@@ -434,7 +438,13 @@ def validate_checkpoint_binding(
         )
     if not isinstance(execution, dict) or any(
         not (
-            (vendor12 and key == "request_id" or research_only and key == "search_receipt_id")
+            (
+                key == "request_id"
+                or (
+                    (research_only or provenance.get("search_status") == "unverified")
+                    and key == "search_receipt_id"
+                )
+            )
             and value is None
         )
         and (not isinstance(value, str) or not value.strip())

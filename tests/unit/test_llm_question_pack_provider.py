@@ -249,15 +249,15 @@ def test_extra_root_acceptance_claim_never_authorizes_or_discards_valid_answers(
     provider._repair_invalid_answer.assert_not_called()
 
 
-def test_question_pack_unverified_search_never_accepts_scored_answer(pack_fixture):
+def test_question_pack_unverified_search_preserves_paid_answers_and_marks_unverified(pack_fixture):
     provider, questions, _asserted, _projector = pack_fixture
     provider.client.send_search_request.return_value = _response(
         [_answer(q.question_id) for q in questions], verified=False
     )
     reply = provider.search_question_pack(questions)
-    assert reply.results == ()
-    assert reply.execution_metadata["question_pack"]["answer_status"] == "unknown"
+    assert len(reply.results) == 3
     assert reply.execution_metadata["search_status"] == "unverified"
+    assert all(r.metadata["search_status"] == "unverified" for r in reply.results)
     provider.client.send_search_request.assert_called_once()
 
 

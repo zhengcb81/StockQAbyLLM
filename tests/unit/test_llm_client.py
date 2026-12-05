@@ -2196,7 +2196,7 @@ def test_b01_thinking_unsupported_responses_reject_before_budget(monkeypatch, as
         '{"answers":[]}<thinking>private synthetic reasoning</thinking>',
     ],
 )
-def test_b01_thinking_polluted_final_rejects_without_persisting_reasoning(
+def test_b01_thinking_polluted_final_strips_reasoning_without_persisting_in_receipt(
     monkeypatch, provider, protocol, model, url, final
 ):
     session = Mock()
@@ -2205,11 +2205,14 @@ def test_b01_thinking_polluted_final_rejects_without_persisting_reasoning(
         "src.providers.llm_client.http_client_manager.get_sync_session", lambda: session
     )
     client = LLMClient("synthetic", model, url, provider_name=provider)
-    with pytest.raises(LLMTransportAttemptError) as error:
-        client.send_search_request("synthetic", thinking_enabled=True, max_output_tokens=8192)
-    assert error.value.failure_type == "ValueError"
-    assert "private" not in str(error.value.attempt_receipt)
-    assert "private" not in str(error.value)
+    result = client.send_search_request("synthetic", thinking_enabled=True, max_output_tokens=8192)
+    assert "private" not in result.content
+    assert "private" not in str(result.execution_metadata)
+    assert result.reasoning_content == "private synthetic reasoning"
+    if '{"answers":[]}' in final:
+        assert result.content == '{"answers":[]}'
+    else:
+        assert result.content == ""
     assert session.post.call_count == 1
 
 
