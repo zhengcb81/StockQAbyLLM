@@ -878,7 +878,8 @@ class LLMProvider(BaseLLMProvider):
                 parsed.missing_question_ids,
                 parsed.invalid_question_ids,
             )
-        assert members is not None and trusted is not None
+        if members is None or trusted is None:
+            raise QuickScanWorkPersistenceError("question pack members unavailable")
         by_id = {member["question_id"]: member for member in members}
         physical = metadata.get("work_transport")
         if not isinstance(physical, dict):
