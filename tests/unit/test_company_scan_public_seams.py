@@ -270,8 +270,11 @@ def test_implemented_tools_capability_keeps_original_16k_limit():
     native = client()
     caps = research_channel_capabilities(native)
     assert caps["tools"] is True
-    assert caps["tools_max_output_tokens"] == 16384
-    ResearchChatSession(native, system_prefix="original", tools=TOOLS, max_output_tokens=16384)
+    # SQA-G13: tools channel removes the old 16k cap and aligns with the 1M ceiling.
+    assert caps["tools_max_output_tokens"] == 1000000
+    ResearchChatSession(native, system_prefix="original", tools=TOOLS, max_output_tokens=65536)
     with pytest.raises(ValueError, match="research_limits_invalid"):
-        ResearchChatSession(native, system_prefix="original", tools=TOOLS, max_output_tokens=16385)
+        ResearchChatSession(
+            native, system_prefix="original", tools=TOOLS, max_output_tokens=1000001
+        )
     assert caps["final_json_max_output_tokens"] == 1000000

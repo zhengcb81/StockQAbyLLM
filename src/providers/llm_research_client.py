@@ -218,7 +218,7 @@ def _usage(payload):
     return observation, usage
 
 
-_RESEARCH_TOOLS_MAX_OUTPUT_TOKENS = 16384
+_RESEARCH_TOOLS_MAX_OUTPUT_TOKENS = SEARCH_MAX_OUTPUT_TOKENS
 _DEFAULT_RESEARCH_CHAT_HOSTS = frozenset(
     {
         ("deepseek", "api.deepseek.com"),
