@@ -25,6 +25,9 @@ _PROVIDER_PROTOCOLS = frozenset(
     }
 )
 _EXTERNAL_PROVIDER_PROTOCOLS = _PROVIDER_PROTOCOLS | {("deepseek", "responses")}
+_SUPPORTED_WIRE_PROTOCOLS = frozenset(
+    {"responses", "anthropic_messages", "mimo_chat_completions", "chat_completions"}
+)
 
 
 def _valid_model_name(value: Any) -> bool:
@@ -112,6 +115,8 @@ def model_resolution_allowed(
     requested_model: str,
     actual_model: Any,
     policy: Any = None,
+    *,
+    allow_custom_provider: bool = False,
 ) -> bool:
     """Accept exact HTTP identity or one explicitly registered four-part alias.
 
@@ -120,10 +125,19 @@ def model_resolution_allowed(
     Missing/invalid HTTP identity and unsupported provider/protocol return False.
     """
     normalized = normalize_model_resolution(policy)
+    protocol_ok = (
+        (
+            isinstance(provider, str)
+            and bool(provider.strip())
+            and protocol in _SUPPORTED_WIRE_PROTOCOLS
+        )
+        if allow_custom_provider
+        else (provider, protocol) in _EXTERNAL_PROVIDER_PROTOCOLS
+    )
     if (
         not isinstance(provider, str)
         or not isinstance(protocol, str)
-        or (provider, protocol) not in _EXTERNAL_PROVIDER_PROTOCOLS
+        or not protocol_ok
         or not _valid_model_name(requested_model)
         or not _valid_model_name(actual_model)
     ):

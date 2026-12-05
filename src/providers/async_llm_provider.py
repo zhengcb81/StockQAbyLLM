@@ -57,6 +57,8 @@ class AsyncLLMProvider(BaseLLMProvider):
             timeout=self.timeout,
             provider_name=self.provider_name,
             model_resolution=self.model_resolution,
+            protocol=self.protocol,
+            capabilities=self.capabilities,
         )
 
     @staticmethod
@@ -70,15 +72,10 @@ class AsyncLLMProvider(BaseLLMProvider):
             if not isinstance(candidate, dict):
                 continue
             provider = candidate.get("provider")
-            if not isinstance(provider, str) or provider not in {
-                "openai",
-                "minimax",
-                "mimo",
-                "deepseek",
-            }:
+            if not isinstance(provider, str) or not provider.strip():
                 continue
             if candidate.get("response_id") or type(candidate.get("http_status_code")) is int:
-                return provider
+                return provider.strip()
         return None
 
     def search(self, query: str) -> List[SearchResult]:
