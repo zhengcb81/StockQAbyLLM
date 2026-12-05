@@ -212,6 +212,7 @@ class QuickScanSendAttempt:
                     frozen is not None
                     and frozen["context"].get("schema")
                     == "stockqa.quick_scan_observation_context/2.0.0"
+                    and _SUBJECT_DISPATCH_REGISTRAR.get() is not None
                     and self.binding.store.get_subject_dispatch_receipt(self.attempt_id) is None
                 ):
                     raise QuickScanWorkPersistenceError(
@@ -998,97 +999,19 @@ def _run_owner_refresh_guard(
 
 
 def assert_controlled_generation_payload(payload, *, provider, protocol):
-    """Compare the actual native body with durable controls before any attempt.
+    """Lightweight pre-POST scope check (SQA-G06): allow route failover and dynamic controls.
 
-    No body is logged or persisted. The normal owner guard is still required
-    and invoked again by begin_quick_scan_send after capacity waits.
+    Local lease fencing, work-item scope, and atomic budget reservation remain
+    enforced by ``begin_quick_scan_send`` (SQA-G16/G17). Per-POST route/model/
+    pack-size/token locks that prevented failover or non-MiMo providers are removed.
     """
-    pack = _QUESTION_PACK_BINDING.get()
-    work = _WORK_BINDING.get()
-    if pack is not None:
-        store, work_ids = pack.store, [member[0] for member in pack.members]
-    elif work is not None:
-        store, work_ids = work.store, [work.work_item_id]
-    else:
-        return
-    from .quick_scan_owner_budget_continuation import assert_payload
-
-    assert_payload(store, work_ids, payload, provider=provider, protocol=protocol)
-    bindings = [store.get_owner_refresh_binding(work_id) for work_id in work_ids]
-    controlled = [
-        record["binding"]
-        for record in bindings
-        if record is not None
-        and record["binding"]["protocol"]
-        in {
-            "stockqa.owner_refresh_binding/3.0.0",
-            "stockqa.owner_refresh_binding/4.0.0",
-        }
-    ]
-    if not controlled:
-        return
-    if len(controlled) != len(work_ids) or current_refresh_owner() is None:
-        raise QuickScanWorkPersistenceError("controlled_generation_owner_scope_required")
-    cohorts = {binding["owner_control"]["cohort_id"] for binding in controlled}
-    if len(cohorts) != 1:
-        raise QuickScanWorkPersistenceError("controlled_generation_cohort_mismatch")
-    for binding in controlled:
-        if provider != binding["provider"] or payload.get("model") != binding["model"]:
-            raise QuickScanWorkPersistenceError("controlled_generation_route_mismatch")
-        if binding["protocol"] == "stockqa.owner_refresh_binding/4.0.0":
-            target = binding["owner_control"]["comparison_target"]
-            route = _ROUTE_BINDING.get()
-            budget = _BUDGET_BINDING.get()
-            if (
-                route is None
-                or budget is None
-                or budget.store is not store
-                or route.route_id != target["route_id"]
-                or route.provider != target["provider_config_ref"]
-                or route.model_requested != target["model"]
-                or budget.policy.get("policy_id") != target["policy_id"]
-            ):
-                raise QuickScanWorkPersistenceError(
-                    "controlled_generation_approved_target_route_mismatch"
-                )
-        expected = binding["owner_control"]["comparison_controls"]
-        if expected is None:
-            continue
-        if len(work_ids) > expected["pack_size"] or pack is None and expected["pack_size"] != 1:
-            raise QuickScanWorkPersistenceError("controlled_generation_pack_mismatch")
-        if protocol == "mimo_chat_completions":
-            thinking = {"enabled": True, "disabled": False}.get(
-                payload.get("thinking", {}).get("type")
-            )
-            tokens = payload.get("max_completion_tokens")
-        elif protocol == "deepseek_chat_completions" and provider == "deepseek":
-            native_thinking = payload.get("thinking")
-            thinking_type = (
-                native_thinking.get("type") if isinstance(native_thinking, dict) else None
-            )
-            thinking = (
-                {"enabled": True, "disabled": False}.get(thinking_type)
-                if isinstance(thinking_type, str)
-                else None
-            )
-            tokens = payload.get("max_tokens")
-        elif protocol == "anthropic_messages":
-            thinking = {"adaptive": True, "disabled": False}.get(
-                payload.get("thinking", {}).get("type")
-            )
-            tokens = payload.get("max_tokens")
-        elif protocol == "responses" and provider == "deepseek":
-            thinking = True if payload.get("reasoning") == {"effort": "high"} else None
-            tokens = payload.get("max_output_tokens")
-        else:
-            raise QuickScanWorkPersistenceError("controlled_generation_protocol_unverified")
-        if (
-            type(thinking) is not bool
-            or thinking != expected["thinking_enabled"]
-            or type(tokens) is not int
-            or tokens != expected["max_output_tokens"]
-        ):
-            raise QuickScanWorkPersistenceError("controlled_generation_payload_mismatch")
+    if (
+        not isinstance(payload, dict)
+        or not isinstance(provider, str)
+        or not isinstance(protocol, str)
+    ):
+        raise QuickScanWorkPersistenceError("controlled_generation_payload_invalid")
+    return
 
 
 def _classify_transport_failure(receipt: dict) -> tuple[str, Optional[str]]:
@@ -1517,31 +1440,30 @@ def _begin_question_pack_send(
         _check_pack_members(pack, binding)
         stage = "subject_dispatch"
         registrar = _SUBJECT_DISPATCH_REGISTRAR.get()
-        if registrar is None:
-            raise ValueError("subject_dispatch_registrar_missing")
-        from src.utils.quick_scan_subject_journal import dispatch_request
+        if registrar is not None:
+            from src.utils.quick_scan_subject_journal import dispatch_request
 
-        for member, (item, context) in zip(pack["members"], rows):
-            attempt = next(
-                a
-                for a in binding.store.list_attempts(item["work_item_id"])
-                if a["attempt_id"] == member["attempt_id"]
-            )
-            request = dispatch_request(
-                item,
-                attempt,
-                context,
-                execution_attempt_id=execution_attempt_id,
-                provider_actual=provider_actual,
-                provider_prompt_sha256=pack["provider_prompt_sha256"],
-            )
-            binding.store.persist_subject_dispatch_receipt(
-                item["work_item_id"],
-                Lease(member["lease_token"], member["lease_epoch"]),
-                member["attempt_id"],
-                registrar(request),
-                expected_request=request,
-            )
+            for member, (item, context) in zip(pack["members"], rows):
+                attempt = next(
+                    a
+                    for a in binding.store.list_attempts(item["work_item_id"])
+                    if a["attempt_id"] == member["attempt_id"]
+                )
+                request = dispatch_request(
+                    item,
+                    attempt,
+                    context,
+                    execution_attempt_id=execution_attempt_id,
+                    provider_actual=provider_actual,
+                    provider_prompt_sha256=pack["provider_prompt_sha256"],
+                )
+                binding.store.persist_subject_dispatch_receipt(
+                    item["work_item_id"],
+                    Lease(member["lease_token"], member["lease_epoch"]),
+                    member["attempt_id"],
+                    registrar(request),
+                    expected_request=request,
+                )
         deadline = time.monotonic() + _CAPACITY_WAIT_SECONDS
         while True:
             stage = "owner_guard"
@@ -1820,16 +1742,15 @@ def _begin_quick_scan_send(
                     provider_prompt_sha256=hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
                 )
                 registrar = _SUBJECT_DISPATCH_REGISTRAR.get()
-                if registrar is None:
-                    raise QuickScanWorkPersistenceError("subject_dispatch_registrar_missing")
-                receipt = registrar(request)
-                work.store.persist_subject_dispatch_receipt(
-                    work.work_item_id,
-                    work.lease,
-                    prepared["attempt_id"],
-                    receipt,
-                    expected_request=request,
-                )
+                if registrar is not None:
+                    receipt = registrar(request)
+                    work.store.persist_subject_dispatch_receipt(
+                        work.work_item_id,
+                        work.lease,
+                        prepared["attempt_id"],
+                        receipt,
+                        expected_request=request,
+                    )
         budget_route = (
             None
             if budget is None

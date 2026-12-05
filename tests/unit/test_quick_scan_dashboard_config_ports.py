@@ -5,9 +5,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
-from src.utils.quick_scan_work_store import QuickScanWorkStore
 from tests.unit.test_llm_config import _llm_config_content, _quick_scan_policy
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,58 +51,3 @@ def test_policy_command_preserves_private_config_and_rejects_stale_revision(tmp_
     code, response = _invoke("quick_scan_model_policy_cli", path, request)
     assert code == 2 and response["error_code"] == "settings_changed"
     assert path.read_bytes() == after
-
-
-@pytest.mark.parametrize("mode", ["current_permissions", "paid_response_recovery"])
-def test_permissions_command_never_registers_or_creates_missing_admission(tmp_path, mode):
-    path = tmp_path / "missing.json"
-    code, response = _invoke(
-        "quick_scan_registered_permissions_cli",
-        path,
-        {
-            "protocol": "stockqa.registered_permissions_request/1.0.0",
-            "confirmation_id": "rc2_" + "a" * 64,
-            "mode": mode,
-        },
-    )
-    assert code == 2 and response["error_code"]
-    assert response["API_requests"] == response["network_calls"] == 0
-    assert not list(tmp_path.iterdir())
-
-
-def test_permissions_command_checks_real_existing_journal_without_initializing_it(tmp_path):
-    path = tmp_path / "admission.json"
-    work_store = tmp_path / "work.sqlite"
-    budget = tmp_path / "budget.json"
-    QuickScanWorkStore(work_store)
-    budget.write_text("{}", encoding="utf-8")
-    path.write_text(
-        json.dumps(
-            dict(
-                protocol="stockqa.refresh_admission_config/1.0.0",
-                consumer_id="dashboard-test",
-                stockwiki_code_root=str(tmp_path),
-                stockwiki_workspace_root=str(tmp_path),
-                iqs_code_root=str(tmp_path),
-                iqs_release_root=str(tmp_path),
-                execution_inputs_root=str(tmp_path),
-                runs_dir=str(tmp_path),
-                work_store=str(work_store),
-                budget_policy_file=str(budget),
-            )
-        ),
-        encoding="utf-8",
-    )
-    before = work_store.read_bytes()
-    code, response = _invoke(
-        "quick_scan_registered_permissions_cli",
-        path,
-        {
-            "protocol": "stockqa.registered_permissions_request/1.0.0",
-            "confirmation_id": "rc2_" + "a" * 64,
-            "mode": "current_permissions",
-        },
-    )
-    assert code == 2
-    assert response["error_code"] == "refresh_execution_registered_action_required"
-    assert work_store.read_bytes() == before

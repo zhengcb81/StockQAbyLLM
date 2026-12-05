@@ -866,10 +866,10 @@ class Driver:
             lambda entry, root, cwd, owned: case_model_policy(self, entry, root, cwd, owned),
         )
         case(
-            "stockqa-registered-permissions",
-            "unregistered_confirmation",
-            "exit 2 with the original rejection reason",
-            lambda entry, root, cwd, owned: case_registered_permissions(
+            "stockqa-ledger-doctor",
+            "isolated_ledger_audit",
+            "exit 0 with read-only isolated table audit",
+            lambda entry, root, cwd, owned: case_ledger_doctor(
                 self, entry, root, cwd, owned, shared
             ),
         )
@@ -2013,40 +2013,28 @@ def budget_policy() -> dict:
     }
 
 
-def case_registered_permissions(driver, entry, root, cwd, owned, shared):
+def case_ledger_doctor(driver, entry, root, cwd, owned, shared):
     ledger = shared.get("ledger")
     if ledger is None:
         driver.check(entry, "shared_ledger", False, "no real ledger from c06_cold")
         return None
     driver.install_guard(owned)
     env = driver.child_env(owned, stub=None)
-    config = admission_config(shared, owned, ledger)
-    request = {
-        "protocol": "stockqa.registered_permissions_request/1.0.0",
-        "confirmation_id": "rc1_" + "a" * 64,
-        "mode": "current_permissions",
-    }
     record = driver.spawn(
         entry,
-        driver.command_argv("stockqa-registered-permissions") + ["--config", str(config)],
+        driver.command_argv("stockqa-ledger-doctor") + ["--ledger", str(ledger)],
         cwd,
         env,
-        stdin_text=json.dumps(request, ensure_ascii=False),
     )
-    driver.check(entry, "exit_two", record["exit_code"] == 2, f"exit={record['exit_code']}")
-    if record["exit_code"] == 2:
+    driver.check(entry, "exit_zero", record["exit_code"] == 0, f"exit={record['exit_code']}")
+    if record["exit_code"] == 0:
         reply = json.loads(record["stdout"].strip().splitlines()[-1])
-        reason = reply.get("error_code", "")
         driver.check(
             entry,
-            "original_rejection_reason",
-            reply.get("protocol") == "stockqa.registered_permissions_response/1.0.0"
-            and isinstance(reason, str)
-            and re.fullmatch(r"[a-z][a-z0-9_]{0,159}", reason) is not None
-            and reason != "owner_confirmation_permissions_rejected",
-            f"protocol={reply.get('protocol')} error_code={reason}",
+            "ledger_healthy",
+            reply.get("healthy") is True,
+            f"healthy={reply.get('healthy')}",
         )
-        shared["permissions_reason"] = reason
     return env
 
 

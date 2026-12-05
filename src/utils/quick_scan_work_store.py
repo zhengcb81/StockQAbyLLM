@@ -1989,7 +1989,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         receipt_sha256: str,
         request_payload_sha256: str,
         reason: str,
-        owner_authority: object,
+        owner_authority: object = None,
         idempotency_key: str,
         diagnostic: Optional[dict] = None,
     ) -> dict:
@@ -2012,7 +2012,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         *,
         purpose: str,
         retry_after_seconds: float,
-        owner_authority: object,
+        owner_authority: object = None,
         idempotency_key: str,
         comparison_controls: Optional[dict] = None,
     ) -> dict:

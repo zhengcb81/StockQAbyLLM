@@ -208,13 +208,13 @@ def bind_company_run_lifecycle(
         approved_session=evidence.approved_session,
     )
     if request.owner_refresh_config is not None:
-        if (
-            coordinates.budget_route is None
-            or manifest is None
-            or not isinstance(c06_authority, dict)
-            or c06_authority.get("schema_version") not in {"2.0.0", "3.0.0"}
+        if coordinates.budget_route is None or manifest is None:
+            raise ValueError("owner_refresh_requires_admitted_model_and_manifest")
+        if c06_authority is not None and (
+            not isinstance(c06_authority, dict)
+            or c06_authority.get("schema_version") not in {"1.0.0", "2.0.0", "3.0.0"}
         ):
-            raise ValueError("owner_refresh_requires_admitted_model_and_complete_c06_authority")
+            raise ValueError("owner_refresh_c06_authority_invalid")
         # The route configuration reference is durable work identity;
         # current-answer reuse compares the actual allowlisted adapter.
         provider_config = llm_config.get_provider_config(coordinates.budget_route["provider"])
@@ -245,7 +245,11 @@ def bind_company_run_lifecycle(
                     provider=refresh_provider,
                     model=coordinates.budget_route["model_requested"],
                     now=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-                    observation_context=c06_authority.get("observation_context"),
+                    observation_context=(
+                        c06_authority.get("observation_context")
+                        if isinstance(c06_authority, dict)
+                        else None
+                    ),
                 )
             )
         owner_snapshot = owner_session.snapshot()

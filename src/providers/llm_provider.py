@@ -527,10 +527,12 @@ class LLMProvider(BaseLLMProvider):
 
     def _search_generation_options(self) -> Dict[str, Any]:
         options: Dict[str, Any] = {}
-        if self.thinking_enabled is not None:
-            options["thinking_enabled"] = self.thinking_enabled
-        if self.max_output_tokens is not None:
-            options["max_output_tokens"] = self.max_output_tokens
+        thinking_enabled = getattr(self, "thinking_enabled", None)
+        max_output_tokens = getattr(self, "max_output_tokens", None)
+        if thinking_enabled is not None:
+            options["thinking_enabled"] = thinking_enabled
+        if max_output_tokens is not None:
+            options["max_output_tokens"] = max_output_tokens
         return options
 
     def search_question_pack(

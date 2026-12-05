@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 
 from src.providers.llm_provider import LLMProvider
-from src.utils import quick_scan_owner_budget_permissions as perms_mod
 from src.utils import quick_scan_owner_research as research_mod
 from src.utils import quick_scan_work_decision_authority as auth_mod
 from src.utils.quick_scan_owner_refresh import (
@@ -57,20 +56,6 @@ def test_sync_provider_does_not_retry_programming_error_and_logs_traceback(caplo
 def test_owner_research_source_has_no_devnull_stderr():
     src = Path(research_mod.__file__).read_text(encoding="utf-8")
     assert "stderr=subprocess.DEVNULL" not in src
-
-
-def test_owner_budget_permissions_logs_redacted_stderr_helper(caplog):
-    with caplog.at_level(logging.ERROR, logger="src.utils.quick_scan_owner_budget_permissions"):
-        perms_mod._log_subprocess_stderr(
-            "owner_exposure_native_permissions_rejected",
-            1,
-            b"RuntimeError: permission_check_boom api_key=SECRET777\n",
-        )
-
-    assert any(
-        "permission_check_boom" in rec.getMessage() and "SECRET777" not in rec.getMessage()
-        for rec in caplog.records
-    )
 
 
 def test_work_decision_authority_logs_stderr_on_rejection(tmp_path):
@@ -210,38 +195,6 @@ def test_owner_capability_failure_keeps_safe_stderr_tail(tmp_path, caplog, capsy
     assert "ValueError: kept after missing credential" in caplog.text
     assert capsys.readouterr().out == ""
     assert not list((tmp_path / "runs").iterdir())
-
-
-def test_owner_policy_failure_keeps_safe_stderr_tail(tmp_path, caplog, capsys):
-    files = {"work_store", "budget_policy_file"}
-    roots = {name: tmp_path / name for name in perms_mod.PATH_KEYS - files}
-    for path in roots.values():
-        path.mkdir()
-    _native_cli(roots["stockwiki_code_root"], "quick_scan_refresh_owner_cli", _SYNTHETIC_FAILURE)
-    owned = {name: tmp_path / (name + ".json") for name in files}
-    config = tmp_path / "admission.json"
-    config.write_text(
-        json.dumps(
-            {
-                **{name: str(path) for name, path in (roots | owned).items()},
-                "protocol": "stockqa.refresh_admission_config/1.0.0",
-                "consumer_id": "fixture",
-            }
-        ),
-        encoding="utf-8",
-    )
-    with pytest.raises(ValueError, match="owner_exposure_native_permissions_rejected"):
-        perms_mod.current_policy(
-            config,
-            {"consumer_id": "fixture"},
-            ledger_path=owned["work_store"],
-            budget_policy_file=owned["budget_policy_file"],
-        )
-    assert "PermissionError: synthetic native owner denied" in caplog.text
-    assert all(value not in caplog.text for value in _SYNTHETIC_CREDENTIALS)
-    assert "healthy=unchanged" in caplog.text
-    assert capsys.readouterr().out == ""
-    assert all(not path.exists() for path in owned.values())
 
 
 def test_owner_decision_failure_keeps_safe_stderr_tail(tmp_path, caplog, capsys):

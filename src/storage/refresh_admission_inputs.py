@@ -9,7 +9,7 @@ from pathlib import Path
 from src.interfaces.quick_scan_work_values import AdmissionRejected as AdmissionRejected
 from src.utils.quick_scan_result_outbox import strict_json_loads
 
-MAX_BYTES = 8 * 1024 * 1024
+MAX_BYTES = 64 * 1024 * 1024
 ROOT_KEYS = {
     "stockwiki_code_root",
     "stockwiki_workspace_root",
