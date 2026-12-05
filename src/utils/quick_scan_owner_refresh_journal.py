@@ -6,9 +6,6 @@ Only a configured first-party owner transport may construct a binding for run.
 
 from __future__ import annotations
 
-from src.interfaces.quick_scan_work_values import (
-    WorkConflictError,
-)
 from src.storage.native_send_admission_repo import bind_owner_refresh as bind
 from src.storage.native_send_admission_repo import (
     guard_owner_refresh_send as guard_send,

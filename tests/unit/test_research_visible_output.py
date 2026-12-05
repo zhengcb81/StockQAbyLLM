@@ -16,10 +16,13 @@ from tests.unit.test_llm_research_client import (
     TOOLS,
     budget,
     client,
-    deny_network,
-    response,
-    transport,
 )
+from tests.unit.test_llm_research_client import deny_network as deny_network
+from tests.unit.test_llm_research_client import (
+    response,
+)
+from tests.unit.test_llm_research_client import transport as transport
+from tests.unit.test_quick_scan_question_pack_transport import pack as pack
 
 
 def test_budget_wire_output_survives_reopen_without_second_post(tmp_path, transport):
@@ -49,7 +52,6 @@ def test_budget_wire_output_survives_reopen_without_second_post(tmp_path, transp
 
 def test_work_bound_wire_output_atomic_native_accounting(tmp_path, transport):
     from src.utils.quick_scan_work_transport import bind_quick_scan_work
-    from tests.unit.test_quick_scan_work_transport import _create_claimed_item
 
     wire, sent = transport
     wire.payloads = [response()]
@@ -300,11 +302,6 @@ def test_v22_migration_preserves_original_receipt_without_backfill(tmp_path, tra
         assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert conn.execute("SELECT * FROM quick_scan_attempt_response").fetchall() == original
     assert len(transport[1]) == 1
-
-
-# Fixture from the original pack authority tests: full native membership and
-# owner receipt invariants, never a substitute store or fake owner bypass.
-from tests.unit.test_quick_scan_question_pack_transport import pack
 
 
 def test_ambiguous_sdk_id_never_guesses_between_physical_attempts(tmp_path, transport, monkeypatch):

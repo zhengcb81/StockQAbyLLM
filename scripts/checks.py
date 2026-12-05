@@ -34,7 +34,34 @@ import time
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
+
+try:
+    from src.utils.logger import cli_bootstrap
+except ModuleNotFoundError:
+
+    def cli_bootstrap(
+        command: Any, *, entry_file: str | None = None, feedback_control: bool = False
+    ) -> int:
+        _ = (entry_file, feedback_control)
+        try:
+            return int(command())
+        except Exception as error:
+            if sys.stderr is not None:
+                sys.stderr.write(f"StockQA command failed ({type(error).__name__})\n")
+            return 1
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -346,7 +373,7 @@ def run_smoke(
             cwd=Path(tmp),
             name=STEP_SMOKE,
             timeout=timeout,
-            env=build_env(),
+            env=build_env({"STOCKQA_LOG_DIR": str(Path(tmp) / "logs")}),
             capture=capture,
         )
     after = _logs_dir_snapshot(repo_root)
@@ -588,7 +615,16 @@ def _tool_command(step: str) -> List[str]:
             "tests",
             "scripts",
         ],
-        STEP_MYPY: [sys.executable, "-B", "-m", "mypy", "src"],
+        STEP_MYPY: [
+            sys.executable,
+            "-B",
+            "-m",
+            "mypy",
+            "src",
+            "main.py",
+            "main_with_llm.py",
+            "scripts",
+        ],
         STEP_BANDIT: [
             sys.executable,
             "-B",
@@ -725,7 +761,7 @@ def _run_radon_step(plan: Plan, timeout: float) -> int:
     return 0
 
 
-STEP_RUNNERS = {
+STEP_RUNNERS: Dict[str, Callable[[Plan, float], int]] = {
     STEP_BLACK: partial(_run_tool_step, STEP_BLACK),
     STEP_ISORT: partial(_run_tool_step, STEP_ISORT),
     STEP_MYPY: partial(_run_tool_step, STEP_MYPY),
@@ -873,4 +909,4 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(cli_bootstrap(main, entry_file="checks.py"))

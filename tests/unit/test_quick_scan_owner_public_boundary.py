@@ -17,7 +17,6 @@ No provider is contacted and no paid model request is made.
 
 from __future__ import annotations
 
-import copy
 import sys
 from types import SimpleNamespace
 

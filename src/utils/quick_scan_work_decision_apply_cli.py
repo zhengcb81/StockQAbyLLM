@@ -2,11 +2,12 @@
 
 import json
 import sqlite3
+import sys
 from pathlib import Path
 
 from src.utils.logger import (
     ObservedArgumentParser,
-    native_cli_exit,
+    cli_bootstrap,
     observed_command,
     record_execution_failure,
 )
@@ -124,7 +125,7 @@ def main(argv=None):
             )
         else:
             result = _apply_confirmed_decision(args)
-        print(
+        sys.stdout.write(
             json.dumps(
                 dict(
                     protocol="stockqa.work_decision_apply/1.0.0",
@@ -136,6 +137,7 @@ def main(argv=None):
                 ensure_ascii=False,
                 allow_nan=False,
             )
+            + "\n"
         )
         return 0
     except (
@@ -151,7 +153,7 @@ def main(argv=None):
         OwnerRefreshRejected,
     ) as error:
         record_execution_failure(None, error, stage="owner.local.work_decision_apply")
-        print(
+        sys.stdout.write(
             json.dumps(
                 dict(
                     protocol="stockqa.work_decision_apply/1.0.0",
@@ -161,9 +163,10 @@ def main(argv=None):
                     dispatch_started=False,
                 )
             )
+            + "\n"
         )
         return 2
 
 
 if __name__ == "__main__":
-    raise SystemExit(native_cli_exit(main))
+    raise SystemExit(cli_bootstrap(main))

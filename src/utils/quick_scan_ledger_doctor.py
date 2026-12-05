@@ -7,16 +7,17 @@ Use this read-only doctor to inspect every historical table with per-row isolati
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from typing import Sequence
 
 from src.storage.work_record_audit import diagnose_work_ledger as diagnose_work_ledger
+from src.utils.logger import ObservedArgumentParser, cli_bootstrap, observed_command
 
 
+@observed_command
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ObservedArgumentParser(
         description="Read-only deep integrity doctor for the Quick-Scan SQLite work ledger."
     )
     parser.add_argument("--ledger", required=True, help="Path to SQLite work ledger")
@@ -27,4 +28,4 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(cli_bootstrap(main, entry_file="quick_scan_ledger_doctor.py"))

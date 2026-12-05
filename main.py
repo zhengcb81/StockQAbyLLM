@@ -13,9 +13,9 @@ import sys
 from src.config.settings import DEFAULT_CONFIG_FILE
 from src.utils.logger import (
     ObservedArgumentParser,
+    cli_bootstrap,
     get_logger,
     log_caught_failure,
-    native_cli_exit,
     observed_command,
     record_execution_failure,
 )
@@ -148,5 +148,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    exit_code = native_cli_exit(main)
+    exit_code = cli_bootstrap(main, entry_file="main.py")
     sys.exit(exit_code)

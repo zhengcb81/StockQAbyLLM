@@ -1,6 +1,5 @@
 """Preview reads the original ledger without creating, upgrading or reserving."""
 
-import hashlib
 import sqlite3
 from contextlib import closing
 

@@ -109,3 +109,24 @@ MODULE_API_EXPORTS = frozenset(
         "validate_tables",
     ]
 )
+
+__all__ = [
+    "APPROVED_SEARCH_TOOLS",
+    "DDL_V13_ADDITIONS",
+    "MODULE_API_EXPORTS",
+    "MODULE_API_PROTOCOL",
+    "STAGES",
+    "SUPPORTED_PROTOCOLS",
+    "assert_no_unknown_scope",
+    "begin",
+    "bind_search",
+    "consume",
+    "get",
+    "get_binding",
+    "is_mcp_stage_ready",
+    "read_mcp_search_binding",
+    "read_search_binding",
+    "record_result",
+    "validate_control_response",
+    "validate_tables",
+]

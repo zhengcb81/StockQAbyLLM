@@ -1,5 +1,37 @@
 {
-  "schema": "s6-test-policy/1",
+  "schema": "s6-test-policy/2",
+  "required_platforms": [
+    "linux",
+    "windows"
+  ],
+  "allowed_exclude_markers": [
+    "live",
+    "manual_paid"
+  ],
+  "legacy_marker_caps": {
+    "owner_composition": {
+      "max_cases": 4,
+      "reason": "Cross-repo three-component owner composition cases requiring sibling StockWiki/IQS workspaces"
+    },
+    "installed_distribution": {
+      "max_cases": 2,
+      "reason": "Installed-wheel acceptance harness cases exercised by installed-wheel.yml"
+    },
+    "windows_only": {
+      "max_cases": 4,
+      "reason": "Windows console/batch CLI cases skipped on Linux and executed in Windows CI"
+    }
+  },
+  "excluded_test_dirs": {
+    "tests/composition": {
+      "reason": "Cross-repo StockWiki/IQS three-component composition tests and private archived SQLite fixtures gated on external sibling repositories",
+      "max_files": 25
+    },
+    "tests/live": {
+      "reason": "Opt-in live paid external LLM API tests gated on STOCKQA_RUN_LIVE_E2E=1",
+      "max_files": 1
+    }
+  },
   "platforms": {
     "linux": {
       "roots": [
@@ -9,7 +41,8 @@
         "tests/smoke",
         "tests/unit"
       ],
-      "markexpr": "not live and not owner_composition and not installed_distribution and not windows_only"
+      "markexpr": "not live and not owner_composition and not installed_distribution and not windows_only",
+      "max_runtime_skips": 0
     },
     "windows": {
       "roots": [
@@ -19,7 +52,8 @@
         "tests/smoke",
         "tests/unit"
       ],
-      "markexpr": "not live and not owner_composition and not installed_distribution"
+      "markexpr": "not live and not owner_composition and not installed_distribution",
+      "max_runtime_skips": 0
     }
   }
 }

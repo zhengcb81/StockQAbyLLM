@@ -3,12 +3,20 @@
 import copy
 import hashlib
 import json
+from contextlib import closing
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from src.providers.llm_client import LLMClient
+from src.utils.quick_scan_provided_context import canonical, prepare_provided_context
 from src.utils.quick_scan_research_intent import bind_intent
 from src.utils.quick_scan_work_store import QuickScanWorkStore
+from src.utils.quick_scan_work_transport import project_quick_scan_answer_sources
+from tests.unit.test_llm_client import _b01_thinking_response
+from tests.unit.test_quick_scan_observation_context import content
+from tests.unit.test_quick_scan_question_pack_transport import _bindings, _v2_context
 
 
 def test_provided_context_binding_is_optional_and_does_not_repurpose_members(tmp_path):
@@ -22,19 +30,7 @@ def test_provided_context_binding_is_optional_and_does_not_repurpose_members(tmp
     assert "provided_context_json" in columns
 
 
-from contextlib import closing
-from datetime import datetime, timezone
-from unittest.mock import Mock
-
-from src.providers.llm_client import LLMClient
-from src.utils.quick_scan_provided_context import canonical, prepare_provided_context
-from src.utils.quick_scan_work_transport import project_quick_scan_answer_sources
-from tests.unit.test_llm_client import _b01_thinking_response
-from tests.unit.test_quick_scan_observation_context import content
-from tests.unit.test_quick_scan_question_pack_transport import _bindings, _v2_context
-
-
-@pytest.fixture
+@pytest.fixture(name="provided")
 def provided(tmp_path, monkeypatch):
     from src.providers import llm_client
     from src.utils.http_client import http_client_manager
@@ -320,7 +316,7 @@ def test_checkpoint_cannot_self_report_a_different_provided_summary(provided):
     import sqlite3
 
     f = provided
-    result = send(f)
+    send(f)
     attempt = f.store.list_attempts(f.work_id)[0]["attempt_id"]
     receipt = f.store.get_attempt_response(attempt)["receipt"]
     body = content()
@@ -367,7 +363,7 @@ def test_v25_migration_keeps_old_intent_and_receipt_bytes(provided):
         _bindings((f.store, ((f.work_id, f.lease),), [1800000000.0])),
         bind_intent(f.store, "a" * 64, "c" * 64, [f.work_id]),
     ):
-        result = f.client.send_search_request(
+        f.client.send_search_request(
             "Original old input",
             "Frozen rules",
             thinking_enabled=True,

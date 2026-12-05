@@ -1372,7 +1372,8 @@ def _failed_attempt_receipt(
                 and usage is not None
             ):
                 receipt["usage"] = usage
-        except Exception:
+        except Exception as error:
+            log_caught_failure(logger, error, 30, "响应 usage 提取失败（%s）", type(error).__name__)
             receipt.pop("usage", None)  # Unavailable usage remains unpriced; never guess.
     provider_error_code = _response_provider_error_code(response)
     retry_after_seconds = _response_retry_after_seconds(response)

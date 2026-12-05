@@ -534,7 +534,6 @@ def test_public_actual_producer_to_iqs_routing_preserves_binding(
 ):
     """Real durable producer -> public JSON -> pure consumer; HTTP only is fake."""
     import os
-    import sys
     from datetime import datetime, timezone
     from pathlib import Path
 
@@ -936,7 +935,7 @@ def test_actual_runner_external_complete_body_binds_sources_and_seals(
         assert args["store"].get_standard_answer(args["work_item_id"]) is None
     else:
         lifecycle.after_question(handle, result)
-        checkpoint = args["store"].get_answer_checkpoint(args["work_item_id"])
+        assert args["store"].get_answer_checkpoint(args["work_item_id"]) is not None
         standard = args["store"].get_standard_answer(args["work_item_id"])
         bound = args["store"].get_observation_context(args["work_item_id"])
         authority = copy.deepcopy(V1_AUTHORITY)

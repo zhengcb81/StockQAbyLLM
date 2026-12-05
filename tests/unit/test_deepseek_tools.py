@@ -1,6 +1,5 @@
 """Synthetic-only DeepSeek tools contract and durable owner regressions."""
 
-import copy
 import json
 from decimal import Decimal
 from unittest.mock import Mock

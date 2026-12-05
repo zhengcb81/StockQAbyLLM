@@ -17,8 +17,6 @@ import sqlite3
 import sys
 from pathlib import Path
 
-import pytest
-
 import main_with_llm
 
 UUID_ENTITY = "ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001"

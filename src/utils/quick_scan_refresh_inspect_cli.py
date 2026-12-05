@@ -2,12 +2,13 @@
 
 import json
 import sqlite3
+import sys
 from pathlib import Path
 
 from src.storage.refresh_admission_inputs import read_inspection_json as read
 from src.utils.logger import (
     ObservedArgumentParser,
-    native_cli_exit,
+    cli_bootstrap,
     observed_command,
     record_execution_failure,
 )
@@ -46,7 +47,7 @@ def main(argv=None):
         # Optional per-question settlement sidecar. It never raises, never
         # touches the ledger and never changes the envelope printed below.
         emit_refresh_observation(result, request, args.ledger)
-        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        sys.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False) + "\n")
         return 0
     except (
         ValueError,
@@ -58,7 +59,7 @@ def main(argv=None):
         sqlite3.Error,
     ) as error:
         record_execution_failure(None, error, stage="inspect.request")
-        print(
+        sys.stdout.write(
             json.dumps(
                 dict(
                     protocol="stockqa.refresh_inspection/" + args.schema_version,
@@ -68,9 +69,10 @@ def main(argv=None):
                     reservation_created=False,
                 )
             )
+            + "\n"
         )
         return 2
 
 
 if __name__ == "__main__":
-    raise SystemExit(native_cli_exit(main))
+    raise SystemExit(cli_bootstrap(main))

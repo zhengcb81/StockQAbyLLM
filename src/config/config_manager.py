@@ -74,7 +74,7 @@ class ConfigManager(ConfigProvider):
                 logger, e, logging.ERROR, "文件编码错误: %s - %s", self.config_path, e
             )
             raise ConfigError(
-                message=f"文件编码错误，请确保文件为 UTF-8 编码",
+                message="文件编码错误，请确保文件为 UTF-8 编码",
                 file_path=str(self.config_path),
                 details={"encoding_error": str(e)},
             ) from e
@@ -83,7 +83,7 @@ class ConfigManager(ConfigProvider):
                 logger, e, logging.ERROR, "文件权限错误: %s - %s", self.config_path, e
             )
             raise ConfigError(
-                message=f"无权限读取配置文件",
+                message="无权限读取配置文件",
                 file_path=str(self.config_path),
                 details={"permission_error": str(e)},
             ) from e

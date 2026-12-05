@@ -11,9 +11,6 @@ import base64
 import copy
 import hashlib
 import json
-
-# Fixed first-party CLI bridge; no shell or supplied executable.
-import subprocess  # nosec B404
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,13 +18,16 @@ from typing import Protocol, cast
 
 from src.storage.refresh_owner_wire import OwnerRefreshRejected as OwnerRefreshRejected
 from src.storage.refresh_owner_wire import read_owner_response
-from src.storage.refresh_owner_wire import read_owner_response as api_owner_refresh_read
+from src.utils.logger import get_package_logger, log_native_refusal
 from src.utils.quick_scan_owner_process_env import (
     consent_subprocess_env,
     route_subprocess_env,
+    run_owner_subprocess,
 )
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_store import QuickScanWorkStore
+
+_logger = get_package_logger(__name__)
 
 _CONFIG_KEYS = {
     "protocol",
@@ -170,20 +170,16 @@ class OwnerRefreshClient:
             c["scope_id"],
             *extra,
         ]
-        try:
-            # Validated roots, fixed argv, shell=False.
-            completed = subprocess.run(  # nosec B603
-                command,
-                cwd=c["stockwiki_code_root"],
-                env=self.subprocess_env(),
-                capture_output=True,
-                timeout=120,
-                check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                stdin=subprocess.DEVNULL,
-            )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise OwnerRefreshRejected("owner_refresh_transport_unavailable") from error
+        completed = run_owner_subprocess(
+            command,
+            cwd=c["stockwiki_code_root"],
+            env=self.subprocess_env(),
+            timeout=120,
+            failure_code="owner_refresh_transport_rejected",
+            logger=_logger,
+            unavailable_exc=OwnerRefreshRejected,
+            unavailable_code="owner_refresh_transport_unavailable",
+        )
         receipt = read_owner_response(completed.stdout)
         _validate_owner_wire(receipt, Path(c["iqs_code_root"]))
         if (
@@ -195,6 +191,13 @@ class OwnerRefreshClient:
             or receipt.get("paid_dispatch_started") is not False
             or not isinstance(receipt.get("payload"), dict)
         ):
+            if completed.returncode == 0:
+                log_native_refusal(
+                    _logger,
+                    "owner_refresh_transport_rejected",
+                    completed.returncode,
+                    completed.stderr,
+                )
             raise OwnerRefreshRejected("owner_refresh_transport_rejected")
         return dict(receipt["payload"])
 
@@ -959,6 +962,7 @@ def build_refresh_result(batch, session: _RefreshResultSource, quick_scan_contex
 
 
 # Additive, versioned owner exports for cross-module consumers.
+api_owner_refresh_read = read_owner_response
 MODULE_API_PROTOCOL = "stockqa.utils-quick_scan_owner_refresh-module/1.0.0"
 MODULE_API_EXPORTS = frozenset(
     set(globals().get("MODULE_API_EXPORTS", ())) | {"api_owner_refresh_read"}

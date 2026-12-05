@@ -2,7 +2,6 @@
 
 import copy
 import hashlib
-import logging
 import re
 import subprocess  # nosec B404
 import sys
@@ -16,7 +15,7 @@ from src.interfaces.quick_scan_work_values import (
 from src.storage.refresh_owner_wire import read_owner_response
 from src.storage.work_ledger_queries import ReadOnlyWorkView
 
-from .logger import log_native_refusal
+from .logger import get_package_logger, log_native_refusal
 from .quick_scan_known_outcome_journal import (
     OwnerWorkDecisionAuthority,
     OwnerWorkDecisionGrant,
@@ -25,7 +24,7 @@ from .quick_scan_owner_refresh import OwnerRefreshRejected
 from .quick_scan_refresh_consent import OwnerConsentEndpoint, RefreshConsentClient
 from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
 
-_logger = logging.getLogger(__name__)
+_logger = get_package_logger(__name__)
 
 MAX_BYTES = 8 * 1024 * 1024
 WIRE_FIELDS = {

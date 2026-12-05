@@ -18,3 +18,11 @@ def stockqa_basic() -> int:
 
 def stockqa_llm() -> int:
     return run_public_command(LLM_RUNNER.module, "llm_runner.py")
+
+
+def docs_serve() -> int:
+    return run_public_command("mkdocs.__main__", "docs-serve", attr="serve_command")
+
+
+def docs_build() -> int:
+    return run_public_command("mkdocs.__main__", "docs-build", attr="build_command")

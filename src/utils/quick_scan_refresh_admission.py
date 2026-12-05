@@ -10,8 +10,6 @@ import hashlib
 import re
 import sqlite3
 import tempfile
-import threading
-import time
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,14 +25,12 @@ from src.storage.refresh_admission_inputs import (
     ROOT_KEYS,
 )
 from src.storage.refresh_admission_inputs import AdmissionRejected as AdmissionRejected
-from src.storage.refresh_admission_inputs import read_admission_snapshot
 from src.storage.refresh_admission_inputs import (
-    read_admission_snapshot as api_refresh_admission_snapshot,
+    read_admission_snapshot,
 )
 from src.storage.refresh_admission_inputs import safe_read as safe_read
-from src.storage.refresh_admission_inputs import verified_admission_path
 from src.storage.refresh_admission_inputs import (
-    verified_admission_path as api_refresh_admission_plain_path,
+    verified_admission_path,
 )
 
 from . import quick_scan_refresh_admission_journal as journal
@@ -627,6 +623,8 @@ class RefreshAdmissionService:
 
 
 # Additive, versioned owner exports for cross-module consumers.
+api_refresh_admission_plain_path = verified_admission_path
+api_refresh_admission_snapshot = read_admission_snapshot
 MODULE_API_PROTOCOL = "stockqa.utils-quick_scan_refresh_admission-module/1.0.0"
 MODULE_API_EXPORTS = frozenset(
     {"api_refresh_admission_plain_path", "api_refresh_admission_snapshot"}

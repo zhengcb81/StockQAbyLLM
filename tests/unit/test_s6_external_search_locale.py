@@ -25,7 +25,7 @@ from src.utils.quick_scan_work_transport import (
     QuickScanBudgetBinding,
     QuickScanSendAttempt,
 )
-from tests.unit.test_external_search_provider import ENDPOINTS, _provider, _response
+from tests.unit.test_external_search_provider import _provider, _response
 from tests.unit.test_quick_scan_external_context import (
     _execution_policy_document,
     _journal,

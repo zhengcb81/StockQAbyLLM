@@ -15,7 +15,6 @@ from decimal import Decimal
 from pathlib import Path
 
 from src.utils import quick_scan_work_store as store
-from src.utils import quick_scan_work_transport as transport
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
 
@@ -276,7 +275,6 @@ def test_production_store_consumers_use_only_owner_public_members():
     owner_modules = {"quick_scan_work_store.py", "quick_scan_refresh_inspect.py"}
 
     violations = []
-    undeclared_calls = []
     for source_path in _source_paths():
         if source_path.name in owner_modules:
             continue

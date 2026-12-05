@@ -535,7 +535,6 @@ def test_paid_native_view_checks_original_scope_without_today_anchor_gate(tmp_pa
 def test_paid_native_anchor_survives_real_iqs_manual_override_expiry(tmp_path, monkeypatch):
     """Real IQS expiry oracle + original SQLite safe; owner RPC alone is typed."""
     import importlib.util
-    import sys
 
     configured_iqs = os.environ.get("IQS_ROUTE_TEST_CODE_ROOT")
     iqs = (

@@ -139,7 +139,7 @@ class OutputValidator:
 
         # 记录验证结果
         if is_valid:
-            self.logger.info(f"[验证] [OK] 验证通过，所有问题完整匹配")
+            self.logger.info("[验证] [OK] 验证通过，所有问题完整匹配")
         else:
             self.logger.info(f"[验证] 发现 {result.total_issues} 个问题:")
             if missing_questions:
@@ -193,7 +193,7 @@ class OutputValidator:
         Returns:
             RepairResult 对象
         """
-        self.logger.info(f"[修复] 开始修复...")
+        self.logger.info("[修复] 开始修复...")
 
         repaired_questions: List[str] = []
         failed_questions: List[str] = []
@@ -203,7 +203,7 @@ class OutputValidator:
 
         # 验证 output_path 存在
         if validation_result.output_path is None:
-            self.logger.warning(f"[修复] 输出文件路径为空，跳过修复")
+            self.logger.warning("[修复] 输出文件路径为空，跳过修复")
             return RepairResult(
                 validation_result=validation_result,
                 repaired_questions=repaired_questions,
@@ -222,14 +222,14 @@ class OutputValidator:
 
         # 移除多余的问题
         if validation_result.extra_questions:
-            self.logger.info(f"[修复] 移除多余问题...")
+            self.logger.info("[修复] 移除多余问题...")
             success = self._remove_extra_questions(output_path, validation_result.extra_questions)
             if not success:
-                self.logger.warning(f"[修复] 移除多余问题时遇到错误")
+                self.logger.warning("[修复] 移除多余问题时遇到错误")
 
         # 修复缺失的问题
         if validation_result.missing_questions:
-            self.logger.info(f"[修复] 修复缺失问题...")
+            self.logger.info("[修复] 修复缺失问题...")
             repaired, failed = self._repair_missing_questions(
                 output_path, validation_result.missing_questions, qa_engine, max_retries
             )
@@ -237,7 +237,7 @@ class OutputValidator:
             failed_questions = failed
             retries_performed = len(validation_result.missing_questions) * max_retries
 
-        self.logger.info(f"[修复] 修复完成")
+        self.logger.info("[修复] 修复完成")
 
         return RepairResult(
             validation_result=validation_result,

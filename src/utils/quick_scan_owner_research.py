@@ -9,7 +9,6 @@ original services; absence is a refusal, never manufactured permission.
 from __future__ import annotations
 
 import copy
-import logging
 from collections.abc import Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -20,12 +19,11 @@ from src.interfaces.quick_scan_lifecycle import (
     RegisteredWorkPort,
 )
 from src.interfaces.quick_scan_work_values import (
-    budget_policy_projection,
     quick_scan_receipt_sha256,
     sanitize_transport_receipt,
 )
 from src.providers.llm_client import LLMClient
-from src.utils.logger import log_native_refusal
+from src.utils.logger import get_package_logger, log_native_refusal
 from src.utils.quick_scan_component_api import (
     company_agent_public_api,
     supports_public_api,
@@ -37,7 +35,7 @@ from src.utils.quick_scan_owner_refresh_api import (
 )
 from src.utils.quick_scan_result_outbox import canonical_sha256
 
-_logger = logging.getLogger(__name__)
+_logger = get_package_logger(__name__)
 
 
 class OwnerResearchRejected(ValueError):
@@ -405,7 +403,6 @@ class OwnerResearchServices:
         registration. This is initialization readiness only: every original
         owner check, registration, lease and budget guard still runs at send.
         """
-        import os
         import subprocess  # nosec B404
         import sys
         from pathlib import Path

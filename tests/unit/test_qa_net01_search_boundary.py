@@ -21,7 +21,7 @@ from src.config.quick_scan_search_policy import (
     load_search_policy,
     policy_receipt,
 )
-from src.providers import external_search_parsers, search_capability
+from src.providers import external_search_parsers
 from src.providers.continuation_protocol import (
     classify_anthropic_messages_response,
     continuation_admission,

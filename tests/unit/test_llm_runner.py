@@ -2,8 +2,7 @@
 # -*- coding: utf-8 -*-
 """测试 LLM 运行器。"""
 
-from pathlib import Path
-from unittest.mock import MagicMock, Mock, call, patch
+from unittest.mock import Mock, patch
 
 import pytest
 

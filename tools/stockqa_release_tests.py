@@ -7,7 +7,14 @@ import json
 import os
 import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
+
+from tools.anti_trick_gate_spec.evidence import (
+    coverage,
+    repo_coverage_findings,
+    test_records_v2,
+)
 
 POLICY_PATH = Path("tests/contract/test_policy.json")
 REF = "tools.anti_trick_gate_spec"
@@ -31,9 +38,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--evidence-dir", required=True, type=Path)
+    parser.add_argument(
+        "--extra-evidence",
+        action="append",
+        default=[],
+        type=Path,
+        help="Additional platform evidence JSON files for combined dual-platform coverage",
+    )
     args = parser.parse_args()
     platform = "windows" if sys.platform == "win32" else sys.platform
-    policy = json.loads(POLICY_PATH.read_bytes())["platforms"][platform]
+    policy_doc = json.loads(POLICY_PATH.read_bytes())
+    policy = policy_doc["platforms"][platform]
     evidence_dir = args.evidence_dir.resolve()
     evidence_dir.mkdir(parents=True, exist_ok=True)
     inventory = evidence_dir / "inventory.json"
@@ -46,6 +61,7 @@ def main() -> int:
         PYTHONDONTWRITEBYTECODE="1",
         PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
         STOCKQA_RUN_LIVE_E2E="0",
+        STOCKQA_LOG_DIR=str(evidence_dir / "logs"),
         NO_PROXY="*",
     )
     fixture_home = evidence_dir / "fixture-home"
@@ -97,24 +113,59 @@ def main() -> int:
         result = subprocess.run([*command, *policy["roots"]], **child)
         if result.returncode:
             return result.returncode
-    return subprocess.run(
-        [
-            sys.executable,
-            "-B",
-            "-m",
-            REF,
-            "coverage",
-            "--revision",
-            args.revision,
-            "--policy",
-            str(POLICY_PATH),
-            "--platform",
-            platform,
-            str(inventory),
-            str(execution),
-        ],
-        **child,
-    ).returncode
+
+    if args.extra_evidence:
+        return subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                REF,
+                "coverage",
+                "--revision",
+                args.revision,
+                "--repo-root",
+                ".",
+                "--policy",
+                str(POLICY_PATH),
+                "--platform",
+                platform,
+                str(inventory),
+                str(execution),
+                *[str(path) for path in args.extra_evidence],
+            ],
+            **child,
+        ).returncode
+
+    # Single-platform shard check: enforce 100% execution, 0 runtime skips, and AT-12 repo policy
+    # on this OS while leaving cross-platform aggregation to the combined coverage step.
+    reports = [json.loads(inventory.read_bytes()), json.loads(execution.read_bytes())]
+    expected, executed, runtime_skips = test_records_v2(args.revision, reports, policy_doc)
+    shard_findings = coverage(expected, executed, required=(platform,))
+    policy_findings = repo_coverage_findings(
+        Path("."),
+        policy_doc,
+        runtime_skips=runtime_skips,
+        platforms=(platform,),
+    )
+    all_findings = (*shard_findings, *policy_findings)
+    sys.stdout.write(
+        json.dumps(
+            {
+                "scope": "pytest_execution_shard",
+                "revision": args.revision,
+                "platform": platform,
+                "collected_by_platform": {k: len(v) for k, v in expected.items()},
+                "runtime_skips_by_platform": runtime_skips,
+                "issues": [asdict(item) for item in all_findings],
+            },
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    )
+    return int(bool(all_findings))
 
 
 if __name__ == "__main__":

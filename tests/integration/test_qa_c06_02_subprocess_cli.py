@@ -471,7 +471,6 @@ def test_real_subprocess_shared_recovery_restores_saved_receipt_then_pauses_unkn
     from src.utils.quick_scan_refresh_admission import RefreshAdmissionService
     from src.utils.quick_scan_refresh_execution import prepare_execution
     from src.utils.quick_scan_shared_company import (
-        SharedCompanyIncomplete,
         _modules,
         original_endpoint_profiles,
         run_shared_company_scan,

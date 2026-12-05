@@ -5,7 +5,6 @@
 
 import json
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -13,12 +12,10 @@ import pytest
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from src.config.config_manager import ConfigManager
 from src.config.json_config_manager import JSONConfigManager
-from src.core.qa_engine import QAEngine
-from src.services.answer_generator import AnswerGenerator
 
 
 class TestConfigErrorRecovery:
@@ -96,6 +93,7 @@ class TestLLMErrorRecovery:
 
         # 测试1：验证 max_retries 默认值
         provider = LLMProvider(provider_name="test")
+        assert provider is not None
         assert provider.max_retries == DEFAULT_MAX_RETRIES
 
         # 测试2：_call_llm_api 方法使用默认的重试机制
@@ -125,6 +123,7 @@ class TestLLMErrorRecovery:
         mock_post.side_effect = RequestException("Connection failed")
 
         provider = LLMProvider(provider_name="test")
+        assert provider is not None
 
         # 验证错误被正确处理
         # 实际的重试逻辑需要在实际使用中验证
@@ -233,7 +232,7 @@ class TestFilePermissionsRecovery:
             # 恢复权限
             try:
                 os.chmod(str(config_file), stat.S_IREAD | stat.S_IWRITE)
-            except:
+            except OSError:
                 pass
 
 

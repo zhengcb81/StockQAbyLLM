@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from contextlib import closing
 
 from src.interfaces.json_fields import canonical_external_json, digest_external_json
 from src.interfaces.quick_scan_work_values import (

@@ -429,7 +429,7 @@ def main():
             spend_authorization=args.spend_authorization,
             c06_authority=args.c06_authority,
             seal_deliveries=args.seal_deliveries,
-            **({"recover_checkpoints": True} if args.recover_checkpoints else {}),
+            recover_checkpoints=bool(args.recover_checkpoints),
             question_manifest=args.question_manifest,
             security_scope_id=args.security_scope_id,
             search_policy=args.search_policy,

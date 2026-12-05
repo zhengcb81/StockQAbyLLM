@@ -18,9 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
 import sys
-from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock
 

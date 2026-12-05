@@ -21,6 +21,15 @@ from src.utils.quick_scan_work_store import WorkConflictError
 if os.environ.get("IQS_C06_RUN_INTEGRATION") != "1":
     pytest.skip("requires explicitly owned three-component runtime", allow_module_level=True)
 
+from src.providers.llm_client import LLMClient
+from src.runners.llm_runner import QuickScanWorkLifecycle
+from src.utils.quick_scan_owner_research import OwnerResearchServices
+from src.utils.quick_scan_refresh_admission import RefreshAdmissionService
+from src.utils.quick_scan_refresh_execution import prepare_execution
+from tests.composition.test_c06_subject_public_e2e import actual as actual
+from tests.continuation_fixture import setup_continuation
+from tests.unit.test_quick_scan_budget import _policy
+
 _ENV_NAMES = (
     "SystemRoot",
     "SYSTEMROOT",
@@ -110,14 +119,6 @@ subprocess.run = observed_subprocess
 
 engine = load("native_shared_engine", CODE / "scripts/shared_company_engine.py")
 factory = load("native_shared_task", CODE / "scripts/shared_company_task.py")
-from src.providers.llm_client import LLMClient
-from src.runners.llm_runner import QuickScanWorkLifecycle
-from src.utils.quick_scan_owner_research import OwnerResearchServices
-from src.utils.quick_scan_refresh_admission import RefreshAdmissionService
-from src.utils.quick_scan_refresh_execution import prepare_execution
-from tests.composition.test_c06_subject_public_e2e import actual
-from tests.continuation_fixture import setup_continuation
-from tests.unit.test_quick_scan_budget import _policy
 
 
 def construct(config):

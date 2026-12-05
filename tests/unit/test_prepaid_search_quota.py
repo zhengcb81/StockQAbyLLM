@@ -219,11 +219,9 @@ def test_cash_fabrication_rolls_back_result_and_preserves_original_send(tmp_path
 def test_no_native_model_attempt_can_claim_search_quota(tmp_path, monkeypatch):
     import sqlite3
 
-    from src.utils.quick_scan_work_store import _budget_policy_projection
-
     args, req, _ = _fixture(tmp_path, monkeypatch)
     store = args["store"]
-    native = store.reserve_budget_attempt(
+    store.reserve_budget_attempt(
         req["policy"],
         budget_attempt_id="NATIVE_ONLY",
         route_id="route-a1",

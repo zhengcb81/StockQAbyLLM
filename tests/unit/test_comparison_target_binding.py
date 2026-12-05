@@ -1,6 +1,5 @@
 """Native binding4; explicit grants stay separate from old source/fee tables."""
 
-import copy
 from contextlib import ExitStack
 
 import pytest
@@ -9,9 +8,8 @@ from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_work_control import project_owner_control
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from tests.unit.owner_refresh_port_test_support import approved_owner_refresh_port
-from tests.unit.test_comparison_target_inspection import prepared, target_route
+from tests.unit.test_comparison_target_inspection import prepared
 from tests.unit.test_controlled_refresh_binding import create
-from tests.unit.test_owner_comparison_target_grant import target
 from tests.unit.test_quick_scan_known_outcome import immutable
 from tests.unit.test_w15_owner_refresh import _binding
 

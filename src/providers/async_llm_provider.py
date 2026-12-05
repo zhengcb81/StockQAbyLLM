@@ -8,7 +8,7 @@
 import asyncio
 import hashlib
 import logging
-from typing import Any, Callable, Dict, List, Optional, Tuple, cast
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -544,12 +544,22 @@ class AsyncLLMProvider(BaseLLMProvider):
             results = await asyncio.gather(*tasks, return_exceptions=True)
 
         processed_results: List[List[SearchResult]] = []
-        for result in results:
-            if isinstance(result, asyncio.CancelledError):
+        for idx, result in enumerate(results):
+            if isinstance(result, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                 raise result
-            if isinstance(result, Exception):
+            if isinstance(result, BaseException):
+                log_caught_failure(
+                    logger,
+                    result,
+                    logging.ERROR,
+                    "异步批量搜索失败 provider=%s index=%d/%d (%s)",
+                    self.provider_name,
+                    idx + 1,
+                    len(queries),
+                    type(result).__name__,
+                )
                 processed_results.append([])
             else:
-                processed_results.append(cast(List[SearchResult], result))
+                processed_results.append(result)
 
         return processed_results

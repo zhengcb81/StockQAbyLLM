@@ -33,9 +33,7 @@ from src.storage.owner_decision_history_repo import (
 )
 from src.storage.owner_decision_history_repo import (
     read_unusable_checkpoint_proof,
-)
-from src.storage.owner_decision_history_repo import (
-    validate_decision_records as validate_tables,
+    validate_decision_records,
 )
 from src.storage.work_decision_request_repo import (
     read_resolution_request as read_resolution_request,
@@ -97,6 +95,7 @@ physical_attempt_projection = _physical
 api_known_outcome_journal_authorize = authorize_owner_work_decision
 api_known_outcome_journal_physical = _physical
 api_known_outcome_journal_read = _read
+validate_tables = validate_decision_records
 MODULE_API_EXPORTS = frozenset(
     {
         "DDL_V19_ADDITIONS",

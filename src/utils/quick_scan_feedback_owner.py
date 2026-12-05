@@ -17,7 +17,7 @@ from src.utils._quick_scan_owner_io import deny_network
 from src.utils.execution_feedback import runtime_history
 from src.utils.logger import (
     ObservedArgumentParser,
-    native_cli_exit,
+    cli_bootstrap,
     observed_command,
     record_execution_failure,
 )
@@ -416,9 +416,9 @@ def main(argv: list[str] | None = None) -> int:
     ) as error:
         record_execution_failure(None, error, stage="owner.local.feedback")
         parser.exit(2, "StockQA feedback action unavailable or invalid\n")
-    print(json.dumps(response, ensure_ascii=True, allow_nan=False))
+    sys.stdout.write(json.dumps(response, ensure_ascii=True, allow_nan=False) + "\n")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(native_cli_exit(main))
+    raise SystemExit(cli_bootstrap(main, feedback_control=True))

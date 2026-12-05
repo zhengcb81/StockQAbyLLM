@@ -65,6 +65,7 @@ repos:
             llm_apis\.json\.example|
             examples/.*|
             tests/.*|
+            tools/anti_trick_gate_spec/.*|
             .*\.lock
           )$
 

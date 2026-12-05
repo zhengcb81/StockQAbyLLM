@@ -4,7 +4,6 @@ import copy
 
 import pytest
 
-from src.utils.quick_scan_owner_refresh import OwnerRefreshRejected, OwnerRefreshSession
 from src.utils.quick_scan_refresh_admission import AdmissionRejected
 from src.utils.quick_scan_refresh_execution import (
     ApprovedRefreshSession,

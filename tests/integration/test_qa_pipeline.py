@@ -8,13 +8,10 @@ import sys
 from pathlib import Path
 from unittest.mock import Mock
 
-import pytest
-
 # 添加 src 到 Python 路径
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from src.config.config_manager import ConfigManager
-from src.core.models import Answer, QAResult, Question
 from src.core.qa_engine import QAEngine
 from src.providers.llm_provider import LLMProvider
 from src.services.answer_generator import AnswerGenerator

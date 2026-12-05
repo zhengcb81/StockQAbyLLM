@@ -68,6 +68,7 @@ def _offline_env(root):
         PYTHONPATH=os.pathsep.join([str(root), str(ROOT)]),
         PYTHONDONTWRITEBYTECODE="1",
         PYTHONUTF8="1",
+        STOCKQA_LOG_DIR=str(root / "logs"),
     )
     return env
 
@@ -619,6 +620,7 @@ def test_basic_cli_unknown_error_preserves_original_exit_without_publishing_exce
     inbox = tmp_path / "inbox"
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("RESEARCH_FEEDBACK_DIR", str(inbox))
+    monkeypatch.setenv("STOCKQA_LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setattr(sys, "argv", ["main.py"])
     monkeypatch.setattr(
         BasicRunner, "run", Mock(side_effect=RuntimeError("private-failure-sentinel"))

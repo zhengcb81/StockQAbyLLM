@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import List
 
 from ..core.exceptions import ConfigError
+from ..utils.logger import get_package_logger
 from .settings import MAX_QUESTION_LENGTH
+
+_logger = get_package_logger(__name__)
 
 
 class ConfigProvider(ABC):
@@ -70,11 +73,7 @@ class ConfigProvider(ABC):
                 raise ConfigError(message=f"问题 {i} 为空", details={"question_index": i})
 
             if len(question) > MAX_QUESTION_LENGTH:
-                import logging
-
-                logging.getLogger(__name__).warning(
-                    "问题 %d 长度超过 %d 字符", i, MAX_QUESTION_LENGTH
-                )
+                _logger.warning("问题 %d 长度超过 %d 字符", i, MAX_QUESTION_LENGTH)
 
         return True
 

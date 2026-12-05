@@ -17,4 +17,11 @@ MODULE_API_EXPORTS = frozenset(
     }
 )
 
-__all__ = ["MODULE_API_PROTOCOL", "MODULE_API_EXPORTS", *sorted(MODULE_API_EXPORTS)]
+__all__ = [
+    "MODULE_API_EXPORTS",
+    "MODULE_API_PROTOCOL",
+    "QUICK_SCAN_RESULT_PROOF_PROTOCOL",
+    "QuickScanResultProofAdapter",
+    "result_proof_port",
+    "result_proof_port_for_store",
+]

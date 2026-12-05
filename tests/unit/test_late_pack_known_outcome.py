@@ -1,7 +1,6 @@
 """Late pack send-intent proof: real SDK/SQLite, synthetic wire/owner, no network."""
 
 import copy
-from contextlib import closing
 from datetime import datetime, timezone
 from unittest.mock import Mock
 
@@ -13,7 +12,8 @@ from src.providers.base_llm_provider import standard_answer_transport
 from src.utils import quick_scan_work_transport as native_transport
 from src.utils.quick_scan_work_decision_inspect import derive_work_decision
 from src.utils.quick_scan_work_store import QuickScanWorkStore, WorkConflictError
-from tests.unit.test_known_outcome_singleton import single, transport
+from tests.unit.test_known_outcome_singleton import single
+from tests.unit.test_known_outcome_singleton import transport as transport
 from tests.unit.test_quick_scan_known_outcome import authority, immutable
 
 
@@ -136,7 +136,7 @@ def test_actual_late_send_intent_pack_derive_close_reopen_and_explicit_retry(tmp
         result = derive_work_decision(store.path, intent, policy=policy, clock=lambda: clock[0])
         assert store.path.read_bytes() == before
         proof = result["request"]["physical"]
-        response = store.get_attempt_response(attempt["attempt_id"])
+        assert store.get_attempt_response(attempt["attempt_id"]) is not None
         decision = store.resolve_known_response(
             wid,
             attempt_id=attempt["attempt_id"],

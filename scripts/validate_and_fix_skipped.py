@@ -15,7 +15,7 @@ from src.config.json_config_manager import JSONConfigManager
 from src.core.qa_engine import QAEngine
 from src.providers.llm_provider import LLMProvider
 from src.services.answer_generator import AnswerGenerator
-from src.utils.logger import get_logger
+from src.utils.logger import cli_bootstrap, get_logger
 from src.utils.output_validator import validate_and_repair_output
 
 logger = get_logger(__name__)
@@ -95,9 +95,9 @@ def validate_skipped_stocks():
                         f"    - 不完整答案: {len(repair_result.validation_result.incomplete_answers)} 个"
                     )
 
-                logger.info(f"  修复完成!")
+                logger.info("  修复完成!")
             else:
-                logger.info(f"  [OK] 验证通过，所有问题完整匹配")
+                logger.info("  [OK] 验证通过，所有问题完整匹配")
 
         except Exception as e:
             logger.error(f"  验证失败: {e}", exc_info=True)
@@ -110,4 +110,8 @@ def validate_skipped_stocks():
 
 
 if __name__ == "__main__":
-    validate_skipped_stocks()
+    raise SystemExit(
+        cli_bootstrap(
+            lambda: (validate_skipped_stocks(), 0)[1], entry_file="validate_and_fix_skipped.py"
+        )
+    )

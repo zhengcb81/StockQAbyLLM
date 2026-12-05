@@ -47,11 +47,6 @@ def test_json_formatter(sample_batch_result):
 
 def test_yaml_formatter(sample_batch_result):
     """测试 YAML 格式化器。"""
-    try:
-        import yaml
-    except ImportError:
-        pytest.skip("PyYAML 未安装")
-
     formatter = YAMLFormatter()
     output = formatter.format(sample_batch_result)
 

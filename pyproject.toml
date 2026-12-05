@@ -36,6 +36,7 @@ dev = [
     "black==26.5.1",
     "isort==7.0.0",
     "mypy==1.19.0",
+    "ruff==0.15.18",
     "pylint==4.0.4",
     "bandit==1.9.3",
     "radon==6.0.1",
@@ -73,8 +74,8 @@ stockqa-refresh-inspect = "src.utils.quick_scan_refresh_inspect_cli:main"
 stockqa-ledger-doctor = "src.utils.quick_scan_ledger_doctor:main"
 stockqa-work-decision-apply = "src.utils.quick_scan_work_decision_apply_cli:main"
 stockqa-work-decision-inspect = "src.utils.quick_scan_work_decision_inspect_cli:main"
-docs-serve = "mkdocs.__main__:serve_command"
-docs-build = "mkdocs.__main__:build_command"
+docs-serve = "src.cli.entrypoints:docs_serve"
+docs-build = "src.cli.entrypoints:docs_build"
 security-scan = "scripts.security_scan:main"
 
 [tool.setuptools]

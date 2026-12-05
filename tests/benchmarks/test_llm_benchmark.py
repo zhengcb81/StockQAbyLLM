@@ -1,7 +1,5 @@
 """LLM provider performance benchmarks."""
 
-from unittest.mock import Mock
-
 import pytest
 
 
@@ -46,7 +44,7 @@ def test_response_parsing(benchmark):
     def parse_response():
         return parser.parse_response(mock_response)
 
-    result = benchmark(parse_response)
+    benchmark(parse_response)
     # Result may be None if parsing fails, that's OK for benchmarking
 
 

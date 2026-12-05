@@ -1,11 +1,8 @@
 """Synthetic isolated native SQLite: 16 settled + 1 dispatched unknown, no HTTP."""
 
 import copy
-import hashlib
-import json
 import shutil
 import sqlite3
-import sys
 import tempfile
 import unittest
 from contextlib import closing

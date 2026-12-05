@@ -8,7 +8,7 @@
 import json
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union, cast
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 from src.config.config_manager import ConfigManager
 from src.config.config_provider import ConfigProvider

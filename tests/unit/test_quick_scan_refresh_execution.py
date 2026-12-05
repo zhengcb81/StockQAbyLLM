@@ -853,7 +853,6 @@ def test_ready_recovery_refuses_changed_original_material_or_unreceived_work(
 ):
     lifecycle, session, store, work, question = original_ready_session(tmp_path, monkeypatch)
     before = store.path.read_bytes()
-    wid = work["work_item_id"]
     if fault in {"pending", "leased", "uncertain"}:
         original = store.get_item
         monkeypatch.setattr(
@@ -966,7 +965,6 @@ def test_corrupt_paid_checkpoint_attachment_is_reported_under_the_original_work(
 def test_received_recovery_runner_uses_original_inputs_before_model_spend_and_generation_checks(
     tmp_path, monkeypatch
 ):
-    from types import SimpleNamespace
 
     import src.providers.llm_provider as provider
     import src.runners.llm_runner as runner

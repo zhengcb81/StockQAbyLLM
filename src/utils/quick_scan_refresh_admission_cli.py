@@ -5,7 +5,7 @@ import sys
 
 from src.utils.logger import (
     ObservedArgumentParser,
-    native_cli_exit,
+    cli_bootstrap,
     observed_command,
     record_execution_failure,
 )
@@ -124,9 +124,9 @@ def main(argv=None):
             API_requests=0,
         )
         code = 2
-    print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+    sys.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False) + "\n")
     return code
 
 
 if __name__ == "__main__":
-    raise SystemExit(native_cli_exit(main))
+    raise SystemExit(cli_bootstrap(main))

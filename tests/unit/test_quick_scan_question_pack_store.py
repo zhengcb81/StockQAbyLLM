@@ -5,7 +5,6 @@ isolated in pytest's own tmp_path. No provider or owner request is dispatched.
 """
 
 import hashlib
-import json
 import shutil
 import sqlite3
 from contextlib import closing

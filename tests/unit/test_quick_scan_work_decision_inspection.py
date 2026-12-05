@@ -10,7 +10,6 @@ from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_store import WorkConflictError
 from tests.unit.test_quick_scan_known_outcome import (
     arguments,
-    authority,
     fixture,
     resolve,
 )

@@ -1,11 +1,9 @@
 """Original SQLite budget semantics, synthetic unit data, no production authority."""
 
 import copy
-import json
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -25,7 +23,7 @@ from src.utils.quick_scan_work_store import (
 from tests.unit import test_quick_scan_uncertain_seal as fixture
 
 
-@pytest.fixture
+@pytest.fixture(name="original")
 def original(tmp_path, request):
     store = QuickScanWorkStore(
         tmp_path / "executor.sqlite",

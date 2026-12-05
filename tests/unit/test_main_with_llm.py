@@ -4,11 +4,9 @@
 """
 
 import json
-import os
 import sys
-import tempfile
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -18,7 +16,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 # 导入主程序中的函数（需要添加父目录到路径）
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from main_with_llm import load_stock_list, process_batch_stocks
-from src.cli import batch_processor
 
 
 class TestLoadStockList:
@@ -457,7 +454,7 @@ class TestProcessBatchStocksIntegration:
 
             # 执行测试
             stocks = ["测试股票1", "测试股票2"]
-            results = process_batch_stocks(
+            process_batch_stocks(
                 stocks=stocks,
                 config_file=str(config_file),
                 provider_name="test",

@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.composition.test_c06_subject_public_e2e import actual
+from tests.composition.test_c06_subject_public_e2e import actual as actual
 from tests.composition.test_controlled_pack_main_public import run_public_main_pack3
 
 

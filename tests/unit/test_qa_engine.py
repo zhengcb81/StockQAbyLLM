@@ -3,14 +3,13 @@
 该模块测试 QAEngine 类的功能。
 """
 
-from unittest.mock import MagicMock, Mock
+from unittest.mock import Mock
 
 import pytest
 
 from src.core.exceptions import ProcessingError, ValidationError
 from src.core.models import Answer, Question, SearchResult
 from src.core.qa_engine import QAEngine
-from src.interfaces.search_provider import SearchProvider
 from src.services.answer_generator import AnswerGenerator
 from tests.helpers.mocks import (
     FailingSearchProvider,

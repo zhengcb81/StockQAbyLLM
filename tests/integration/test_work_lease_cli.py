@@ -86,7 +86,6 @@ def test_actual_sdk_delayed_response_obeys_new_claim_policy_without_renewal(
     tmp_path, monkeypatch, lease, delay
 ):
     import copy
-    import time
     from datetime import datetime, timezone
 
     import tests.unit.test_known_pack_continuation as fixtures

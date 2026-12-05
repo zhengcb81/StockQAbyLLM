@@ -3,7 +3,7 @@
 import copy
 import inspect
 import time
-from contextlib import closing, nullcontext
+from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
