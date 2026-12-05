@@ -1398,6 +1398,18 @@ class QuickScanWorkLifecycle:
                 metadata, work_store=self._store, work_item_id=handle["work_item_id"]
             )
             if not isinstance(attempt_id, str) or receipt is None:
+                if (
+                    isinstance(attempt_id, str)
+                    and execution.get("search_status") == "unverified"
+                    and isinstance(execution.get("http_status_code"), int)
+                    and 200 <= execution["http_status_code"] < 300
+                ):
+                    logger.warning(
+                        "已付费 HTTP 200 回答未通过联网搜索核验（search_status=unverified）："
+                        "保留回答正文，不写入 verified checkpoint（work_item_id=%s）",
+                        handle["work_item_id"],
+                    )
+                    return
                 raise ValueError("missing final successful transport receipt")
             from src.utils.quick_scan_work_transport import (
                 project_quick_scan_answer_sources,

@@ -574,8 +574,8 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
     checkpoints = [store.get_answer_checkpoint(rows[qid][0]["work_item_id"]) for qid in qids]
     if partial in {"uncertain_pending", "unverified_pending"}:
         assert checkpoints[:2] == [None, None]
-        assert [r.answer.status for r in batch.results[:2]] == ["error", "error"]
         if partial == "uncertain_pending":
+            assert [r.answer.status for r in batch.results[:2]] == ["error", "error"]
             assert all(persisted[qid]["status"] == "uncertain" for qid in qids[:2])
             assert all(
                 batch.results[index].answer.metadata["execution"]["dispatch_outcome"]["state"]
@@ -583,13 +583,13 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
                 for index in range(2)
             )
         else:
-            assert all(
-                persisted[qid]["status"] not in {"failed", "result_ready"} for qid in qids[:2]
-            )
-            assert all(
-                batch.results[index].metadata["question_pack_error"] == "search_unverified"
-                for index in range(2)
-            )
+            # SQA-G15: paid HTTP 200 answer present in the response (IQS_01) keeps its answer body
+            # and marks search_status="unverified", without promoting to a verified checkpoint;
+            # the omitted member (IQS_02) remains error/failed.
+            assert [r.answer.status for r in batch.results[:2]] == ["scored", "error"]
+            assert batch.results[0].answer.metadata.get("search_status") == "unverified"
+            assert persisted[qids[0]]["status"] not in {"failed", "result_ready"}
+            assert persisted[qids[1]]["status"] == "failed"
     elif partial == "rejected_pending":
         assert checkpoints[:2] == [None, None]
         assert all(persisted[qid]["status"] == "failed" for qid in qids[:2])
@@ -636,7 +636,10 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
             assert receipt["request_id"] == "original-entry-request"
             assert receipt["response_status"] == "completed"
             assert receipt["http_status_code"] == 200
-        assert answer["status"] == "error" and answer["score"] is None
+        if partial == "unverified_pending" and index == 0:
+            assert answer["status"] == "scored" and answer["score"] == 8
+        else:
+            assert answer["status"] == "error" and answer["score"] is None
         assert answer["source_urls"] == [] and receipt["source_urls"] == []
         assert answer["check_level"] == "unverified_model_output"
         assert checkpoints[index] is None

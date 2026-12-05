@@ -961,6 +961,8 @@ class QAEngine:
                     result = QAResult(question=question, answer=answer)
                     lifecycle.after_question(handle, result)
                     output[index] = result
+                    if answer.metadata.get("search_status") == "unverified":
+                        stopped_reason = stopped_reason or "search_unverified"
                 except Exception as error:
                     safe_member_failure = False
                     failed(
