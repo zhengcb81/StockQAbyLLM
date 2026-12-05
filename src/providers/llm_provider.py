@@ -61,7 +61,7 @@ def _final_answer_diagnostic_policy(config_file: Any, *, recovery_only=False) ->
             return None
         # This is only a fallback location, not a prerequisite for the native
         # journal. Its safety is checked if a particular old body needs it.
-        return {"directory": directory, "max_final_answer_bytes": 1024 * 1024}
+        return {"directory": directory, "max_final_answer_bytes": 32 * 1024 * 1024}
     control = runtime / "quick_scan_final_answer_diagnostics.json"
     try:
         if control.is_symlink():
@@ -92,8 +92,8 @@ def _final_answer_diagnostic_policy(config_file: Any, *, recovery_only=False) ->
             or type(value["enabled"]) is not bool
         ):
             raise ValueError()
-        maximum = value.get("max_final_answer_bytes", 262144)
-        if type(maximum) is not int or not 1 <= maximum <= 1024 * 1024:
+        maximum = value.get("max_final_answer_bytes", 32 * 1024 * 1024)
+        if type(maximum) is not int or maximum < 1:
             raise ValueError()
         if value["enabled"] is False:
             return None
@@ -117,7 +117,6 @@ def _safe_pack_diagnostics(value: dict) -> dict:
         or value["schema_version"] != "1.0.0"
         or value["status"] not in {"rejected", "partial", "complete", "not_parsed"}
         or not isinstance(value["rejections"], list)
-        or len(value["rejections"]) > 64
     ):
         raise ValueError("invalid_parser_diagnostic")
     for row in value["rejections"]:
@@ -159,7 +158,7 @@ def _final_answer_retention_rejection(content: str) -> Optional[str]:
         while stack:
             value, depth, decodes, is_key = stack.pop()
             nodes += 1
-            if nodes > 16384 or depth > 64 or decodes > 8:
+            if nodes > 2_000_000 or depth > 256 or decodes > 16:
                 return "final_answer_inspection_limit"
             if isinstance(value, dict):
                 for key, item in value.items():
@@ -172,7 +171,7 @@ def _final_answer_retention_rejection(content: str) -> Optional[str]:
                 stack.extend((item, depth + 1, decodes, False) for item in value)
             elif isinstance(value, str):
                 characters += len(value)
-                if characters > max(1024, len(content) * 8):
+                if characters > max(1_048_576, len(content) * 32):
                     return "final_answer_inspection_limit"
                 if (
                     is_key and value.casefold() in FINAL_PRIVATE_FIELDS
@@ -542,8 +541,8 @@ class LLMProvider(BaseLLMProvider):
             or self.company_name != self.company_name.strip()
         ):
             raise ValueError("question pack requires exact entity and company identity")
-        if not isinstance(questions, list) or not 1 <= len(questions) <= 30:
-            raise ValueError("questions must be a list of 1..30 identified questions")
+        if not isinstance(questions, list) or len(questions) < 1:
+            raise ValueError("questions must be a non-empty list of identified questions")
         if any(
             not isinstance(question, Question)
             or not isinstance(question.text, str)

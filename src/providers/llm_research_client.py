@@ -322,9 +322,6 @@ class ResearchChatSession:
                 session_output_tokens,
                 wall_seconds,
             )
-        ) or (
-            response_channel != "final_json"
-            and max_output_tokens > capabilities["tools_max_output_tokens"]
         ):
             raise ValueError("research_limits_invalid")
         if response_channel == "final_json":

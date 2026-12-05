@@ -346,8 +346,8 @@ class QAEngine:
         """
         from src.providers.llm_client import validate_search_generation_controls
 
-        if type(question_pack_size) is not int or not 1 <= question_pack_size <= 30:
-            raise ValueError("question_pack_size must be an integer from 1 to 30")
+        if type(question_pack_size) is not int or question_pack_size < 1:
+            raise ValueError("question_pack_size must be a positive integer")
         validate_search_generation_controls(thinking_enabled, max_output_tokens)
         if not question_texts:
             raise ValidationError(message="问题列表不能为空")

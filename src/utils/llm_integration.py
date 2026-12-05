@@ -1068,7 +1068,7 @@ class OrderedSearchProviderCascade(SearchProvider):
         if type(thinking_enabled) is not bool or type(max_output_tokens) is not int:
             raise ValueError("question pack generation controls must be explicit bool/int")
         validate_search_generation_controls(thinking_enabled, max_output_tokens)
-        if not isinstance(questions, list) or not 1 <= len(questions) <= 30:
+        if not isinstance(questions, list) or len(questions) < 1:
             raise ValueError("question pack must contain 1..30 identified questions")
         if any(
             not isinstance(item, Question)

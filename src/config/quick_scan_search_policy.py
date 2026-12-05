@@ -331,8 +331,6 @@ def _validate_tools_shape(document: dict[str, Any]) -> None:
                 query["source_operation_id"] is None and query["source_receipt_sha256"] is None,
                 "search_cannot_have_fetch_parent",
             )
-            if "deepseek_search" in kinds:
-                _require(1 <= len(query["query"]) <= 128, "deepseek_query_length_invalid")
 
 
 def execution_query_plans(policy: SearchPolicy) -> tuple[dict[str, Any], ...]:
@@ -593,28 +591,18 @@ def _validate_shape(document: dict[str, Any]) -> None:
 
     retrieval = document["retrieval"]
     _require(isinstance(retrieval, dict), "retrieval_invalid")
+    snippet_cap = retrieval.get("max_snippet_unicode_characters")
+    if snippet_cap is not None:
+        _require(type(snippet_cap) is int and snippet_cap >= 1, "snippet_cap_invalid")
+    company_cap = retrieval.get("max_company_evidence_unicode_characters")
+    if company_cap is not None:
+        _require(type(company_cap) is int and company_cap >= 1, "company_cap_invalid")
+    unwrap_layers = retrieval.get("max_json_unwrap_layers", 3)
+    _require(type(unwrap_layers) is int and 1 <= unwrap_layers <= 16, "unwrap_layers_invalid")
+    max_bytes = retrieval.get("max_in_memory_response_bytes", 32 * 1024 * 1024)
+    _require(type(max_bytes) is int and max_bytes >= 1024, "retrieval_invalid")
     _require(
-        type(retrieval.get("max_snippet_unicode_characters")) is int
-        and 1 <= retrieval["max_snippet_unicode_characters"] <= 500,
-        "snippet_cap_invalid",
-    )
-    _require(
-        type(retrieval.get("max_company_evidence_unicode_characters")) is int
-        and 1 <= retrieval["max_company_evidence_unicode_characters"] <= 30000,
-        "company_cap_invalid",
-    )
-    _require(
-        type(retrieval.get("max_json_unwrap_layers")) is int
-        and 1 <= retrieval["max_json_unwrap_layers"] <= 3,
-        "unwrap_layers_invalid",
-    )
-    _require(
-        type(retrieval.get("max_in_memory_response_bytes")) is int
-        and retrieval["max_in_memory_response_bytes"] >= 1024,
-        "retrieval_invalid",
-    )
-    _require(
-        retrieval.get("raw_response_persistence") is False,
+        retrieval.get("raw_response_persistence", False) is False,
         "raw_response_persistence_forbidden",
     )
 

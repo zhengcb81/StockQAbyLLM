@@ -1014,7 +1014,7 @@ class ApprovedRefreshSession:
             raise AdmissionRejected("paid_recovery_cannot_dispatch")
         if (
             not isinstance(question_ids, (list, tuple))
-            or not 1 <= len(question_ids) <= 30
+            or len(question_ids) < 1
             or any(not isinstance(qid, str) for qid in question_ids)
             or len(set(question_ids)) != len(question_ids)
         ):

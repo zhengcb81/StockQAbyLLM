@@ -121,9 +121,10 @@ class ExternalSearchProvider:
         kind = self.route["kind"]
         if self.route["endpoint"] != ENDPOINTS.get(kind):
             raise ValueError("external endpoint does not match the allowlisted protocol")
-        cap = self.retrieval["max_in_memory_response_bytes"]
-        if type(cap) is not int or not 1024 <= cap <= DEFAULT_MAX_IN_MEMORY_BYTES:
-            raise ValueError("external response byte cap must be within 1024..1000000")
+        cap = self.retrieval.get("max_in_memory_response_bytes", DEFAULT_MAX_IN_MEMORY_BYTES)
+        if type(cap) is not int or cap < 1024:
+            raise ValueError("external response byte cap must be an integer >= 1024")
+        self.retrieval["max_in_memory_response_bytes"] = cap
         ok, reason = admit_search_route(self.route, require_storage_rights=True)
         if not ok:
             raise ValueError(reason)
@@ -219,7 +220,7 @@ class ExternalSearchProvider:
             or not query.strip()
             or len(query) > 2000
             or type(top_k) is not int
-            or not 1 <= top_k <= 10
+            or top_k < 1
         ):
             raise ValueError("external query or result bound is invalid")
         parsed_locale = parse_external_locale(locale)
@@ -246,8 +247,6 @@ class ExternalSearchProvider:
         if (plan.get("operation", "search") == "fetch") != (self.route["kind"] == "deepseek_fetch"):
             raise ValueError("external operation does not match route kind")
         parent_entry = None
-        if self.route["kind"] == "deepseek_search" and not 1 <= len(query) <= 128:
-            raise ValueError("deepseek_query_length_invalid")
         if self.route["kind"] == "deepseek_fetch":
             from src.utils.quick_scan_external_journal import validate_fetch_parent
 
@@ -474,28 +473,25 @@ class ExternalSearchProvider:
                     dict(
                         fetch_parent_entry,
                         url=query,
-                        title=parsed["title"][:500] or fetch_parent_entry["title"],
+                        title=parsed["title"] or fetch_parent_entry["title"],
                         snippet=parsed["excerpt"],
                         snippet_kind="fetched_excerpt",
                         content_sha256=parsed["content_sha256"],
                     )
                 ]
-            # Short data only. Raw HTTP bytes exist in memory only for the
-            # bounded parse and digest above; they never enter the journal.
+            # Preserve complete parsed evidence fields without silent truncation.
             receipt["entries"] = [
                 dict(
                     entry,
                     query=query,
-                    title=entry["title"][:500],
-                    snippet=entry["snippet"][:500],
+                    title=entry["title"],
+                    snippet=entry["snippet"],
                     publisher=(
-                        entry["publisher"][:500]
-                        if isinstance(entry.get("publisher"), str)
-                        else None
+                        entry["publisher"] if isinstance(entry.get("publisher"), str) else None
                     ),
                 )
                 for entry in parsed["entries"][:top_k]
-                if len(entry["url"]) <= 2048
+                if len(entry["url"]) <= 8192
             ]
             return receipt
         except ExternalSearchTransportError:

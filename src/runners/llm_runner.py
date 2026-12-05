@@ -571,7 +571,7 @@ class QuickScanWorkLifecycle:
             raise ValueError("owner_batch_original_approved_transport_required")
         if (
             not isinstance(questions, (list, tuple))
-            or not 1 <= len(questions) <= 30
+            or len(questions) < 1
             or any(not isinstance(q, Question) or not q.question_id for q in questions)
             or len({q.question_id for q in questions}) != len(questions)
         ):
@@ -1120,7 +1120,7 @@ class QuickScanWorkLifecycle:
             bind_subject_dispatch_registrar,
         )
 
-        if not isinstance(handles, list) or not 1 <= len(handles) <= 30:
+        if not isinstance(handles, list) or len(handles) < 1:
             raise ValueError("question_pack_handles_count_invalid")
         if any(not isinstance(h, dict) or h.get("claimed") is not True for h in handles):
             raise ValueError("question_pack_claimed_handles_required")
@@ -2292,8 +2292,8 @@ class LLMRunner:
             or not identity_snapshot
         ):
             raise ValueError("nondefault work lease requires one identity-bound search company")
-        if type(question_pack_size) is not int or not 1 <= question_pack_size <= 30:
-            raise ValueError("question_pack_size must be an integer from 1 to 30")
+        if type(question_pack_size) is not int or question_pack_size < 1:
+            raise ValueError("question_pack_size must be a positive integer")
         validate_search_generation_controls(thinking_enabled, max_output_tokens)
         if (thinking_enabled is not None or max_output_tokens is not None) and (
             not require_search or batch_file or seal_deliveries

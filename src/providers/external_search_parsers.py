@@ -30,7 +30,7 @@ __all__ = [
 ]
 
 DEFAULT_MAX_UNWRAP_LAYERS = 3
-DEFAULT_MAX_IN_MEMORY_BYTES = 1_000_000
+DEFAULT_MAX_IN_MEMORY_BYTES = 32 * 1024 * 1024
 
 
 class ParsedCandidates(dict):
@@ -56,8 +56,8 @@ def unwrap_json_text(
     max_bytes: int = DEFAULT_MAX_IN_MEMORY_BYTES,
 ) -> Any:
     """Decode a response body, unwrapping JSON-in-JSON strings up to a cap."""
-    if max_layers < 1 or max_layers > 3:
-        raise ValueError("max_layers must be between 1 and 3")
+    if max_layers < 1 or max_layers > 16:
+        raise ValueError("max_layers must be between 1 and 16")
     current: Any = value
     for layer in range(max_layers + 1):
         if isinstance(current, (dict, list)):
@@ -95,7 +95,7 @@ def _candidate(
     url = url.strip()
     # The durable receipt accepts HTTPS short records only. Reject individual
     # unsafe candidates here, before a paid response reaches journal validation.
-    if len(url) > 2048 or any(ord(c) < 32 for c in url):
+    if len(url) > 8192 or any(ord(c) < 32 for c in url):
         return None
     try:
         parts = urlsplit(url)
@@ -334,7 +334,6 @@ def parse_deepseek_search(payload: Any, **limits: Any) -> ParsedCandidates:
             publisher=item.get("site_name"),
         )
         if candidate is not None:
-            candidate["snippet"] = candidate["snippet"][:500]
             candidate["snippet_kind"] = "provider_summary" if use_summary else "search_snippet"
             entries.append(candidate)
     # Provider result count, not filtered count, controls reference billing.
@@ -358,7 +357,7 @@ def parse_deepseek_fetch(payload: Any, **limits: Any) -> ParsedCandidates:
     result = _result("ok" if content else "empty", route="deepseek_fetch")
     result.update(
         provider_result_count=int(bool(content)),
-        excerpt=content[:500],
+        excerpt=content,
         content_sha256=hashlib.sha256(content.encode("utf-8")).hexdigest(),
         title=document.get("title") if isinstance(document.get("title"), str) else "",
     )

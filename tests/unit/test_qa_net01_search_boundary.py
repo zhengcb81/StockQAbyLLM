@@ -329,8 +329,9 @@ def test_evidence_caps_dedupe_entity_and_as_of_filtering(tmp_path: Path) -> None
     assert package["stats"]["dropped_after_as_of"] == 1
     assert package["stats"]["dropped_entity_mismatch"] == 1
 
-    for entry in package["entries"]:
-        assert len(entry["short_snippet"]) <= 500
+    # SQA-G13: persistence preserves full snippet text without silent 500-char truncation.
+    first_entry = next(e for e in package["entries"] if e["url"] == "https://example.com/a")
+    assert len(first_entry["short_snippet"]) == len(long_snippet)
     undated = next(e for e in package["entries"] if e["url"].endswith("undated"))
     assert undated["eligible"] is False
     assert undated["published_at"] is None
@@ -347,7 +348,7 @@ def test_evidence_caps_dedupe_entity_and_as_of_filtering(tmp_path: Path) -> None
             request_id="r",
             query_bindings={},
             question_ids=["IQS_01"],
-            snippet_limit=501,
+            snippet_limit=0,
         )
     with pytest.raises(ValueError, match="company_limit"):
         build_evidence_package(
@@ -359,7 +360,7 @@ def test_evidence_caps_dedupe_entity_and_as_of_filtering(tmp_path: Path) -> None
             request_id="r",
             query_bindings={},
             question_ids=["IQS_01"],
-            company_limit=30001,
+            company_limit=0,
         )
 
 
@@ -512,10 +513,11 @@ def test_route_admission_fails_closed_on_cost_rights_and_credentials(
     assert "answer_model_priority" not in receipt
     assert receipt["route_rejections"] == []
 
-    over_snippet = _policy_document()
-    over_snippet["retrieval"]["max_snippet_unicode_characters"] = 501
+    # SQA-G13: snippet cap > 500 is allowed; non-positive cap still fails closed.
+    bad_snippet = _policy_document()
+    bad_snippet["retrieval"]["max_snippet_unicode_characters"] = 0
     with pytest.raises(SearchPolicyRejected) as cap:
-        load_search_policy(_write_policy(tmp_path, over_snippet, "cap.json"))
+        load_search_policy(_write_policy(tmp_path, bad_snippet, "cap.json"))
     assert cap.value.reason == "snippet_cap_invalid"
 
     raw_persist = _policy_document()

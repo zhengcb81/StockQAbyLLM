@@ -80,7 +80,7 @@ def bind_intent(
         raise ValueError("native_endpoint_profile_binding_invalid")
     if (
         not isinstance(work_item_ids, list)
-        or not 1 <= len(work_item_ids) <= 30
+        or len(work_item_ids) < 1
         or any(not isinstance(w, str) or not w for w in work_item_ids)
         or len(set(work_item_ids)) != len(work_item_ids)
     ):

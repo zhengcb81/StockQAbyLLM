@@ -1138,7 +1138,7 @@ def bind_quick_scan_question_pack(
         _QUESTION_PACK_BINDING.get() is not None
         or not isinstance(store, QuickScanWorkStore)
         or type(members) is not tuple
-        or not 1 <= len(members) <= 30
+        or len(members) < 1
         or any(
             type(member) is not tuple
             or len(member) != 2

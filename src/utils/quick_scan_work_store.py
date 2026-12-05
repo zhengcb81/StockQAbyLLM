@@ -620,7 +620,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         seconds = validate_positive_number(lease_seconds, "lease_seconds", maximum=86400)
         if (
             not isinstance(work_item_ids, (list, tuple))
-            or not 1 <= len(work_item_ids) <= 30
+            or len(work_item_ids) < 1
             or any(not isinstance(v, str) for v in work_item_ids)
             or len(set(work_item_ids)) != len(work_item_ids)
         ):

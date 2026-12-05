@@ -336,24 +336,27 @@
       ],
       "properties": {
         "max_snippet_unicode_characters": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
         },
         "max_company_evidence_unicode_characters": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 30000
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
         },
         "max_json_unwrap_layers": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 3
+          "maximum": 16
         },
         "max_in_memory_response_bytes": {
           "type": "integer",
-          "minimum": 1024,
-          "maximum": 1000000
+          "minimum": 1024
         },
         "raw_response_persistence": {
           "const": false
@@ -512,8 +515,7 @@
               },
               "top_k": {
                 "type": "integer",
-                "minimum": 1,
-                "maximum": 10
+                "minimum": 1
               },
               "operation": {
                 "enum": [

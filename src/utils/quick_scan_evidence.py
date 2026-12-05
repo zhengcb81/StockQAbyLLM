@@ -36,8 +36,10 @@ def _as_date(value: Any) -> date | None:
         return None
 
 
-def _truncate(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[:limit]
+def _truncate(text: str, limit: int | None) -> str:
+    if limit is None or len(text) <= limit:
+        return text
+    return text[:limit]
 
 
 def build_evidence_package(
@@ -50,14 +52,14 @@ def build_evidence_package(
     request_id: str,
     query_bindings: Mapping[str, Sequence[str]],
     question_ids: Sequence[str],
-    snippet_limit: int = SNIPPET_LIMIT,
-    company_limit: int = COMPANY_EVIDENCE_LIMIT,
+    snippet_limit: int | None = None,
+    company_limit: int | None = None,
 ) -> dict[str, Any]:
-    """Normalise parsed candidates into the versioned evidence package."""
-    if snippet_limit < 1 or snippet_limit > SNIPPET_LIMIT:
-        raise ValueError("snippet_limit must be within 1..500")
-    if company_limit < 1 or company_limit > COMPANY_EVIDENCE_LIMIT:
-        raise ValueError("company_limit must be within 1..30000")
+    """Normalise parsed candidates into the versioned evidence package without silent truncation."""
+    if snippet_limit is not None and (type(snippet_limit) is not int or snippet_limit < 1):
+        raise ValueError("snippet_limit must be a positive integer or None")
+    if company_limit is not None and (type(company_limit) is not int or company_limit < 1):
+        raise ValueError("company_limit must be a positive integer or None")
     cut_off = _as_date(as_of)
     known_questions = set(question_ids)
 
@@ -118,7 +120,7 @@ def build_evidence_package(
             "query": query if isinstance(query, str) else None,
         }
         saved_size = len(_canonical(entry))
-        if retained_chars + saved_size > company_limit:
+        if company_limit is not None and retained_chars + saved_size > company_limit:
             retention_truncated = True
             break
         entries.append(entry)
@@ -155,9 +157,9 @@ def select_question_context(
     entries: Sequence[Mapping[str, Any]],
     *,
     question_ids: Sequence[str],
-    company_limit: int,
+    company_limit: int | None = None,
 ) -> tuple[dict[str, dict[str, Any]], int, bool]:
-    """Pick each question's short evidence under one shared company budget."""
+    """Pick each question's evidence; only truncate when an explicit company_limit is set."""
     context: dict[str, dict[str, Any]] = {}
     used = 0
     truncated = False
@@ -171,7 +173,7 @@ def select_question_context(
                 continue
             snippet = str(entry.get("short_snippet") or "")
             cost = len(snippet)
-            if used + cost > company_limit:
+            if company_limit is not None and used + cost > company_limit:
                 truncated = True
                 break
             chosen.append(

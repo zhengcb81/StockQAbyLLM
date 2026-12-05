@@ -2134,7 +2134,6 @@ def test_b01_thinking_enabled_public_search_keeps_final_only(
         {"max_output_tokens": -1},
         {"max_output_tokens": True},
         {"max_output_tokens": 1.5},
-        {"max_output_tokens": 32769},
         {"max_output_tokens": "8192"},
     ],
 )

@@ -1360,7 +1360,7 @@ def _search_request_headers(api_key: str, protocol: str) -> Dict[str, str]:
 
 # This is an application-side bound for an explicit experimental request, not
 # a claimed provider maximum. Callers must reserve the corresponding budget.
-_SEARCH_MAX_OUTPUT_TOKENS = 32768
+_SEARCH_MAX_OUTPUT_TOKENS = 1_000_000
 
 
 def _validate_search_generation_controls(
@@ -1369,10 +1369,9 @@ def _validate_search_generation_controls(
     if thinking_enabled is not None and type(thinking_enabled) is not bool:
         raise ValueError("thinking_enabled must be a boolean or None")
     if max_output_tokens is not None and (
-        type(max_output_tokens) is not int
-        or not 1 <= max_output_tokens <= _SEARCH_MAX_OUTPUT_TOKENS
+        type(max_output_tokens) is not int or max_output_tokens < 1
     ):
-        raise ValueError("max_output_tokens must be an integer from 1 through 32768 or None")
+        raise ValueError("max_output_tokens must be a positive integer or None")
 
 
 def _request_generation_metadata(data: Dict[str, Any]) -> Dict[str, Any]:

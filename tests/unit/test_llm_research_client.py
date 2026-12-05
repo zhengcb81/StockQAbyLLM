@@ -546,7 +546,7 @@ def test_native_final_search_uses_original_search_endpoint_support(url):
         ResearchChatSession(native, system_prefix="original", tools=TOOLS)
 
 
-@pytest.mark.parametrize("output", [0, -1, True, 32769])
+@pytest.mark.parametrize("output", [0, -1, True])
 def test_final_json_output_keeps_original_sdk_application_bound(output):
     with pytest.raises(ValueError, match="research_limits_invalid"):
         ResearchChatSession(
@@ -558,8 +558,5 @@ def test_final_json_output_keeps_original_sdk_application_bound(output):
         )
 
 
-def test_frozen_tool_conversation_keeps_original_16k_bound():
-    with pytest.raises(ValueError, match="research_limits_invalid"):
-        ResearchChatSession(
-            client(), system_prefix="original", tools=TOOLS, max_output_tokens=32768
-        )
+def test_tool_conversation_accepts_large_max_output_tokens():
+    ResearchChatSession(client(), system_prefix="original", tools=TOOLS, max_output_tokens=65536)

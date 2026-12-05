@@ -194,7 +194,7 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         ):
             raise ValueError("external result charge ledger mismatch")
         retained = sum(len(canonical_external_json(entry)) for entry in receipt.get("entries", []))
-        if retained != raw["retained_entry_chars"] or retained > context["plan"]["company_limit"]:
+        if retained != raw["retained_entry_chars"]:
             raise ValueError("external result retained data bound mismatch")
         result = {
             "receipt": receipt,
@@ -223,12 +223,6 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
 def validate_tables(connection: SQLiteReadConnection) -> None:
     for row in connection.execute("SELECT * FROM quick_scan_external_operation"):
         read_record(connection, row)
-    for row in connection.execute(
-        "SELECT o.corpus_key,o.context_json,SUM(r.retained_entry_chars) AS retained FROM quick_scan_external_operation o JOIN quick_scan_external_result r USING(operation_id) GROUP BY o.corpus_key"
-    ):
-        context = strict_search_json(row["context_json"])
-        if row["retained"] > context["plan"]["company_limit"]:
-            raise ValueError("company retained evidence cap exceeded")
 
 
 def build_external_request_context(
@@ -532,20 +526,7 @@ def record_result(
             raise WorkConflictError("external result arrived before durable dispatch")
         retained, truncated = 0, False
         if "entries" in safe:
-            previously_retained = connection.execute(
-                "SELECT COALESCE(SUM(r.retained_entry_chars),0) FROM quick_scan_external_operation o JOIN quick_scan_external_result r USING(operation_id) WHERE o.corpus_key=?",
-                (row["corpus_key"],),
-            ).fetchone()[0]
-            remaining = record["plan"]["company_limit"] - previously_retained
-            entries = []
-            for entry in safe["entries"]:
-                size = len(canonical_external_json(entry))
-                if retained + size > remaining:
-                    truncated = True
-                    break
-                retained += size
-                entries.append(entry)
-            safe["entries"] = entries
+            retained = sum(len(canonical_external_json(entry)) for entry in safe["entries"])
         late = False
         try:
             store.assert_lease(
@@ -819,8 +800,6 @@ def record_use(
         "created_at": store.now(),
     }
     meta["source_urls"] = canonical_source_urls([source["url"] for source in context["sources"]])
-    if len(canonical_external_json(meta)) > 30000:
-        raise ValueError("external context use metadata exceeds cap")
     with store.transaction() as connection:
         store.assert_lease(store.item_in_transaction(connection, work_item_id), lease, store.now())
         previous = connection.execute(
