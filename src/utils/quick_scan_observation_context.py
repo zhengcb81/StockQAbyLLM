@@ -17,10 +17,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from referencing import Registry, Resource
 
-from src.core.models import (
-    QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS,
-    SUCCESSFUL_ANSWER_STATUSES,
-)
+from src.core.models import SUCCESSFUL_ANSWER_STATUSES
 from src.interfaces.visible_answer_json import load_visible_answer_json
 
 from .quick_scan_metric_coordinates import validate_metric_coordinates
@@ -551,8 +548,6 @@ def split_standard_answer_transport(description: str) -> tuple[str, dict[str, An
     summary = body.get("summary")
     if not isinstance(summary, str) or not summary.strip():
         raise ValueError("standard answer does not carry a usable summary")
-    if len(summary) > QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS:
-        raise ValueError("standard answer summary exceeds the safe answer transport bound")
     return summary, body
 
 

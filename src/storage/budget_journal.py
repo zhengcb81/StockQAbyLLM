@@ -1,6 +1,7 @@
 """Q09 budget and capacity records within an existing ledger transaction."""
 
 import json
+import logging
 import sqlite3
 from dataclasses import dataclass
 from typing import Callable, Optional, Protocol
@@ -19,6 +20,8 @@ from src.storage.uncertain_budget_repo import (
     bind_dispatch_task,
     normalize_independent_task,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class OwnerExposureCheck(Protocol):
@@ -85,6 +88,20 @@ def ensure_policy(
             ).fetchone()
         ):
             raise BudgetPolicyConflict("currency cannot change after budget attempts")
+        unreconciled = connection.execute(
+            "SELECT COUNT(*) FROM quick_scan_budget_attempt WHERE policy_id=? "
+            "AND status IN ('response_unpriced','failure_unpriced','outcome_uncertain')",
+            (normalized["policy_id"],),
+        ).fetchone()[0]
+        if unreconciled:
+            logger.warning(
+                "Revising budget policy %s to version %s (max_cost_micros=%d) while %d "
+                "unreconciled attempt(s) remain conservatively reserved.",
+                normalized["policy_id"],
+                normalized["policy_version"],
+                normalized["max_cost_micros"],
+                unreconciled,
+            )
     connection.execute(
         "INSERT INTO quick_scan_budget_policy (policy_id,policy_version,currency,"
         "pricing_basis,pricing_ref,max_cost_micros,max_requests,"

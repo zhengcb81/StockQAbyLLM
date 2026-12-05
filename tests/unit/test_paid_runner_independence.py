@@ -264,4 +264,4 @@ def test_existing_saved_answer_directory_does_not_require_capture_to_still_be_en
         )
     assert _final_answer_diagnostic_policy(tmp_path / "llm_apis.json") is None
     saved = _final_answer_diagnostic_policy(tmp_path / "llm_apis.json", recovery_only=True)
-    assert saved["directory"] == directory and saved["max_final_answer_bytes"] == 1024 * 1024
+    assert saved["directory"] == directory and saved["max_final_answer_bytes"] == 32 * 1024 * 1024

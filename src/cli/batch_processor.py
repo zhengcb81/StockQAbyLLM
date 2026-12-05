@@ -103,7 +103,14 @@ def calculate_questions_to_process(
 
 
 def validate_and_repair_existing_file(
-    output_path: Path, questions: List[str], stock: str, provider_name: str
+    output_path: Path,
+    questions: List[str],
+    stock: str,
+    provider_name: str,
+    *,
+    require_search: bool = False,
+    thinking_enabled: Optional[bool] = None,
+    max_output_tokens: Optional[int] = None,
 ) -> bool:
     """验证并修复现有文件（当所有问题都已存在时）。
 
@@ -117,7 +124,17 @@ def validate_and_repair_existing_file(
         验证是否成功
     """
     try:
-        llm_provider = LLMProvider(provider_name=provider_name, company_name=stock)
+        provider_kwargs: Dict[str, Any] = {
+            "provider_name": provider_name,
+            "company_name": stock,
+        }
+        if require_search:
+            provider_kwargs["require_search"] = True
+        if thinking_enabled is not None:
+            provider_kwargs["thinking_enabled"] = thinking_enabled
+        if max_output_tokens is not None:
+            provider_kwargs["max_output_tokens"] = max_output_tokens
+        llm_provider = LLMProvider(**provider_kwargs)
         answer_generator = AnswerGenerator()
         qa_engine = QAEngine(llm_provider, answer_generator)
 
@@ -179,6 +196,11 @@ def process_single_stock_with_retry(
     override: bool,
     max_retries: int,
     all_questions: List[str],
+    *,
+    require_search: bool = False,
+    question_pack_size: int = 1,
+    thinking_enabled: Optional[bool] = None,
+    max_output_tokens: Optional[int] = None,
 ) -> Tuple[bool, Optional[Exception]]:
     """处理单个股票（带重试机制）。
 
@@ -198,13 +220,31 @@ def process_single_stock_with_retry(
     for retry in range(max_retries):
         try:
             # 初始化 LLM 提供者和 QA 引擎
-            llm_provider = LLMProvider(provider_name=provider_name, company_name=stock)
+            provider_kwargs: Dict[str, Any] = {
+                "provider_name": provider_name,
+                "company_name": stock,
+            }
+            if require_search:
+                provider_kwargs["require_search"] = True
+            if thinking_enabled is not None:
+                provider_kwargs["thinking_enabled"] = thinking_enabled
+            if max_output_tokens is not None:
+                provider_kwargs["max_output_tokens"] = max_output_tokens
+            llm_provider = LLMProvider(**provider_kwargs)
 
             answer_generator = AnswerGenerator()
             qa_engine = QAEngine(llm_provider, answer_generator)
 
             # 处理问题
-            batch_result = qa_engine.process_questions(questions_to_process)
+            if question_pack_size > 1:
+                pack_kwargs: Dict[str, Any] = {"question_pack_size": question_pack_size}
+                if thinking_enabled is not None:
+                    pack_kwargs["thinking_enabled"] = thinking_enabled
+                if max_output_tokens is not None:
+                    pack_kwargs["max_output_tokens"] = max_output_tokens
+                batch_result = qa_engine.process_questions(questions_to_process, **pack_kwargs)
+            else:
+                batch_result = qa_engine.process_questions(questions_to_process)
 
             # 如果存在现有答案且不是覆盖模式，需要合并结果
             if existing_answers and not override:

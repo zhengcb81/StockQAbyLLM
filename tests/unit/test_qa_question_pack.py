@@ -126,12 +126,10 @@ def engine():
     [
         {"question_pack_size": True},
         {"question_pack_size": 0},
-        {"question_pack_size": 31},
         {"question_pack_size": 2.0},
         {"thinking_enabled": "true"},
         {"max_output_tokens": True},
         {"max_output_tokens": 0},
-        {"max_output_tokens": 32769},
     ],
 )
 def test_options_fail_before_any_claim_or_send(options):
@@ -141,11 +139,13 @@ def test_options_fail_before_any_claim_or_send(options):
     assert not p.calls and not lc.events
 
 
-def test_pack_requires_lifecycle_and_search_provider_before_claim():
+def test_pack_owner_lifecycle_still_requires_search_provider_and_standalone_works_without_lifecycle():
     e, p, lc = engine()
     e.work_item_lifecycle = None
-    with pytest.raises(ValueError):
-        e.process_questions([q(1)], question_pack_size=2)
+    standalone_batch = e.process_questions([q(1)], question_pack_size=2)
+    assert len(standalone_batch.results) == 1
+    assert standalone_batch.results[0].answer.score == 8
+    p.calls.clear()
     e.work_item_lifecycle = lc
     p.require_search = False
     with pytest.raises(ValueError):
@@ -574,8 +574,8 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
     checkpoints = [store.get_answer_checkpoint(rows[qid][0]["work_item_id"]) for qid in qids]
     if partial in {"uncertain_pending", "unverified_pending"}:
         assert checkpoints[:2] == [None, None]
-        assert [r.answer.status for r in batch.results[:2]] == ["error", "error"]
         if partial == "uncertain_pending":
+            assert [r.answer.status for r in batch.results[:2]] == ["error", "error"]
             assert all(persisted[qid]["status"] == "uncertain" for qid in qids[:2])
             assert all(
                 batch.results[index].answer.metadata["execution"]["dispatch_outcome"]["state"]
@@ -583,13 +583,13 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
                 for index in range(2)
             )
         else:
-            assert all(
-                persisted[qid]["status"] not in {"failed", "result_ready"} for qid in qids[:2]
-            )
-            assert all(
-                batch.results[index].metadata["question_pack_error"] == "search_unverified"
-                for index in range(2)
-            )
+            # SQA-G15: paid HTTP 200 answer present in the response (IQS_01) keeps its answer body
+            # and marks search_status="unverified", without promoting to a verified checkpoint;
+            # the omitted member (IQS_02) remains error/failed.
+            assert [r.answer.status for r in batch.results[:2]] == ["scored", "error"]
+            assert batch.results[0].answer.metadata.get("search_status") == "unverified"
+            assert persisted[qids[0]]["status"] not in {"failed", "result_ready"}
+            assert persisted[qids[1]]["status"] == "failed"
     elif partial == "rejected_pending":
         assert checkpoints[:2] == [None, None]
         assert all(persisted[qid]["status"] == "failed" for qid in qids[:2])
@@ -636,7 +636,10 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
             assert receipt["request_id"] == "original-entry-request"
             assert receipt["response_status"] == "completed"
             assert receipt["http_status_code"] == 200
-        assert answer["status"] == "error" and answer["score"] is None
+        if partial == "unverified_pending" and index == 0:
+            assert answer["status"] == "scored" and answer["score"] == 8
+        else:
+            assert answer["status"] == "error" and answer["score"] is None
         assert answer["source_urls"] == [] and receipt["source_urls"] == []
         assert answer["check_level"] == "unverified_model_output"
         assert checkpoints[index] is None

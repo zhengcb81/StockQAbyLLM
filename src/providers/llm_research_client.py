@@ -218,36 +218,59 @@ def _usage(payload):
     return observation, usage
 
 
-_RESEARCH_TOOLS_MAX_OUTPUT_TOKENS = 16384
-_RESEARCH_CHAT_ENDPOINTS = frozenset(
+_RESEARCH_TOOLS_MAX_OUTPUT_TOKENS = SEARCH_MAX_OUTPUT_TOKENS
+_DEFAULT_RESEARCH_CHAT_HOSTS = frozenset(
     {
-        ("deepseek", "api.deepseek.com", "/chat/completions", "deepseek-flash"),
-        ("deepseek", "api.deepseek.com", "/v1/chat/completions", "deepseek-flash"),
-        ("mimo", "api.xiaomimimo.com", "/v1/chat/completions", "mimo-v2.6-pro"),
-        ("mimo", "api.xiaomimimo.com", "/v1/chat/completions", "mimo-v2.6-flash"),
+        ("deepseek", "api.deepseek.com"),
+        ("mimo", "api.xiaomimimo.com"),
+        ("mimo", "token-plan-cn.xiaomimimo.com"),
     }
 )
+_RESEARCH_CHAT_PATHS = frozenset({"/chat/completions", "/v1/chat/completions"})
 
 
 def research_channel_capabilities(client):
-    """Describe implemented research protocols without opening a session.
+    """Describe implemented research protocols without hardcoded model-name allowlists.
 
-    Ordinary SDK web search is broader than this conversation adapter. Native
-    final JSON currently uses its MiMo parser; external evidence and function
-    tools use the original, explicitly qualified chat-completions endpoints.
-    This projection grants no permission to send and never changes the client.
+    Official hosts work for any configured model (including newer versions like
+    mimo-v2.7-pro); custom HTTPS gateways qualify when protocol or capabilities
+    are declared in llm_apis.json.
     """
     try:
         endpoint = urlsplit(client.base_url)
-        chat = (
+        model_ok = isinstance(client.model, str) and bool(client.model.strip())
+        declared_protocol = getattr(client, "protocol", None)
+        declared_caps = getattr(client, "capabilities", None) or {}
+        has_declared = bool(declared_protocol or declared_caps)
+        url_ok = (
             endpoint.scheme == "https"
-            and endpoint.netloc == endpoint.hostname
+            and bool(endpoint.hostname)
+            and endpoint.username is None
+            and endpoint.password is None
             and not endpoint.query
             and not endpoint.fragment
-            and (client.provider_name, endpoint.hostname, endpoint.path, client.model)
-            in _RESEARCH_CHAT_ENDPOINTS
+            and (has_declared or endpoint.netloc == endpoint.hostname)
         )
-        native = client.provider_name == "mimo" and bool(client.supports_web_search)
+        if not (model_ok and url_ok):
+            chat = native = False
+        elif has_declared:
+            chat = (
+                declared_protocol in {"chat_completions", "mimo_chat_completions"}
+                or bool(declared_caps.get("tools"))
+                or bool(declared_caps.get("external_final_json"))
+                or endpoint.path in _RESEARCH_CHAT_PATHS
+            )
+            native = bool(client.supports_web_search) and (
+                declared_protocol == "mimo_chat_completions"
+                or bool(declared_caps.get("native_final_json"))
+                or client.provider_name == "mimo"
+            )
+        else:
+            chat = (
+                client.provider_name,
+                endpoint.hostname,
+            ) in _DEFAULT_RESEARCH_CHAT_HOSTS and endpoint.path in _RESEARCH_CHAT_PATHS
+            native = client.provider_name == "mimo" and bool(client.supports_web_search)
     except (TypeError, ValueError):
         chat = native = False
     return dict(
@@ -299,9 +322,6 @@ class ResearchChatSession:
                 session_output_tokens,
                 wall_seconds,
             )
-        ) or (
-            response_channel != "final_json"
-            and max_output_tokens > capabilities["tools_max_output_tokens"]
         ):
             raise ValueError("research_limits_invalid")
         if response_channel == "final_json":
@@ -311,6 +331,8 @@ class ResearchChatSession:
                 validate_search_generation_controls(True, max_output_tokens)
             except ValueError as error:
                 raise ValueError("research_limits_invalid") from error
+        elif response_channel == "tools" and max_output_tokens > _RESEARCH_TOOLS_MAX_OUTPUT_TOKENS:
+            raise ValueError("research_limits_invalid")
         if response_channel not in {"tools", "final_json"}:
             raise ValueError("research_response_channel_invalid")
         if (

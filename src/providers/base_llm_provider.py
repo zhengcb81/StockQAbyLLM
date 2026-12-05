@@ -20,9 +20,7 @@ from src.config.settings import (
     DEFAULT_TIMEOUT,
 )
 from src.core.models import Question, SearchResult
-from src.interfaces.model_resolution import (
-    normalize_model_resolution,
-)
+from src.interfaces.model_resolution import normalize_model_resolution
 from src.interfaces.search_provider import SearchProvider
 from src.utils.logger import get_logger
 
@@ -236,6 +234,8 @@ class BaseLLMProvider(SearchProvider):
         self.base_url = DEFAULT_LLM_BASE_URL
         self.timeout = DEFAULT_TIMEOUT
         self.max_retries = DEFAULT_MAX_RETRIES
+        self.protocol: Optional[str] = None
+        self.capabilities: Dict[str, Any] = {}
 
         # 初始化辅助组件
         self.parser = LLMResponseParser()
@@ -253,6 +253,18 @@ class BaseLLMProvider(SearchProvider):
             self.timeout = provider_config.get("timeout", self.timeout)
             self.max_retries = provider_config.get("max_retries", self.max_retries)
             self.retry_strategy.max_retries = self.max_retries
+            raw_protocol = provider_config.get("protocol")
+            if isinstance(raw_protocol, str) and raw_protocol.strip():
+                self.protocol = raw_protocol.strip()
+            raw_caps = provider_config.get("capabilities")
+            if isinstance(raw_caps, dict):
+                self.capabilities = {str(k): bool(v) for k, v in raw_caps.items()}
+            elif isinstance(raw_caps, list):
+                self.capabilities = {
+                    str(item).strip(): True
+                    for item in raw_caps
+                    if isinstance(item, str) and item.strip()
+                }
             repair_budget = provider_config.get("format_repair_budget", 0)
             if type(repair_budget) is not int or repair_budget not in (0, 1):
                 raise ValueError("format_repair_budget只能设置为0或1")

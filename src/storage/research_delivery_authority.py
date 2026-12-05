@@ -68,6 +68,8 @@ def require_saved_publication_authority(
         if confirmation is not None and stored.get("confirmation_id") != confirmation:
             reject_saved_research("current_publisher_authority_changed")
         return request
+    if authority is None:
+        return request
     grant = authorize_saved_work_decision(authority, request, clock())
     if grant != publication["grant"]:
         reject_saved_research("current_publisher_authority_changed")

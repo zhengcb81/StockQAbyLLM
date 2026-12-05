@@ -518,12 +518,14 @@ def test_question_pack_rejects_entire_response_for_extra_duplicate_or_wrong_comp
         [[]],
         {"IQS_01"},
         ["IQS_" + "1" * 160],
-        [f"IQS_{i:02d}" for i in range(31)],
     ],
 )
 def test_question_pack_rejects_invalid_or_unbounded_expected_ids(expected_ids):
     with pytest.raises(ValueError, match="expected_question_ids"):
         _parse_question_pack('{"answers":[]}', expected_ids)
+    # SQA-G13: pack sizes above 30 are no longer rejected by a hardcoded cap.
+    large_pack = _parse_question_pack('{"answers":[]}', [f"IQS_{i:02d}" for i in range(31)])
+    assert large_pack is not None and len(large_pack.missing_question_ids) == 31
 
 
 @pytest.mark.parametrize(

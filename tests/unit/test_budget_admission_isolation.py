@@ -688,3 +688,59 @@ def test_external_dispatch_uses_its_own_fare_and_current_cash_cap(tmp_path, monk
             begin()
         assert owner.get_quick_scan_budget_status(old["policy_id"])["requests"] == 0
     session.request.assert_not_called()
+
+
+def test_sqa_g11_unpriced_ten_cent_allows_task2_and_raising_max_cost_to_twenty(tmp_path, caplog):
+    """SQA-G11 regression: 1 x $0.10 unpriced attempt still admits task 2 and allows raising max_cost to $20."""
+    import logging
+
+    db = tmp_path / "sqa_g11.sqlite"
+    store = QuickScanWorkStore(db)
+    policy = _policy(max_cost=1.0, max_cost_per_attempt=0.10, max_requests=10)
+    task1 = {"task_id": "task-company-a-1", "task_sha256": "1" * 64}
+    store.reserve_budget_attempt(
+        policy,
+        budget_attempt_id="DISPATCH_task1",
+        route_id="route-a2",
+        provider="provider-a2",
+        model_requested="fixture-a2",
+        quota_group="A",
+        independent_task=task1,
+    )
+    store.record_budget_outcome("DISPATCH_task1", outcome="unknown", http_status_code=None)
+
+    # Raising max_cost to $20 succeeds with a warning while preserving the $0.10 reservation.
+    raised = deepcopy(policy)
+    raised["policy_version"] = "sqa-g11-raised-v2"
+    raised["budget"]["max_cost"] = 20.0
+    with caplog.at_level(logging.WARNING, logger="src.storage.budget_journal"):
+        store.configure_quick_scan_budget(raised)
+    assert any("unreconciled attempt(s) remain" in rec.message for rec in caplog.records)
+
+    # Task 2 executes cleanly under the revised $20 budget.
+    task2 = {"task_id": "task-company-b-2", "task_sha256": "2" * 64}
+    store.reserve_budget_attempt(
+        raised,
+        budget_attempt_id="DISPATCH_task2",
+        route_id="route-b1",
+        provider="provider-b1",
+        model_requested="fixture-b1",
+        quota_group="B",
+        independent_task=task2,
+    )
+    status = store.get_quick_scan_budget_status(policy["policy_id"])
+    assert status["max_cost_micros"] == 20_000_000
+    assert status["reserved_micros"] == 200_000
+    assert status["requests"] == 2
+
+    # SQA-G17 guardrail: task 1 itself MUST NOT be redispatched while uncertain!
+    with pytest.raises(BudgetAdmissionError, match="research_task_outcome_pending"):
+        store.reserve_budget_attempt(
+            raised,
+            budget_attempt_id="DISPATCH_task1_retry",
+            route_id="route-b2",
+            provider="provider-b2",
+            model_requested="fixture-b2",
+            quota_group="B",
+            independent_task=task1,
+        )

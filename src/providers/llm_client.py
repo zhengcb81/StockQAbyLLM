@@ -8,13 +8,11 @@
 import hashlib
 import json
 import math
-import os
 import re
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from pathlib import Path
 from typing import Any, Dict, Optional, Tuple, cast
 from urllib.parse import urlsplit, urlunsplit
 
@@ -69,6 +67,8 @@ class LLMSearchResponse:
     actual_model: Optional[str]
     source_urls: Tuple[str, ...]
     execution_metadata: Dict[str, Any]
+    reasoning_content: Optional[str] = None
+    model_resolution_rejected: bool = False
 
     @property
     def search_verified(self) -> bool:
@@ -115,29 +115,37 @@ class LLMSearchResponse:
             )
         )
 
+    @property
+    def local_request_id(self) -> Optional[str]:
+        value = self.execution_metadata.get("local_request_id")
+        return value if isinstance(value, str) and value else None
+
 
 _CANONICAL_PROVIDER_NAMES = frozenset(
     {"openai", "minimax", "deepseek", "mimo", "anthropic", "glm", "kimi", "doubao"}
 )
-_MIMO_WEB_SEARCH_MODELS = frozenset(
-    {"mimo-v2.6-flash", "mimo-v2.6-pro", "mimo-v2.6-pro-ultraspeed"}
+_SUPPORTED_PROTOCOLS = frozenset(
+    {"responses", "anthropic_messages", "mimo_chat_completions", "chat_completions"}
 )
 
 
-def _configured_minimax_model() -> str:
-    """Read the MiniMax model id from llm_apis.json; env override for fixtures."""
-    override = os.environ.get("MINIMAX_MODEL")
-    if isinstance(override, str) and override.strip():
-        return override.strip()
-    path = Path(__file__).resolve().parents[2] / "llm_apis.json"
-    try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-        model = document["providers"]["minimax"]["model"]
-        if isinstance(model, str) and model.strip():
-            return model.strip()
-    except (OSError, KeyError, TypeError, ValueError):
-        pass
-    return "MiniMax-M3.1-Flash"
+def _normalize_capabilities(value: Any) -> Dict[str, Any]:
+    if isinstance(value, dict):
+        return {str(k): bool(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return {str(item).strip(): True for item in value if isinstance(item, str) and item.strip()}
+    return {}
+
+
+def _infer_gateway_protocol(path: str, configured_provider: Optional[str]) -> str:
+    lower = path.lower()
+    if lower.endswith("/responses") or lower == "/responses":
+        return "responses"
+    if lower.endswith("/messages") or lower == "/messages":
+        return "anthropic_messages"
+    if (configured_provider or "").casefold() == "mimo":
+        return "mimo_chat_completions"
+    return "chat_completions"
 
 
 def _search_endpoint(
@@ -146,46 +154,68 @@ def _search_endpoint(
     configured_provider: Optional[str] = None,
     *,
     external_context_only: bool = False,
+    protocol: Optional[str] = None,
+    capabilities: Any = None,
 ) -> Tuple[str, str, str]:
-    """Resolve one allowlisted search protocol without guessing from provider labels."""
+    """Resolve search/answer endpoint from known hosts or declared llm_apis.json protocol/capabilities."""
+    if not isinstance(model, str) or not model.strip():
+        raise SearchCapabilityUnavailable("web_search requires a non-empty model name")
     try:
         parsed = urlsplit(base_url)
         port = parsed.port
     except (TypeError, ValueError) as exc:
         raise SearchCapabilityUnavailable("web_search requires a valid API URL") from exc
+    declared_protocol = protocol.strip() if isinstance(protocol, str) and protocol.strip() else None
+    declared_caps = _normalize_capabilities(capabilities)
+    has_declared_config = bool(declared_protocol or declared_caps)
     if (
         parsed.scheme != "https"
-        or port not in (None, 443)
+        or not parsed.hostname
+        or (not has_declared_config and port not in (None, 443))
         or parsed.username is not None
         or parsed.password is not None
         or parsed.query
         or parsed.fragment
     ):
-        raise SearchCapabilityUnavailable("web_search requires an allowlisted HTTPS API URL")
+        raise SearchCapabilityUnavailable("web_search requires an HTTPS API URL")
+
+    if declared_protocol is not None and declared_protocol not in _SUPPORTED_PROTOCOLS:
+        raise SearchCapabilityUnavailable(f"unsupported declared protocol: {declared_protocol}")
+
+    if has_declared_config:
+        resolved_protocol = declared_protocol or _infer_gateway_protocol(
+            parsed.path, configured_provider
+        )
+        if not external_context_only and declared_caps and declared_caps.get("web_search") is False:
+            raise SearchCapabilityUnavailable("web_search is disabled by provider capabilities")
+        path = parsed.path or "/"
+        if resolved_protocol == "mimo_chat_completions" and path == "/v1":
+            path = "/v1/chat/completions"
+        elif resolved_protocol == "responses" and path == "/v1/chat/completions":
+            path = "/v1/responses"
+        endpoint = urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+        provider = (
+            configured_provider.strip()
+            if isinstance(configured_provider, str) and configured_provider.strip()
+            else parsed.hostname
+        )
+        return endpoint, provider, resolved_protocol
 
     if parsed.hostname == "api.openai.com":
         if parsed.path not in {"/v1/chat/completions", "/v1/responses"}:
             raise SearchCapabilityUnavailable(
                 "configured OpenAI URL has no supported Responses API path"
             )
-        endpoint, provider, protocol = (
+        endpoint, provider, resolved_protocol = (
             urlunsplit((parsed.scheme, parsed.netloc, "/v1/responses", "", "")),
             "openai",
             "responses",
         )
     elif parsed.hostname in {"api.minimaxi.com", "api.minimax.io"}:
-        allowed_model = _configured_minimax_model()
-        if model != allowed_model:
-            raise SearchCapabilityUnavailable(
-                "MiniMax web_search is allowlisted only for " + allowed_model
-            )
         if parsed.path == "/v1/responses":
-            protocol = "responses"
-        elif (
-            parsed.hostname in {"api.minimaxi.com", "api.minimax.io"}
-            and parsed.path == "/anthropic/v1/messages"
-        ):
-            protocol = "anthropic_messages"
+            resolved_protocol = "responses"
+        elif parsed.path == "/anthropic/v1/messages":
+            resolved_protocol = "anthropic_messages"
         else:
             raise SearchCapabilityUnavailable("MiniMax web_search URL path is not supported")
         endpoint, provider = (
@@ -193,26 +223,25 @@ def _search_endpoint(
             "minimax",
         )
     elif parsed.hostname in {"api.xiaomimimo.com", "token-plan-cn.xiaomimimo.com"}:
-        if model not in _MIMO_WEB_SEARCH_MODELS:
-            raise SearchCapabilityUnavailable(
-                "MiMo web_search is allowlisted only for supported v2.6 models"
-            )
         if parsed.path not in {"/v1", "/v1/chat/completions"}:
             raise SearchCapabilityUnavailable("MiMo web_search URL path is not supported")
-        endpoint, provider, protocol = (
+        endpoint, provider, resolved_protocol = (
             urlunsplit((parsed.scheme, parsed.netloc, "/v1/chat/completions", "", "")),
             "mimo",
             "mimo_chat_completions",
         )
     elif parsed.hostname == "api.deepseek.com" and external_context_only:
-        if parsed.path not in {"/responses", "/v1/responses"}:
+        if parsed.path in {"/responses", "/v1/responses"}:
+            resolved_protocol = "responses"
+        elif parsed.path in {"/chat/completions", "/v1/chat/completions"}:
+            resolved_protocol = "chat_completions"
+        else:
             raise SearchCapabilityUnavailable(
-                "DeepSeek external answer requires a supported Responses path"
+                "DeepSeek external answer requires a supported Responses or Chat path"
             )
-        endpoint, provider, protocol = (
+        endpoint, provider = (
             urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")),
             "deepseek",
-            "responses",
         )
     else:
         raise SearchCapabilityUnavailable("web_search is unavailable on this endpoint")
@@ -222,7 +251,7 @@ def _search_endpoint(
     )
     if canonical_name in _CANONICAL_PROVIDER_NAMES and canonical_name != provider:
         raise SearchCapabilityUnavailable("configured provider does not match the search API host")
-    return endpoint, provider, protocol
+    return endpoint, provider, resolved_protocol
 
 
 def _response_request_id(response: Any) -> Optional[str]:
@@ -292,11 +321,68 @@ def _response_retry_after_seconds(response: Any) -> Optional[float]:
         return None
 
 
+_THINK_BLOCK_RE = re.compile(
+    r"<\s*(think(?:ing)?)\b[^>]*>(.*?)<\s*/\s*\1\s*>",
+    flags=re.IGNORECASE | re.DOTALL,
+)
+_OPEN_THINK_TAG_RE = re.compile(r"<\s*think(?:ing)?\b[^>]*>", flags=re.IGNORECASE)
+_CLOSE_THINK_TAG_RE = re.compile(r"<\s*/\s*think(?:ing)?\s*>", flags=re.IGNORECASE)
+
+
+def _split_reasoning_and_answer(content: str) -> Tuple[str, Optional[str]]:
+    """Strip <think>/<thinking> blocks into reasoning_content while keeping the answer body."""
+    reasoning_parts: list[str] = []
+
+    def _collect(match: re.Match[str]) -> str:
+        inner = match.group(2).strip()
+        if inner:
+            reasoning_parts.append(inner)
+        return ""
+
+    cleaned = _THINK_BLOCK_RE.sub(_collect, content)
+
+    # Handle stray closing </think> without opening tag (reasoning leaked before closing tag).
+    close_match = _CLOSE_THINK_TAG_RE.search(cleaned)
+    if (
+        close_match is not None
+        and _OPEN_THINK_TAG_RE.search(cleaned[: close_match.start()]) is None
+    ):
+        prefix = cleaned[: close_match.start()].strip()
+        suffix = cleaned[close_match.end() :]
+        if prefix:
+            reasoning_parts.append(prefix)
+        cleaned = suffix
+
+    # Handle any remaining unclosed <think> tag without discarding paid answer text.
+    open_match = _OPEN_THINK_TAG_RE.search(cleaned)
+    if open_match is not None:
+        before = cleaned[: open_match.start()].strip()
+        after = cleaned[open_match.end() :].strip()
+        if before:
+            if after:
+                reasoning_parts.append(after)
+            cleaned = before
+        else:
+            brace = after.find("{")
+            if brace >= 0:
+                lead = after[:brace].strip()
+                if lead:
+                    reasoning_parts.append(lead)
+                cleaned = after[brace:]
+            else:
+                if after:
+                    reasoning_parts.append(after)
+                cleaned = ""
+
+    cleaned = _CLOSE_THINK_TAG_RE.sub("", cleaned).strip()
+    reasoning = "\n\n".join(reasoning_parts).strip() or None
+    return cleaned, reasoning
+
+
 def _final_answer_text(content: str) -> str:
-    """Reject reasoning mixed into final text; do not strip it into a plausible answer."""
-    if re.search(r"<\s*/?\s*think(?:ing)?\b", content, flags=re.IGNORECASE):
-        raise ValueError("reasoning marker present in final answer text")
-    return content
+    """Return final answer text with <think>/<thinking> blocks stripped cleanly."""
+    clean, _ = _split_reasoning_and_answer(content)
+    return clean
 
 
 def _parse_search_response(
@@ -306,6 +392,7 @@ def _parse_search_response(
     requested_model: str,
     model_resolution: Any = None,
     response_payload: Any = None,
+    allow_custom_provider: bool = False,
 ) -> LLMSearchResponse:
     """Bind completed search events and source URLs to one provider response."""
     payload = response.json() if response_payload is None else response_payload
@@ -409,34 +496,37 @@ def _parse_search_response(
         protocol="responses",
         observed_search_calls=observed_search_calls,
     )
+    model_allowed = model_resolution_allowed(
+        provider,
+        "responses",
+        requested_model,
+        actual_model,
+        model_resolution,
+        allow_custom_provider=allow_custom_provider,
+    )
+    reasoning_content: Optional[str] = None
     if provider == "minimax":
         # MiniMax's documented Responses example places URLs in the final message
         # after web_search_call, while action.sources may be absent.
         source_urls = tuple(dict.fromkeys(verified_call_urls))
-        content = _final_answer_text("\n".join(post_search_text_parts).strip())
+        content, reasoning_content = _split_reasoning_and_answer(
+            "\n".join(post_search_text_parts).strip()
+        )
         search_verified = bool(
             response_status == "completed"
             and response_id
-            and model_resolution_allowed(
-                provider, "responses", requested_model, actual_model, model_resolution
-            )
+            and model_allowed
             and verified_calls
             and source_urls
             and content
         )
     else:
         source_urls = tuple(dict.fromkeys(verified_call_urls + annotation_urls))
-        content = _final_answer_text("\n".join(text_parts).strip())
+        content, reasoning_content = _split_reasoning_and_answer("\n".join(text_parts).strip())
         search_verified = bool(
-            response_status == "completed"
-            and request_id
-            and response_id
-            and verified_calls
-            and model_resolution_allowed(
-                provider, "responses", requested_model, actual_model, model_resolution
-            )
+            response_status == "completed" and response_id and verified_calls and model_allowed
         )
-    execution_metadata = {
+    execution_metadata: Dict[str, Any] = {
         "provider": provider,
         "search_status": "executed" if search_verified else "unverified",
         "request_id": request_id,
@@ -447,6 +537,8 @@ def _parse_search_response(
         "web_search_calls": search_calls,
         "source_urls": list(source_urls),
     }
+    if request_id is None:
+        execution_metadata["local_request_id"] = str(uuid.uuid4())
     if usage is not None:
         execution_metadata["usage"] = usage
     return LLMSearchResponse(
@@ -456,6 +548,8 @@ def _parse_search_response(
         actual_model=actual_model,
         source_urls=source_urls,
         execution_metadata=execution_metadata,
+        reasoning_content=reasoning_content,
+        model_resolution_rejected=not model_allowed,
     )
 
 
@@ -475,8 +569,10 @@ def _parse_anthropic_search_response(
     response: Any,
     *,
     requested_model: str,
+    provider: str = "minimax",
     model_resolution: Any = None,
     response_payload: Any = None,
+    allow_custom_provider: bool = False,
 ) -> LLMSearchResponse:
     """Bind Anthropic-style server search results to their exact tool-use IDs."""
     payload = response.json() if response_payload is None else response_payload
@@ -559,22 +655,24 @@ def _parse_anthropic_search_response(
 
     request_id = _response_request_id(response)
     source_urls = tuple(dict.fromkeys(url for call in calls for url in call["source_urls"]))
-    content = _final_answer_text("\n".join(answer_parts).strip())
+    content, reasoning_content = _split_reasoning_and_answer("\n".join(answer_parts).strip())
     base_resp_present = "base_resp" in payload
     base_resp = payload.get("base_resp")
     base_resp_status = base_resp.get("status_code") if isinstance(base_resp, dict) else None
     base_resp_ok = not base_resp_present or (
         isinstance(base_resp, dict) and type(base_resp_status) is int and base_resp_status == 0
     )
+    model_allowed = model_resolution_allowed(
+        provider,
+        "anthropic_messages",
+        requested_model,
+        actual_model,
+        model_resolution,
+        allow_custom_provider=allow_custom_provider,
+    )
     search_verified = bool(
         response_id
-        and model_resolution_allowed(
-            "minimax",
-            "anthropic_messages",
-            requested_model,
-            actual_model,
-            model_resolution,
-        )
+        and model_allowed
         and stop_reason == "end_turn"
         and base_resp_ok
         and len(calls) == 1
@@ -587,8 +685,8 @@ def _parse_anthropic_search_response(
         and source_urls
         and content
     )
-    metadata = {
-        "provider": "minimax",
+    metadata: Dict[str, Any] = {
+        "provider": provider,
         "search_status": "executed" if search_verified else "unverified",
         "request_id": request_id,
         "response_id": response_id,
@@ -601,6 +699,8 @@ def _parse_anthropic_search_response(
         "web_search_calls": calls,
         "source_urls": list(source_urls),
     }
+    if request_id is None:
+        metadata["local_request_id"] = str(uuid.uuid4())
     usage = _normalize_provider_usage(
         payload.get("usage"),
         protocol="anthropic_messages",
@@ -615,6 +715,8 @@ def _parse_anthropic_search_response(
         actual_model=actual_model,
         source_urls=source_urls,
         execution_metadata=metadata,
+        reasoning_content=reasoning_content,
+        model_resolution_rejected=not model_allowed,
     )
 
 
@@ -622,8 +724,11 @@ def _parse_mimo_search_response(
     response: Any,
     *,
     requested_model: str,
+    provider: str = "mimo",
+    protocol: str = "mimo_chat_completions",
     model_resolution: Any = None,
     response_payload: Any = None,
+    allow_custom_provider: bool = False,
 ) -> LLMSearchResponse:
     """Normalize MiMo Chat Completions citations as response-bound search evidence."""
     payload = response.json() if response_payload is None else response_payload
@@ -645,7 +750,9 @@ def _parse_mimo_search_response(
     raw_message = choice.get("message")
     message: Dict[str, Any] = raw_message if isinstance(raw_message, dict) else {}
     raw_content = message.get("content")
-    content: str = _final_answer_text(raw_content) if isinstance(raw_content, str) else ""
+    content, reasoning_content = (
+        _split_reasoning_and_answer(raw_content) if isinstance(raw_content, str) else ("", None)
+    )
     finish_reason = (
         choice.get("finish_reason") if isinstance(choice.get("finish_reason"), str) else None
     )
@@ -659,15 +766,17 @@ def _parse_mimo_search_response(
     ]
     source_urls = tuple(_extract_source_urls(citation_annotations))
     request_id = _response_request_id(response)
+    model_allowed = model_resolution_allowed(
+        provider,
+        protocol,
+        requested_model,
+        actual_model,
+        model_resolution,
+        allow_custom_provider=allow_custom_provider,
+    )
     verified = bool(
         response_id
-        and model_resolution_allowed(
-            "mimo",
-            "mimo_chat_completions",
-            requested_model,
-            actual_model,
-            model_resolution,
-        )
+        and model_allowed
         and finish_reason == "stop"
         and content.strip()
         and citation_annotations
@@ -689,8 +798,8 @@ def _parse_mimo_search_response(
         if citation_annotations
         else []
     )
-    metadata = {
-        "provider": "mimo",
+    metadata: Dict[str, Any] = {
+        "provider": provider,
         "search_status": "executed" if verified else "unverified",
         "request_id": request_id,
         "response_id": response_id,
@@ -700,6 +809,8 @@ def _parse_mimo_search_response(
         "web_search_calls": search_calls,
         "source_urls": list(source_urls),
     }
+    if request_id is None:
+        metadata["local_request_id"] = str(uuid.uuid4())
     usage = _normalize_provider_usage(
         payload.get("usage"), protocol="chat_completions", observed_search_calls=None
     )
@@ -712,6 +823,8 @@ def _parse_mimo_search_response(
         actual_model=actual_model,
         source_urls=source_urls,
         execution_metadata=metadata,
+        reasoning_content=reasoning_content,
+        model_resolution_rejected=not model_allowed,
     )
 
 
@@ -723,20 +836,26 @@ def _parse_protocol_search_response(
     requested_model: str,
     model_resolution: Any = None,
     response_payload: Any = None,
+    allow_custom_provider: bool = False,
 ) -> LLMSearchResponse:
     if protocol == "anthropic_messages":
         return _parse_anthropic_search_response(
             response,
             requested_model=requested_model,
+            provider=provider,
             model_resolution=model_resolution,
             response_payload=response_payload,
+            allow_custom_provider=allow_custom_provider,
         )
-    if protocol == "mimo_chat_completions":
+    if protocol in {"mimo_chat_completions", "chat_completions"}:
         return _parse_mimo_search_response(
             response,
             requested_model=requested_model,
+            provider=provider,
+            protocol=protocol,
             model_resolution=model_resolution,
             response_payload=response_payload,
+            allow_custom_provider=allow_custom_provider,
         )
     return _parse_search_response(
         response,
@@ -744,6 +863,7 @@ def _parse_protocol_search_response(
         requested_model=requested_model,
         model_resolution=model_resolution,
         response_payload=response_payload,
+        allow_custom_provider=allow_custom_provider,
     )
 
 
@@ -755,6 +875,7 @@ def _parse_external_answer_response(
     requested_model: str,
     model_resolution: Any,
     response_payload: Any,
+    allow_custom_provider: bool = False,
 ) -> LLMSearchResponse:
     """Retain actual protocol metadata while reading final text without native tools.
 
@@ -768,6 +889,7 @@ def _parse_external_answer_response(
         requested_model=requested_model,
         model_resolution=model_resolution,
         response_payload=response_payload,
+        allow_custom_provider=allow_custom_provider,
     )
     payload = response_payload
     if parsed.execution_metadata.get("web_search_calls"):
@@ -827,8 +949,8 @@ def _parse_external_answer_response(
         ):
             raise ValueError("external-only response contains an unrequested tool")
         parts.append(message["content"])
-    content = _final_answer_text("\n".join(parts).strip())
-    if not content or not parsed.response_id or not parsed.request_id:
+    content, reasoning_content = _split_reasoning_and_answer("\n".join(parts).strip())
+    if not content or not parsed.response_id:
         raise ValueError("external answer has no complete response identity/text")
     usage = _normalize_provider_usage(
         payload.get("usage"),
@@ -836,9 +958,16 @@ def _parse_external_answer_response(
         observed_search_calls=0,
     )
     metadata = dict(parsed.execution_metadata)
+    if parsed.request_id is None and "local_request_id" not in metadata:
+        metadata["local_request_id"] = str(uuid.uuid4())
     if usage is not None:
         metadata["usage"] = usage
-    return replace(parsed, content=content, execution_metadata=metadata)
+    return replace(
+        parsed,
+        content=content,
+        execution_metadata=metadata,
+        reasoning_content=reasoning_content or parsed.reasoning_content,
+    )
 
 
 def _canonical_http_json(response: Any) -> Tuple[Any, str, str]:
@@ -1071,6 +1200,8 @@ def _with_attempt_receipt(
     model_resolution: Any,
 ) -> LLMSearchResponse:
     metadata = dict(parsed.execution_metadata)
+    if parsed.request_id is None:
+        metadata["local_request_id"] = attempt_id
     metadata.update(
         {
             "http_status_code": _response_status_code(response),
@@ -1120,6 +1251,8 @@ def _with_attempt_receipt(
         actual_model=parsed.actual_model,
         source_urls=parsed.source_urls,
         execution_metadata=metadata,
+        reasoning_content=parsed.reasoning_content,
+        model_resolution_rejected=parsed.model_resolution_rejected,
     )
 
 
@@ -1311,7 +1444,7 @@ def _search_request_headers(api_key: str, protocol: str) -> Dict[str, str]:
 
 # This is an application-side bound for an explicit experimental request, not
 # a claimed provider maximum. Callers must reserve the corresponding budget.
-_SEARCH_MAX_OUTPUT_TOKENS = 32768
+_SEARCH_MAX_OUTPUT_TOKENS = 1_000_000
 
 
 def _validate_search_generation_controls(
@@ -1320,10 +1453,9 @@ def _validate_search_generation_controls(
     if thinking_enabled is not None and type(thinking_enabled) is not bool:
         raise ValueError("thinking_enabled must be a boolean or None")
     if max_output_tokens is not None and (
-        type(max_output_tokens) is not int
-        or not 1 <= max_output_tokens <= _SEARCH_MAX_OUTPUT_TOKENS
+        type(max_output_tokens) is not int or max_output_tokens < 1
     ):
-        raise ValueError("max_output_tokens must be an integer from 1 through 32768 or None")
+        raise ValueError("max_output_tokens must be a positive integer or None")
 
 
 def _request_generation_metadata(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -1353,23 +1485,31 @@ def _search_request_payload(
     *,
     thinking_enabled: Optional[bool] = None,
     max_output_tokens: Optional[int] = None,
+    capabilities: Any = None,
 ) -> Dict[str, Any]:
-    """Preserve legacy defaults unless explicit, protocol-verified controls are set."""
+    """Build search/answer request payload according to protocol and declared capabilities."""
     _validate_search_generation_controls(thinking_enabled, max_output_tokens)
+    caps = _normalize_capabilities(capabilities)
     if thinking_enabled is not None and not (
-        protocol in {"anthropic_messages", "mimo_chat_completions"}
+        protocol in {"anthropic_messages", "mimo_chat_completions", "chat_completions"}
         or (provider == "deepseek" and thinking_enabled is True)
+        or caps.get("thinking") is True
     ):
         raise SearchCapabilityUnavailable(
             "explicit thinking control is not verified for this provider/protocol; "
-            "MiniMax thinking requires its Anthropic Messages route"
+            "MiniMax thinking requires its Anthropic Messages route or declared capabilities"
         )
-    if provider == "minimax" and protocol == "responses" and max_output_tokens is not None:
+    if (
+        provider == "minimax"
+        and protocol == "responses"
+        and max_output_tokens is not None
+        and not caps.get("max_output_tokens")
+    ):
         raise SearchCapabilityUnavailable(
             "explicit output token control is not verified for MiniMax Responses; "
-            "use its Anthropic Messages route"
+            "use its Anthropic Messages route or declare max_output_tokens capability"
         )
-    if provider == "deepseek":
+    if provider == "deepseek" and protocol == "responses":
         # Official Responses text route; native web_search is not supported.
         # Reasoning remains enabled but only final assistant text is retained.
         return {
@@ -1388,8 +1528,6 @@ def _search_request_payload(
             "system": system_prompt,
             "messages": [{"role": "user", "content": prompt}],
             "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1}],
-            # Official Messages API ToolChoice supports only auto/none; forcing a
-            # named tool is not part of the contract (Q02 official-API conformance).
             "tool_choice": {"type": "auto"},
         }
         if thinking_enabled is not None:
@@ -1415,18 +1553,30 @@ def _search_request_payload(
             "max_completion_tokens": (2048 if max_output_tokens is None else max_output_tokens),
             "thinking": {"type": "enabled" if thinking_enabled else "disabled"},
         }
+    if protocol == "chat_completions":
+        chat_payload: Dict[str, Any] = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt},
+            ],
+            "stream": False,
+            "max_tokens": (MAX_TOKENS if max_output_tokens is None else max_output_tokens),
+        }
+        if thinking_enabled is not None:
+            chat_payload["thinking"] = {"type": "enabled" if thinking_enabled else "disabled"}
+        return chat_payload
     if provider == "minimax":
-        # Server Tools Responses shape plus the official `instructions` field for
-        # system text (Q02). Merging the Chinese system line into `input` empirically
-        # suppressed web_search invocation (3/3 zero-search live+probe runs vs 4/4
-        # searching without it); keep input purely English task text.
-        return {
+        minimax_payload: Dict[str, Any] = {
             "model": model,
             "instructions": system_prompt,
             "input": prompt,
             "tools": [{"type": "web_search"}],
         }
-    return {
+        if max_output_tokens is not None:
+            minimax_payload["max_output_tokens"] = max_output_tokens
+        return minimax_payload
+    responses_payload: Dict[str, Any] = {
         "model": model,
         "instructions": system_prompt,
         "input": prompt,
@@ -1436,6 +1586,9 @@ def _search_request_payload(
         "max_output_tokens": (MAX_TOKENS if max_output_tokens is None else max_output_tokens),
         "store": False,
     }
+    if thinking_enabled is not None:
+        responses_payload["reasoning"] = {"effort": "high" if thinking_enabled else "none"}
+    return responses_payload
 
 
 class LLMClient:
@@ -1449,6 +1602,8 @@ class LLMClient:
         timeout: float = DEFAULT_TIMEOUT,
         provider_name: Optional[str] = None,
         model_resolution: Any = None,
+        protocol: Optional[str] = None,
+        capabilities: Any = None,
     ):
         self.api_key = api_key
         self.model = model
@@ -1456,11 +1611,19 @@ class LLMClient:
         self.timeout = timeout
         self.provider_name = provider_name
         self.model_resolution = normalize_model_resolution(model_resolution)
+        self.protocol = protocol.strip() if isinstance(protocol, str) and protocol.strip() else None
+        self.capabilities = _normalize_capabilities(capabilities)
 
     @property
     def supports_web_search(self) -> bool:
         try:
-            _search_endpoint(self.base_url, self.model, self.provider_name)
+            _search_endpoint(
+                self.base_url,
+                self.model,
+                self.provider_name,
+                protocol=self.protocol,
+                capabilities=self.capabilities,
+            )
             return True
         except SearchCapabilityUnavailable:
             return False
@@ -1469,8 +1632,18 @@ class LLMClient:
     def supports_search_json_mode(self) -> bool:
         """Official JSON syntax mode; not proof of schema validity or search execution."""
         try:
-            _, provider, protocol = _search_endpoint(self.base_url, self.model, self.provider_name)
-            return provider == "mimo" and protocol == "mimo_chat_completions"
+            _, provider, protocol = _search_endpoint(
+                self.base_url,
+                self.model,
+                self.provider_name,
+                protocol=self.protocol,
+                capabilities=self.capabilities,
+            )
+            return (
+                (provider == "mimo" and protocol == "mimo_chat_completions")
+                or protocol == "chat_completions"
+                or self.capabilities.get("json_mode") is True
+            )
         except SearchCapabilityUnavailable:
             return False
 
@@ -1478,8 +1651,12 @@ class LLMClient:
         self,
         prompt: str,
         system_prompt: str = "你是一位专业的投资分析师，擅长分析公司的投资价值。",
+        *,
+        thinking_enabled: Optional[bool] = None,
+        max_output_tokens: Optional[int] = None,
     ) -> str:
         """发送同步请求。"""
+        _validate_search_generation_controls(thinking_enabled, max_output_tokens)
         session = http_client_manager.get_sync_session()
 
         headers = {
@@ -1487,15 +1664,17 @@ class LLMClient:
             "Content-Type": "application/json",
         }
 
-        data = {
+        data: Dict[str, Any] = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": prompt},
             ],
             "temperature": TEMPERATURE,
-            "max_tokens": MAX_TOKENS,
+            "max_tokens": MAX_TOKENS if max_output_tokens is None else max_output_tokens,
         }
+        if thinking_enabled is not None:
+            data["thinking"] = {"type": "enabled" if thinking_enabled else "disabled"}
 
         logger.debug("发送请求到 %s (模型: %s)", self.base_url, self.model)
 
@@ -1529,6 +1708,8 @@ class LLMClient:
             requested_model,
             self.provider_name,
             external_context_only=external_mode == "external_context_only",
+            protocol=self.protocol,
+            capabilities=self.capabilities,
         )
         data = _search_request_payload(
             prompt,
@@ -1538,11 +1719,16 @@ class LLMClient:
             protocol,
             thinking_enabled=thinking_enabled,
             max_output_tokens=max_output_tokens,
+            capabilities=self.capabilities,
         )
         if json_mode:
-            if provider != "mimo" or protocol != "mimo_chat_completions":
+            if not (
+                (provider == "mimo" and protocol == "mimo_chat_completions")
+                or protocol == "chat_completions"
+                or self.capabilities.get("json_mode") is True
+            ):
                 raise SearchCapabilityUnavailable(
-                    "JSON mode is only verified for the native MiMo chat route"
+                    "JSON mode is only verified for chat-completions or json_mode-capable routes"
                 )
             data["response_format"] = {"type": "json_object"}
         if external_mode == "external_context_only":
@@ -1612,6 +1798,7 @@ class LLMClient:
                 requested_model=requested_model,
                 model_resolution=resolution,
                 response_payload=response_payload,
+                allow_custom_provider=bool(self.protocol or self.capabilities),
             )
             if research_final_json:
                 if self.api_key and self.api_key in parsed.content:
@@ -1696,6 +1883,8 @@ class AsyncLLMClient:
         timeout: float = DEFAULT_TIMEOUT,
         provider_name: Optional[str] = None,
         model_resolution: Any = None,
+        protocol: Optional[str] = None,
+        capabilities: Any = None,
     ):
         self.api_key = api_key
         self.model = model
@@ -1703,11 +1892,19 @@ class AsyncLLMClient:
         self.timeout = timeout
         self.provider_name = provider_name
         self.model_resolution = normalize_model_resolution(model_resolution)
+        self.protocol = protocol.strip() if isinstance(protocol, str) and protocol.strip() else None
+        self.capabilities = _normalize_capabilities(capabilities)
 
     @property
     def supports_web_search(self) -> bool:
         try:
-            _search_endpoint(self.base_url, self.model, self.provider_name)
+            _search_endpoint(
+                self.base_url,
+                self.model,
+                self.provider_name,
+                protocol=self.protocol,
+                capabilities=self.capabilities,
+            )
             return True
         except SearchCapabilityUnavailable:
             return False
@@ -1769,6 +1966,8 @@ class AsyncLLMClient:
             requested_model,
             self.provider_name,
             external_context_only=external_mode == "external_context_only",
+            protocol=self.protocol,
+            capabilities=self.capabilities,
         )
         data = _search_request_payload(
             prompt,
@@ -1778,11 +1977,16 @@ class AsyncLLMClient:
             protocol,
             thinking_enabled=thinking_enabled,
             max_output_tokens=max_output_tokens,
+            capabilities=self.capabilities,
         )
         if json_mode:
-            if provider != "mimo" or protocol != "mimo_chat_completions":
+            if not (
+                (provider == "mimo" and protocol == "mimo_chat_completions")
+                or protocol == "chat_completions"
+                or self.capabilities.get("json_mode") is True
+            ):
                 raise SearchCapabilityUnavailable(
-                    "JSON mode is only verified for the native MiMo chat route"
+                    "JSON mode is only verified for chat-completions or json_mode-capable routes"
                 )
             data["response_format"] = {"type": "json_object"}
         if external_mode == "external_context_only":
@@ -1852,6 +2056,7 @@ class AsyncLLMClient:
                 requested_model=requested_model,
                 model_resolution=resolution,
                 response_payload=response_payload,
+                allow_custom_provider=bool(self.protocol or self.capabilities),
             )
         except Exception as error:
             receipt = _failed_attempt_receipt(

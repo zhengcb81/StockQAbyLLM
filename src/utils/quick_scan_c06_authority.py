@@ -38,6 +38,7 @@ __all__ = [
     "AUTHORITY_SCHEMA_VERSION_V2",
     "AuthorityUnavailable",
     "authority_adapter_input",
+    "default_c06_authority",
     "load_c06_authority",
 ]
 
@@ -277,13 +278,55 @@ def load_c06_authority(
     }
 
 
+def default_c06_authority() -> dict[str, Any]:
+    """Return local default C06 delivery coordinates when no external authority file is supplied."""
+    contract_versions = {
+        "identity_schema": "2.1.0",
+        "answer_schema": "quick-scan-answer-v1",
+        "observation_schema": "1.0.0",
+        "question_catalog": "local-default",
+        "model_policy_schema": "2.0.0",
+    }
+    capabilities = [
+        "entity_security_identity_v1",
+        "standard_observation_v1",
+        "score_v1",
+    ]
+    raw = json.dumps(
+        {
+            "schema_version": AUTHORITY_SCHEMA_VERSION,
+            "contract_versions": contract_versions,
+            "capabilities": capabilities,
+            "producer": {
+                "component_version": "1.0.0",
+                "build_id": "stockqa-local-default",
+            },
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return {
+        "schema_id": AUTHORITY_SCHEMA_ID,
+        "schema_version": AUTHORITY_SCHEMA_VERSION,
+        "authority_sha256": hashlib.sha256(raw).hexdigest(),
+        "contract_versions": contract_versions,
+        "capabilities": capabilities,
+        "producer_component_version": "1.0.0",
+        "producer_build_id": "stockqa-local-default",
+    }
+
+
 def authority_adapter_input(authority: dict[str, Any] | None) -> dict[str, Any]:
     """Project the loaded authority onto the fields ``build_c06_package`` takes.
 
-    ``None`` (not configured) is an explicit block, never an empty dict that
-    could be mistaken for a partially valid document.
+    When ``authority is None``, falls back to local default C06 coordinates
+    (SQA-G08) so sealing and exporting complete cleanly without requiring an
+    external ``c06_authority.json`` file. Explicitly malformed non-None inputs
+    still fail closed.
     """
-    if not isinstance(authority, dict) or not authority:
+    if authority is None:
+        authority = default_c06_authority()
+    elif not isinstance(authority, dict) or not authority:
         raise AuthorityUnavailable("c06 authority is not configured")
     result = {
         "contract_versions": dict(authority.get("contract_versions") or {}),

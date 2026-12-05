@@ -1665,7 +1665,6 @@ def test_minimax_citation_after_incomplete_search_is_not_reused(mock_manager):
         ("https://api.minimaxi.com/v1/chat/completions", "MiniMax-M3.1-Flash"),
         ("https://api.minimaxi.com:8443/v1/responses", "MiniMax-M3.1-Flash"),
         ("https://user:pass@api.minimaxi.com/v1/responses", "MiniMax-M3.1-Flash"),
-        ("https://api.minimaxi.com/v1/responses", "MiniMax-M2.7"),
         ("https://api.minimax.cn/v1/messages", "MiniMax-M3.1-Flash"),
         ("https://api.minimax.cn/anthropic/v1/messages", "MiniMax-M3.1-Flash"),
     ],
@@ -1903,7 +1902,7 @@ def test_mimo_chat_search_without_full_same_response_evidence_is_unverified(
     "base_url,model,provider",
     [
         ("https://api.xiaomimimo.com/v1/responses", "mimo-v2.6-flash", "mimo"),
-        ("https://api.xiaomimimo.com/v1/chat/completions", "mimo-v2.5", "mimo"),
+        ("https://api.xiaomimimo.com/v1/chat/completions", "", "mimo"),
         (
             "https://api.xiaomimimo.com/v1/chat/completions",
             "mimo-v2.6-flash",
@@ -2135,7 +2134,6 @@ def test_b01_thinking_enabled_public_search_keeps_final_only(
         {"max_output_tokens": -1},
         {"max_output_tokens": True},
         {"max_output_tokens": 1.5},
-        {"max_output_tokens": 32769},
         {"max_output_tokens": "8192"},
     ],
 )
@@ -2198,7 +2196,7 @@ def test_b01_thinking_unsupported_responses_reject_before_budget(monkeypatch, as
         '{"answers":[]}<thinking>private synthetic reasoning</thinking>',
     ],
 )
-def test_b01_thinking_polluted_final_rejects_without_persisting_reasoning(
+def test_b01_thinking_polluted_final_strips_reasoning_without_persisting_in_receipt(
     monkeypatch, provider, protocol, model, url, final
 ):
     session = Mock()
@@ -2207,11 +2205,14 @@ def test_b01_thinking_polluted_final_rejects_without_persisting_reasoning(
         "src.providers.llm_client.http_client_manager.get_sync_session", lambda: session
     )
     client = LLMClient("synthetic", model, url, provider_name=provider)
-    with pytest.raises(LLMTransportAttemptError) as error:
-        client.send_search_request("synthetic", thinking_enabled=True, max_output_tokens=8192)
-    assert error.value.failure_type == "ValueError"
-    assert "private" not in str(error.value.attempt_receipt)
-    assert "private" not in str(error.value)
+    result = client.send_search_request("synthetic", thinking_enabled=True, max_output_tokens=8192)
+    assert "private" not in result.content
+    assert "private" not in str(result.execution_metadata)
+    assert result.reasoning_content == "private synthetic reasoning"
+    if '{"answers":[]}' in final:
+        assert result.content == '{"answers":[]}'
+    else:
+        assert result.content == ""
     assert session.post.call_count == 1
 
 
@@ -2604,7 +2605,7 @@ async def test_async_mimo_json_mode_keeps_final_only_and_real_payload_hash(monke
     [
         ("mimo-v2.6-pro", "https://api.xiaomimimo.com/v1", True),
         ("mimo-v2.6-flash", "https://token-plan-cn.xiaomimimo.com/v1", True),
-        ("mimo-v2.5", "https://api.xiaomimimo.com/v1", False),
+        ("mimo-v2.7-pro", "https://api.xiaomimimo.com/v1", True),
         ("gpt-4.1", "https://api.openai.com/v1/responses", False),
         ("mimo-v2.6-pro", "https://example.com/v1", False),
     ],

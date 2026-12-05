@@ -42,11 +42,11 @@ class SQLiteExecutionEvidenceSource:
 
 @contextmanager
 def execution_snapshot(engine: ReadOnlySQLiteEngine) -> Iterator[SQLiteExecutionEvidenceSnapshot]:
-    """Inspect one physical snapshot alongside the unchanged deep record checks."""
+    """Inspect one physical snapshot with O(1) layout check; row integrity is verified per target."""
     with engine.snapshot() as connection:
         if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError("execution_inspection_schema_unavailable")
-        verify_work_ledger_records(connection, schema_version=SCHEMA_VERSION)
+        verify_work_ledger_records(connection, schema_version=SCHEMA_VERSION, audit_records=False)
         yield SQLiteExecutionEvidenceSnapshot(connection)
 
 

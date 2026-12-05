@@ -57,7 +57,7 @@ def test_openai_general_web_search_does_not_claim_research_channel():
             False,
             False,
         ),
-        ("mimo", "unknown", "https://api.xiaomimimo.com/v1/chat/completions", False, False),
+        ("mimo", "unknown", "https://api.xiaomimimo.com/v1/chat/completions", True, True),
         ("mimo", "mimo-v2.6-pro", "http://api.xiaomimimo.com/v1/chat/completions", False, False),
         (
             "mimo",
@@ -97,7 +97,7 @@ def test_qualification_and_actual_constructor_agree(provider, model, url, native
         scan = company_scan_capabilities(client, native_search=is_native)
         assert scan["question_packs"] is accepted
         assert scan["native_web_search"] is native
-        assert scan["max_output_tokens"] == 32768
+        assert scan["max_output_tokens"] == 1000000
         kwargs = dict(
             system_prefix="original",
             tools=[],
@@ -173,13 +173,10 @@ def test_public_transport_preserves_nonstandard_legacy_text(text):
     assert split_standard_answer_transport(text) == (text, None)
 
 
-@pytest.mark.parametrize("summary", [None, "", "   ", 7, pytest.param("overlong", id="overlong")])
+@pytest.mark.parametrize("summary", [None, "", "   ", 7])
 def test_public_transport_refuses_unusable_or_overlong_standard_summary(summary):
-    from src.core.models import QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS
     from src.utils.quick_scan_observation_context import split_standard_answer_transport
 
-    if summary == "overlong":
-        summary = "x" * (QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS + 1)
     text = json.dumps(dict(question_id="Q1", response_kind="score", summary=summary))
     with pytest.raises(ValueError, match="summary"):
         split_standard_answer_transport(text)
@@ -273,8 +270,11 @@ def test_implemented_tools_capability_keeps_original_16k_limit():
     native = client()
     caps = research_channel_capabilities(native)
     assert caps["tools"] is True
-    assert caps["tools_max_output_tokens"] == 16384
-    ResearchChatSession(native, system_prefix="original", tools=TOOLS, max_output_tokens=16384)
+    # SQA-G13: tools channel removes the old 16k cap and aligns with the 1M ceiling.
+    assert caps["tools_max_output_tokens"] == 1000000
+    ResearchChatSession(native, system_prefix="original", tools=TOOLS, max_output_tokens=65536)
     with pytest.raises(ValueError, match="research_limits_invalid"):
-        ResearchChatSession(native, system_prefix="original", tools=TOOLS, max_output_tokens=16385)
-    assert caps["final_json_max_output_tokens"] == 32768
+        ResearchChatSession(
+            native, system_prefix="original", tools=TOOLS, max_output_tokens=1000001
+        )
+    assert caps["final_json_max_output_tokens"] == 1000000

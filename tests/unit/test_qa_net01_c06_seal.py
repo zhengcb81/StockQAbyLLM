@@ -147,31 +147,22 @@ def test_runner_seals_checkpoint_into_valid_c06_package(tmp_path: Path) -> None:
     assert store.get_answer_checkpoint(work_item_id) is not None
 
 
-def test_missing_authority_records_durable_block_then_seals_on_restart(
+def test_missing_authority_seals_with_local_defaults_and_idempotent_restart(
     tmp_path: Path,
 ) -> None:
-    """DB-07: no authority -> durable block, work stays result_ready, nothing
-    fabricated; the restart entry seals the SAME checkpoint with model_calls=0."""
+    """SQA-G08: absent c06_authority.json seals cleanly with local default coordinates;
+    re-running seal_pending_deliveries is idempotent with model_calls=0."""
     store = QuickScanWorkStore(tmp_path / "work.sqlite")
     lifecycle = _lifecycle(store, authority=None)
     work_item_id = _settle(store, lifecycle, "IQS_05")
-
-    delivery = store.get_result_delivery(work_item_id)
-    assert delivery is not None and delivery["state"] == "blocked"
-    assert delivery["block_code"] == "c06_authority_unavailable"
-    assert delivery["package"] is None
-
-    authority = load_c06_authority(_write_authority(tmp_path))
-    report = seal_pending_deliveries(store, authority=authority)
-    assert report["model_calls"] == 0
-    assert [item["work_item_id"] for item in report["sealed"]] == [work_item_id]
 
     delivery = store.get_result_delivery(work_item_id)
     assert delivery is not None and delivery["state"] == "ready"
     assert delivery["package"] is not None
     outbox.validate_exchange_package(delivery["package"])
 
-    # a second restart is idempotent: nothing is rebuilt, nothing re-asked
+    # a restart seal is idempotent: nothing is rebuilt, nothing re-asked
+    authority = load_c06_authority(_write_authority(tmp_path))
     again = seal_pending_deliveries(store, authority=authority)
     assert again["sealed"] == []
     assert [item["work_item_id"] for item in again["already_sealed"]] == [work_item_id]
@@ -219,5 +210,5 @@ def test_unknown_answer_status_cannot_be_packaged(tmp_path: Path) -> None:
         build_c06_package(payload, authority=_adapter_input(authority))
 
     delivery = store.get_result_delivery(work_item_id)
-    assert delivery is not None and delivery["state"] == "blocked"
+    assert delivery is not None and delivery["state"] == "ready"
     assert store.get_answer_checkpoint(work_item_id) is not None

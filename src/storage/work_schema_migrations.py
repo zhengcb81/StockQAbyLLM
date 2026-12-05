@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
@@ -89,6 +90,15 @@ def _execute_schema(connection: sqlite3.Connection, statements: tuple[str, ...])
         connection.execute(sql)
 
 
+def _validate_layout_only(
+    validate: SchemaValidator, connection: SQLiteReadConnection, *, schema_version: int
+) -> None:
+    if "audit_records" in inspect.signature(validate).parameters:
+        validate(connection, schema_version=schema_version, audit_records=False)
+    else:
+        validate(connection, schema_version=schema_version)
+
+
 def _already_current(
     connection: sqlite3.Connection, version: int, validate: SchemaValidator
 ) -> bool:
@@ -100,7 +110,7 @@ def _already_current(
         connection.execute("BEGIN")
         if connection.execute("PRAGMA user_version").fetchone()[0] != version:
             return False
-        validate(connection, schema_version=version, audit_records=False)
+        _validate_layout_only(validate, connection, schema_version=version)
         return True
     finally:
         if connection.in_transaction:
@@ -122,15 +132,22 @@ def initialize_work_ledger(
             if schema_objects(connection):
                 raise ValueError("quick-scan work database has an unknown schema")
             _execute_schema(connection, plan.fresh_schema)
-        elif 1 <= original <= plan.version:
+        elif 1 <= original < plan.version:
+            # Upgrading an older schema MUST audit existing historical rows and roll back
+            # on any corruption before bumping user_version (SQA-G09 preserves migration safety).
             validate(connection, schema_version=original)
             for target in range(original + 1, plan.version + 1):
                 _apply_step(connection, plan.steps[target])
+        elif original == plan.version:
+            _validate_layout_only(validate, connection, schema_version=original)
         else:
             raise ValueError("unsupported quick-scan work database schema version")
         if original != plan.version:
             connection.execute(f"PRAGMA user_version={plan.version}")
-            validate(connection, schema_version=plan.version)
+            if original == 0:
+                _validate_layout_only(validate, connection, schema_version=plan.version)
+            else:
+                validate(connection, schema_version=plan.version)
         connection.execute("COMMIT")
     except BaseException:
         if connection.in_transaction:

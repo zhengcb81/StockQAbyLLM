@@ -53,6 +53,7 @@ class CheckpointRecovery:
 
     recovery_only: Callable[[], bool]
     require_current: Callable[[], None]
+    allow_sqlite_direct: bool = False
 
 
 class AnswerCheckpointWriter:
@@ -244,7 +245,16 @@ class AnswerCheckpointWriter:
                     and attempt_for_recovery is not None
                     and attempt_for_recovery["phase"] == "response_available"
                 )
-                if attempt_for_recovery is None or not (
+                if recovery.allow_sqlite_direct:
+                    if (
+                        attempt_for_recovery is None
+                        or item["status"] not in {"leased", "failed"}
+                        or attempt_for_recovery["phase"] != "response_available"
+                    ):
+                        raise WorkConflictError(
+                            "received_checkpoint_original_failed_member_required"
+                        )
+                elif attempt_for_recovery is None or not (
                     recovering_leased_response
                     or terminal_received_failure(
                         connection, item, attempt_for_recovery, "answer_validation_rejected"
@@ -263,14 +273,17 @@ class AnswerCheckpointWriter:
                     ),
                 ).fetchone():
                     raise WorkConflictError("received_checkpoint_later_generation_exists")
-                physical = derive_original_physical_receipt(connection, item, attempt_for_recovery)
-                if (
-                    physical["receipt_sha256"] != receipt_sha256
-                    or physical["response_status"] != "completed"
-                    or physical["lease_token"] != lease.lease_token
-                    or physical["lease_epoch"] != lease.lease_epoch
-                ):
-                    raise WorkConflictError("received_checkpoint_original_response_mismatch")
+                if not recovery.allow_sqlite_direct:
+                    physical = derive_original_physical_receipt(
+                        connection, item, attempt_for_recovery
+                    )
+                    if (
+                        physical["receipt_sha256"] != receipt_sha256
+                        or physical["response_status"] != "completed"
+                        or physical["lease_token"] != lease.lease_token
+                        or physical["lease_epoch"] != lease.lease_epoch
+                    ):
+                        raise WorkConflictError("received_checkpoint_original_response_mismatch")
                 recovery.require_current()
             else:
                 assert_work_lease(item, lease, now)

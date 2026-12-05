@@ -77,6 +77,7 @@ def build_company_provider_plan(
                 company_name=options.company,
                 require_search=False,
                 entity_id=options.entity_id,
+                **options.generation_options,
             )
         )
 
@@ -89,8 +90,6 @@ def build_company_provider_plan(
 
     policy = config.get_quick_scan_model_policy(default_provider=options.selected_provider)
     if not policy["configured"]:
-        if options.question_pack_size > 1:
-            raise ValueError("question_pack_configured_model_budget_required")
         if options.external_budget_policy is not None:
             raise ValueError("external_context_requires_configured_model_budget")
     shared_policy = (

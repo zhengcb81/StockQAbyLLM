@@ -57,6 +57,8 @@ class AsyncLLMProvider(BaseLLMProvider):
             timeout=self.timeout,
             provider_name=self.provider_name,
             model_resolution=self.model_resolution,
+            protocol=self.protocol,
+            capabilities=self.capabilities,
         )
 
     @staticmethod
@@ -70,15 +72,10 @@ class AsyncLLMProvider(BaseLLMProvider):
             if not isinstance(candidate, dict):
                 continue
             provider = candidate.get("provider")
-            if not isinstance(provider, str) or provider not in {
-                "openai",
-                "minimax",
-                "mimo",
-                "deepseek",
-            }:
+            if not isinstance(provider, str) or not provider.strip():
                 continue
             if candidate.get("response_id") or type(candidate.get("http_status_code")) is int:
-                return provider
+                return provider.strip()
         return None
 
     def search(self, query: str) -> List[SearchResult]:
@@ -248,15 +245,22 @@ class AsyncLLMProvider(BaseLLMProvider):
             if self.require_search:
                 with bind_quick_scan_format_repair():
                     response = await self.client.send_search_request_async(repair_prompt)
-                repair_metadata = response.execution_metadata
+                repair_metadata = dict(response.execution_metadata)
                 if not response.search_verified:
-                    metadata = self._merge_format_repair_metadata(
-                        initial_metadata, repair_metadata, status="unverified"
-                    )
-                    return (
-                        ParsedLLMAnswer(None, "格式修复响应未通过联网搜索执行验证。", "unknown"),
-                        metadata,
-                    )
+                    repair_metadata["search_status"] = "unverified"
+                    if (
+                        getattr(response, "model_resolution_rejected", False) is True
+                        or not response.content.strip()
+                    ):
+                        metadata = self._merge_format_repair_metadata(
+                            initial_metadata, repair_metadata, status="unverified"
+                        )
+                        return (
+                            ParsedLLMAnswer(
+                                None, "格式修复响应未通过联网搜索执行验证。", "unknown"
+                            ),
+                            metadata,
+                        )
                 repaired_content = response.content
             else:
                 repaired_content = await self.client.send_request_async(repair_prompt)
@@ -348,21 +352,32 @@ class AsyncLLMProvider(BaseLLMProvider):
                 execution_metadata: Dict[str, Any] = {}
                 if self.require_search:
                     search_response = await self.client.send_search_request_async(prompt)
-                    execution_metadata = search_response.execution_metadata
+                    execution_metadata = dict(search_response.execution_metadata)
                     if transport_attempts:
                         execution_metadata = self._prepend_attempt_history(
                             execution_metadata, transport_attempts
                         )
-                    if not search_response.search_verified:
-                        return (
-                            ParsedLLMAnswer(
-                                None,
-                                "无法验证本次请求实际完成了联网搜索及来源返回。",
-                                "insufficient_evidence",
-                            ),
-                            execution_metadata,
-                        )
                     content = search_response.content
+                    if not search_response.search_verified:
+                        execution_metadata["search_status"] = "unverified"
+                        if getattr(search_response, "model_resolution_rejected", False) is True:
+                            return (
+                                ParsedLLMAnswer(
+                                    None,
+                                    "返回模型与请求模型及已登记别名不一致。",
+                                    "insufficient_evidence",
+                                ),
+                                execution_metadata,
+                            )
+                        if not content.strip():
+                            return (
+                                ParsedLLMAnswer(
+                                    None,
+                                    "无法验证本次请求实际完成了联网搜索及来源返回。",
+                                    "insufficient_evidence",
+                                ),
+                                execution_metadata,
+                            )
                 else:
                     content = await self.client.send_request_async(prompt)
                 result = self.parser.parse_structured_response(

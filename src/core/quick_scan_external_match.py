@@ -67,10 +67,43 @@ def _origin_binding(url: str, bindings: list[dict[str, Any]]) -> dict[str, Any] 
     return None
 
 
+def _open_https_binding(url: str) -> dict[str, Any] | None:
+    """Validate a safe HTTPS URL when no explicit entity domain bindings are declared."""
+    try:
+        parts = urlsplit(url)
+        if (
+            parts.scheme != "https"
+            or not parts.hostname
+            or parts.username is not None
+            or parts.password is not None
+            or parts.port not in {None, 443}
+        ):
+            return None
+        path = parts.path or "/"
+        if (
+            any(ord(c) < 33 or c in "\\%" for c in path)
+            or "//" in path
+            or any(part in {".", ".."} for part in path.split("/"))
+        ):
+            return None
+    except ValueError:
+        return None
+    host = parts.hostname[4:] if parts.hostname.startswith("www.") else parts.hostname
+    return {
+        "host": host,
+        "path_prefix": "/",
+        "binding_kind": "open_https",
+        "source_ref": "unrestricted",
+    }
+
+
 def bind_external_candidate(
     entry: dict[str, Any], plan: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    binding = _origin_binding(entry["url"], plan["entity_domain_bindings"])
+    bindings = plan.get("entity_domain_bindings") or []
+    binding = (
+        _origin_binding(entry["url"], bindings) if bindings else _open_https_binding(entry["url"])
+    )
     published = _publication_date(entry.get("published_at"))
     if (
         binding is None

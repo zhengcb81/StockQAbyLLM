@@ -22,9 +22,15 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.quick_scan_work_values import (
     canonical_bindings as _canonical_bindings,
 )
+from src.providers.llm_response_parser import LLMResponseParser
 from src.storage.refresh_admission_inputs import read_admission_snapshot
+from src.storage.sqlite_direct_recovery import (
+    find_question_pack_for_attempt,
+    list_recoverable_work_items,
+)
 
 from .logger import record_execution_failure
+from .quick_scan_delivery_seal import get_matching_sealed_delivery, seal_result_delivery
 from .quick_scan_native_execution import prepare_original_execution
 from .quick_scan_owner_refresh import public_observation_reference
 from .quick_scan_refresh_admission import (
@@ -35,8 +41,12 @@ from .quick_scan_refresh_admission import (
 from .quick_scan_refresh_batch import SPEC_FIELDS
 from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
 from .quick_scan_work_store import (
+    Lease,
+    LeaseFencedError,
     QuickScanWorkStore,
+    WorkConflictError,
 )
+from .quick_scan_work_transport import parse_standard_pack_member
 
 
 def registered_scope(items, bundle, record, *, information_cutoff):
@@ -532,6 +542,7 @@ class ApprovedRefreshSession:
         store = self.service.store
         wanted = {e["work_item_id"]: qid for qid, e in self.entries.items() if e["kind"] == "work"}
         packs = {}
+        single_attempts: list[tuple[str, str, dict, dict]] = []
         attached = []
         remaining = []
         recovery_errors = []
@@ -565,6 +576,10 @@ class ApprovedRefreshSession:
                         (attempt["attempt_id"],),
                     ).fetchone()
                 if member is None:
+                    visible_single = store.get_research_visible_output(attempt["attempt_id"])
+                    if visible_single is not None:
+                        single_attempts.append((work_id, qid, attempt, visible_single))
+                        continue
                     raise AdmissionRejected("received_checkpoint_original_pack_required")
                 pack = store.get_question_pack(member["pack_id"])
                 if (
@@ -583,6 +598,75 @@ class ApprovedRefreshSession:
                 recovery_errors.append(dict(work_item_ids=[work_id], reason=str(error)))
         recovered = []
 
+        def recover_single(work_id, qid, attempt, visible):
+            original = store.get_attempt_response(attempt["attempt_id"])
+            receipt = original["receipt"]
+            text = visible["visible_output"]["content"]
+            identity_doc = strict_json_loads(self.input_raw["identity.json"].decode("utf8"))
+            answer = LLMResponseParser().parse_structured_response(
+                text,
+                expected_question_id=qid,
+                expected_entity_id=self.bundle["identity"]["entity_id"],
+                expected_company_name=identity_doc["payload"]["canonical_name"],
+                strict_json_only=True,
+            )
+            if answer is None:
+                raise AdmissionRejected("received_checkpoint_original_body_invalid")
+            self.validate_session()
+            with store.transaction():
+                existing = store.get_answer_checkpoint(work_id)
+                if existing is not None:
+                    self.assert_received_checkpoint_recovery(
+                        work_id, existing["attempt_id"], store=store
+                    )
+                    attached.append(work_id)
+                    return
+                frozen = store.get_observation_context(work_id)
+                item = store.get_item(work_id)
+                standard_body = None
+                description = answer.description
+                if frozen is not None:
+                    bind_question_context(
+                        frozen["context"],
+                        manifest=self.bundle["manifest"],
+                        identity_snapshot_sha256=item["identity_snapshot_sha256"],
+                        entity_id=item["entity_id"],
+                        question_id=qid,
+                        scope=item["scope"],
+                        scope_id=item["scope_id"],
+                    )
+                    standard_body = parse_standard_pack_member(
+                        dict(
+                            question_id=qid,
+                            entity_id=answer.entity_id,
+                            status=answer.status,
+                            score=answer.score,
+                            description=answer.description,
+                            information_as_of=answer.information_as_of,
+                        ),
+                        context=frozen["context"]["questions"][qid],
+                        source_urls=list(receipt.get("source_urls") or []),
+                    )
+                    description = standard_body["summary"]
+                store.recover_paid_checkpoint_from_sqlite(
+                    work_id,
+                    Lease(attempt["lease_token"], attempt["lease_epoch"]),
+                    attempt["attempt_id"],
+                    answer=dict(
+                        entity_id=answer.entity_id or item["entity_id"],
+                        question_id=qid,
+                        status=answer.status,
+                        score=answer.score,
+                        description=description,
+                    ),
+                    execution_receipt=receipt,
+                    observation_context=None if frozen is None else frozen["context"],
+                    standard_answer=standard_body,
+                )
+                self.validate_session()
+            if item["status"] in {"failed", "leased"}:
+                recovered.append(work_id)
+
         def recover_pack(pack):
             original = store.get_attempt_response(pack["members"][0]["attempt_id"])
             receipt = original["receipt"]
@@ -600,7 +684,16 @@ class ApprovedRefreshSession:
                 ],
             )
             matches: dict[str, tuple[Path, bytes, str]] = {}
-            visible = store.get_research_visible_output(pack["budget_attempt_id"])
+            visible = None
+            for ref in (
+                pack["budget_attempt_id"],
+                pack["execution_attempt_id"],
+                pack["members"][0]["attempt_id"],
+            ):
+                if isinstance(ref, str) and ref:
+                    visible = store.get_research_visible_output(ref)
+                    if visible is not None:
+                        break
             if (
                 visible is None
                 and directory is not None
@@ -782,6 +875,23 @@ class ApprovedRefreshSession:
                             explains_invocation=False,
                         )
 
+        for work_id, qid, attempt, visible_single in single_attempts:
+            self.validate_session()
+            try:
+                recover_single(work_id, qid, attempt, visible_single)
+            except (
+                AdmissionRejected,
+                WorkConflictError,
+                LeaseFencedError,
+                ValueError,
+                KeyError,
+            ) as error:
+                if isinstance(error, AdmissionRejected) and not str(error).startswith(
+                    "received_checkpoint_"
+                ):
+                    raise
+                self.validate_session()
+                recovery_errors.append(dict(work_item_ids=[work_id], reason=str(error)))
         for pack in packs.values():
             self.validate_session()
             try:
@@ -1014,7 +1124,7 @@ class ApprovedRefreshSession:
             raise AdmissionRejected("paid_recovery_cannot_dispatch")
         if (
             not isinstance(question_ids, (list, tuple))
-            or not 1 <= len(question_ids) <= 30
+            or len(question_ids) < 1
             or any(not isinstance(qid, str) for qid in question_ids)
             or len(set(question_ids)) != len(question_ids)
         ):
@@ -1538,3 +1648,224 @@ class ApprovedRefreshSession:
             and not deliveries
             and len(self.entries) == len(self.bundle["manifest"]["questions"]),
         )
+
+
+def recover_paid_answers_from_sqlite(
+    store,
+    *,
+    entity_id=None,
+    company_name=None,
+    authority=None,
+    work_item_ids=None,
+):
+    """Recover paid HTTP 200 answers directly from persisted SQLite rows.
+
+    Reads persisted ``quick_scan_attempt_response`` + ``quick_scan_research_visible_output``
+    (or ``quick_scan_research_visible_output_recovery``) rows for both single-question and
+    question-pack attempts without requiring external ``.final.json`` capture files or
+    governance bundles. Makes zero external HTTP/model calls.
+    """
+    wanted = list_recoverable_work_items(store, entity_id=entity_id, work_item_ids=work_item_ids)
+
+    recovered = []
+    attached = []
+    remaining = []
+    recovery_errors = []
+    seen_packs = {}
+    single_candidates = []
+    parser = LLMResponseParser()
+
+    for item in wanted:
+        wid = item["work_item_id"]
+        if item["status"] in {"result_ready", "delivered"}:
+            if store.get_answer_checkpoint(wid) is not None:
+                attached.append(wid)
+            continue
+        if item["status"] not in {"leased", "failed"}:
+            remaining.append(wid)
+            continue
+        attempts = store.list_attempts(wid)
+        if not attempts:
+            remaining.append(wid)
+            continue
+        attempt = attempts[-1]
+        if (
+            attempt.get("phase") != "response_available"
+            or store.get_attempt_response(attempt["attempt_id"]) is None
+        ):
+            remaining.append(wid)
+            continue
+        pack_id = find_question_pack_for_attempt(store, attempt["attempt_id"])
+        if pack_id is not None:
+            if pack_id not in seen_packs:
+                seen_packs[pack_id] = store.get_question_pack(pack_id)
+        else:
+            single_candidates.append((item, attempt))
+
+    def _save_recovered_member(wid, qid, item_entity, attempt, answer, receipt):
+        existing = store.get_answer_checkpoint(wid)
+        if existing is not None:
+            attached.append(wid)
+            return
+        frozen = store.get_observation_context(wid)
+        standard_body = None
+        description = answer.description
+        if frozen is not None and qid in frozen["context"].get("questions", {}):
+            try:
+                standard_body = parse_standard_pack_member(
+                    dict(
+                        question_id=qid,
+                        entity_id=answer.entity_id or item_entity,
+                        status=answer.status,
+                        score=answer.score,
+                        description=answer.description,
+                        information_as_of=answer.information_as_of,
+                    ),
+                    context=frozen["context"]["questions"][qid],
+                    source_urls=list(receipt.get("source_urls") or []),
+                )
+                description = standard_body["summary"]
+            except (ValueError, KeyError, TypeError):
+                standard_body = None
+        store.recover_paid_checkpoint_from_sqlite(
+            wid,
+            Lease(attempt["lease_token"], attempt["lease_epoch"]),
+            attempt["attempt_id"],
+            answer=dict(
+                entity_id=answer.entity_id or item_entity,
+                question_id=qid,
+                status=answer.status,
+                score=answer.score,
+                description=description,
+            ),
+            execution_receipt=receipt,
+            observation_context=(
+                None if standard_body is None or frozen is None else frozen["context"]
+            ),
+            standard_answer=standard_body,
+        )
+        recovered.append(wid)
+
+    for item, attempt in single_candidates:
+        wid = item["work_item_id"]
+        qid = item["question_id"]
+        try:
+            visible = store.get_research_visible_output(attempt["attempt_id"])
+            if visible is None:
+                remaining.append(wid)
+                continue
+            original = store.get_attempt_response(attempt["attempt_id"])
+            receipt = original["receipt"]
+            answer = parser.parse_structured_response(
+                visible["visible_output"]["content"],
+                expected_question_id=qid,
+                expected_entity_id=item["entity_id"],
+                expected_company_name=company_name,
+                strict_json_only=True,
+            )
+            if answer is None:
+                recovery_errors.append(
+                    dict(work_item_ids=[wid], reason="sqlite_visible_output_parse_invalid")
+                )
+                remaining.append(wid)
+                continue
+            _save_recovered_member(wid, qid, item["entity_id"], attempt, answer, receipt)
+        except (WorkConflictError, LeaseFencedError, ValueError, KeyError) as error:
+            recovery_errors.append(dict(work_item_ids=[wid], reason=str(error)))
+            remaining.append(wid)
+
+    for pack in seen_packs.values():
+        pack_wids = [m["work_item_id"] for m in pack["members"]]
+        try:
+            visible = None
+            for ref in (
+                pack["budget_attempt_id"],
+                pack["execution_attempt_id"],
+                pack["members"][0]["attempt_id"],
+            ):
+                if isinstance(ref, str) and ref:
+                    visible = store.get_research_visible_output(ref)
+                    if visible is not None:
+                        break
+            if visible is None:
+                remaining.extend(pack_wids)
+                continue
+            original = store.get_attempt_response(pack["members"][0]["attempt_id"])
+            receipt = original["receipt"]
+            first_item = store.get_item(pack["members"][0]["work_item_id"])
+            parsed = parser.parse_question_pack_response(
+                visible["visible_output"]["content"],
+                tuple(m["question_id"] for m in pack["members"]),
+                expected_entity_id=first_item["entity_id"],
+                expected_company_name=company_name,
+                standard_answer_objects=store.get_observation_context(
+                    pack["members"][0]["work_item_id"]
+                )
+                is not None,
+            )
+            if parsed is None:
+                recovery_errors.append(
+                    dict(
+                        pack_id=pack["pack_id"],
+                        work_item_ids=pack_wids,
+                        reason="sqlite_visible_pack_parse_invalid",
+                    )
+                )
+                remaining.extend(pack_wids)
+                continue
+            answers = {a.question_id: a for a in parsed.answers}
+            for member in pack["members"]:
+                wid = member["work_item_id"]
+                qid = member["question_id"]
+                if qid not in answers:
+                    remaining.append(wid)
+                    continue
+                attempt = next(
+                    (
+                        a
+                        for a in store.list_attempts(wid)
+                        if a["attempt_id"] == member["attempt_id"]
+                    ),
+                    None,
+                )
+                if attempt is None:
+                    remaining.append(wid)
+                    continue
+                _save_recovered_member(
+                    wid,
+                    qid,
+                    first_item["entity_id"],
+                    attempt,
+                    answers[qid],
+                    receipt,
+                )
+        except (WorkConflictError, LeaseFencedError, ValueError, KeyError) as error:
+            recovery_errors.append(
+                dict(pack_id=pack["pack_id"], work_item_ids=pack_wids, reason=str(error))
+            )
+            remaining.extend(pack_wids)
+
+    saved_ids = set(recovered + attached)
+    remaining = [item["work_item_id"] for item in wanted if item["work_item_id"] not in saved_ids]
+    deliveries = []
+    if authority is not None:
+        for wid in dict.fromkeys(recovered + attached):
+            try:
+                deliveries.append(seal_result_delivery(store, wid, authority=authority))
+            except (WorkConflictError, LeaseFencedError) as error:
+                recovery_errors.append(
+                    dict(stage="delivery", work_item_ids=[wid], reason=str(error))
+                )
+    return dict(
+        recovery_errors=recovery_errors,
+        remaining_work_item_ids=remaining,
+        recovered_work_item_ids=recovered,
+        attached_work_item_ids=attached,
+        deliveries=deliveries,
+        status="partial" if remaining else "completed",
+        API_requests=0,
+        model_calls=0,
+        new_attempts=0,
+        new_generations=0,
+        dispatch_started=False,
+    )

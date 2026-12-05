@@ -120,7 +120,7 @@ def prepare(
         raise ValueError(
             "question packs currently require native_search; external context v1 is single-question"
         )
-    if not isinstance(members, (list, tuple)) or not 1 <= len(members) <= 30:
+    if not isinstance(members, (list, tuple)) or len(members) < 1:
         raise ValueError("question pack requires 1..30 distinct ordered members")
     ids = []
     for member in members:

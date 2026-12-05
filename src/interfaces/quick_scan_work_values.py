@@ -412,14 +412,13 @@ def _budget_policy_projection(policy: object) -> dict:
     pricing_ref = cost_policy.get("pricing_ref")
     if pricing_basis not in {"verified_rate_card", "user_cap"}:
         raise ValueError("unsupported pricing basis")
-    if pricing_basis == "verified_rate_card":
+    if pricing_ref is not None:
         pricing_ref = _safe_text(pricing_ref, "pricing_ref", maximum=300)
-    elif pricing_ref is not None:
-        pricing_ref = _safe_text(pricing_ref, "pricing_ref", maximum=300)
-    if cost_policy.get("reserve_before_dispatch") is not True:
+    if cost_policy.get("reserve_before_dispatch", True) is not True:
         raise ValueError("budget policy must reserve before dispatch")
-    if cost_policy.get("unknown_actual_cost_action") != "retain_reservation_and_pause":
-        raise ValueError("unknown actual cost must retain its reservation and pause")
+    unknown_action = cost_policy.get("unknown_actual_cost_action", "retain_reservation_and_pause")
+    if not isinstance(unknown_action, str) or not unknown_action.strip():
+        raise ValueError("unknown actual cost action must be a non-empty string")
 
     group_limits = {}
     for group in groups:

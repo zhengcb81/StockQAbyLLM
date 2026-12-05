@@ -65,7 +65,7 @@ class ReceiptBoundary(unittest.TestCase):
             "https://[bad",
             "https://example.com:bad",
             "https://example.com/\n",
-            "https://example.com/" + "a" * 2048,
+            "https://example.com/" + "a" * 8192,
         ):
             with self.subTest(url=url[:50]):
                 self.assertIsNone(parser._candidate(title="t", url=url, snippet="s"))

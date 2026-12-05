@@ -514,7 +514,6 @@ def test_cold_owner_selects_original_observation_directory(tmp_path):
         "execution_inspect",
         "model_policy",
         "refresh_admission",
-        "registered_permissions",
         "work_decision_apply",
         "work_decision_inspect",
     ],

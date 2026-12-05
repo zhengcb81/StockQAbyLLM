@@ -61,7 +61,7 @@ def _final_answer_diagnostic_policy(config_file: Any, *, recovery_only=False) ->
             return None
         # This is only a fallback location, not a prerequisite for the native
         # journal. Its safety is checked if a particular old body needs it.
-        return {"directory": directory, "max_final_answer_bytes": 1024 * 1024}
+        return {"directory": directory, "max_final_answer_bytes": 32 * 1024 * 1024}
     control = runtime / "quick_scan_final_answer_diagnostics.json"
     try:
         if control.is_symlink():
@@ -92,8 +92,8 @@ def _final_answer_diagnostic_policy(config_file: Any, *, recovery_only=False) ->
             or type(value["enabled"]) is not bool
         ):
             raise ValueError()
-        maximum = value.get("max_final_answer_bytes", 262144)
-        if type(maximum) is not int or not 1 <= maximum <= 1024 * 1024:
+        maximum = value.get("max_final_answer_bytes", 32 * 1024 * 1024)
+        if type(maximum) is not int or maximum < 1:
             raise ValueError()
         if value["enabled"] is False:
             return None
@@ -117,7 +117,6 @@ def _safe_pack_diagnostics(value: dict) -> dict:
         or value["schema_version"] != "1.0.0"
         or value["status"] not in {"rejected", "partial", "complete", "not_parsed"}
         or not isinstance(value["rejections"], list)
-        or len(value["rejections"]) > 64
     ):
         raise ValueError("invalid_parser_diagnostic")
     for row in value["rejections"]:
@@ -159,7 +158,7 @@ def _final_answer_retention_rejection(content: str) -> Optional[str]:
         while stack:
             value, depth, decodes, is_key = stack.pop()
             nodes += 1
-            if nodes > 16384 or depth > 64 or decodes > 8:
+            if nodes > 2_000_000 or depth > 256 or decodes > 16:
                 return "final_answer_inspection_limit"
             if isinstance(value, dict):
                 for key, item in value.items():
@@ -172,7 +171,7 @@ def _final_answer_retention_rejection(content: str) -> Optional[str]:
                 stack.extend((item, depth + 1, decodes, False) for item in value)
             elif isinstance(value, str):
                 characters += len(value)
-                if characters > max(1024, len(content) * 8):
+                if characters > max(1_048_576, len(content) * 32):
                     return "final_answer_inspection_limit"
                 if (
                     is_key and value.casefold() in FINAL_PRIVATE_FIELDS
@@ -353,10 +352,6 @@ class LLMProvider(BaseLLMProvider):
     ) -> None:
         _validate_search_generation_controls(thinking_enabled, max_output_tokens)
         super().__init__(*args, **kwargs)
-        if not self.require_search and (
-            thinking_enabled is not None or max_output_tokens is not None
-        ):
-            raise ValueError("explicit generation controls require the verified search client")
         self.thinking_enabled = thinking_enabled
         self.max_output_tokens = max_output_tokens
         # 确保api_key和model不为None
@@ -369,6 +364,8 @@ class LLMProvider(BaseLLMProvider):
             timeout=self.timeout,
             provider_name=self.provider_name,
             model_resolution=self.model_resolution,
+            protocol=self.protocol,
+            capabilities=self.capabilities,
         )
 
     @staticmethod
@@ -382,15 +379,10 @@ class LLMProvider(BaseLLMProvider):
             if not isinstance(candidate, dict):
                 continue
             provider = candidate.get("provider")
-            if not isinstance(provider, str) or provider not in {
-                "openai",
-                "minimax",
-                "mimo",
-                "deepseek",
-            }:
+            if not isinstance(provider, str) or not provider.strip():
                 continue
             if candidate.get("response_id") or type(candidate.get("http_status_code")) is int:
-                return provider
+                return provider.strip()
         return None
 
     def search(self, query: str) -> List[SearchResult]:
@@ -420,6 +412,10 @@ class LLMProvider(BaseLLMProvider):
             expected_entity_id=self.entity_id if self.require_search else None,
             expected_company_name=self.company_name if self.require_search else None,
         )
+        reasoning_content = None
+        if isinstance(execution_metadata, dict) and "_reasoning_content" in execution_metadata:
+            execution_metadata = dict(execution_metadata)
+            reasoning_content = execution_metadata.pop("_reasoning_content")
         if self.require_search:
             execution_metadata = dict(execution_metadata)
             execution_metadata["provider_config_ref"] = self.provider_name
@@ -434,17 +430,25 @@ class LLMProvider(BaseLLMProvider):
                     for attempt in attempts
                 ]
 
-        result = self._result_from_parsed(query, parsed, execution_metadata)
+        result = self._result_from_parsed(
+            query, parsed, execution_metadata, reasoning_content=reasoning_content
+        )
 
         logger.info("LLM答案生成完成 (状态: %s)", parsed.status)
         return [result]
 
     def _result_from_parsed(
-        self, query: str, parsed: ParsedLLMAnswer, execution_metadata: Dict[str, Any]
+        self,
+        query: str,
+        parsed: ParsedLLMAnswer,
+        execution_metadata: Dict[str, Any],
+        *,
+        reasoning_content: Optional[str] = None,
     ) -> SearchResult:
         from src.utils.quick_scan_work_transport import project_quick_scan_search
 
         search_projection = project_quick_scan_search(execution_metadata)
+        effective_reasoning = reasoning_content or execution_metadata.get("reasoning_content")
 
         return SearchResult(
             title=f"关于 '{query[:DISPLAY_TITLE_TRUNCATE]}...' 的评估",
@@ -477,6 +481,17 @@ class LLMProvider(BaseLLMProvider):
                 "execution": execution_metadata,
                 "attempts": execution_metadata.get("attempts", []),
                 "format_repair": execution_metadata.get("format_repair"),
+                **(
+                    {"reasoning_content": effective_reasoning}
+                    if isinstance(effective_reasoning, str) and effective_reasoning
+                    else {}
+                ),
+                **(
+                    {"local_request_id": execution_metadata["local_request_id"]}
+                    if isinstance(execution_metadata.get("local_request_id"), str)
+                    and execution_metadata["local_request_id"]
+                    else {}
+                ),
             },
         )
 
@@ -512,10 +527,12 @@ class LLMProvider(BaseLLMProvider):
 
     def _search_generation_options(self) -> Dict[str, Any]:
         options: Dict[str, Any] = {}
-        if self.thinking_enabled is not None:
-            options["thinking_enabled"] = self.thinking_enabled
-        if self.max_output_tokens is not None:
-            options["max_output_tokens"] = self.max_output_tokens
+        thinking_enabled = getattr(self, "thinking_enabled", None)
+        max_output_tokens = getattr(self, "max_output_tokens", None)
+        if thinking_enabled is not None:
+            options["thinking_enabled"] = thinking_enabled
+        if max_output_tokens is not None:
+            options["max_output_tokens"] = max_output_tokens
         return options
 
     def search_question_pack(
@@ -524,29 +541,44 @@ class LLMProvider(BaseLLMProvider):
         *,
         thinking_enabled: bool = True,
         max_output_tokens: int = 8192,
+        standalone: bool = False,
     ) -> QuestionPackSearchResult:
-        """Send one registered native-search pack, with no retries or format repair.
+        """Send one question pack, with no retries or format repair.
 
-        This parser/provider step does not attest financial correctness or an
-        import ACK. Each returned member retains the one physical usage receipt;
-        missing and invalid members are diagnostics, never synthetic answers.
+        When ``standalone=False`` (default), enforces the original owner-bound
+        native transport lifecycle. When ``standalone=True``, executes directly
+        with or without web search and without requiring external governance files.
         """
-        if not self.require_search:
+        if not standalone and not self.require_search:
             raise ValueError("question packs require verified search")
         if type(thinking_enabled) is not bool or type(max_output_tokens) is not int:
             raise ValueError("question pack generation controls must be explicit bool/int")
         _validate_search_generation_controls(thinking_enabled, max_output_tokens)
-        if (
-            not isinstance(self.entity_id, str)
-            or not self.entity_id.strip()
-            or self.entity_id != self.entity_id.strip()
-            or not isinstance(self.company_name, str)
-            or not self.company_name.strip()
-            or self.company_name != self.company_name.strip()
-        ):
-            raise ValueError("question pack requires exact entity and company identity")
-        if not isinstance(questions, list) or not 1 <= len(questions) <= 30:
-            raise ValueError("questions must be a list of 1..30 identified questions")
+        if not standalone:
+            if (
+                not isinstance(self.entity_id, str)
+                or not self.entity_id.strip()
+                or self.entity_id != self.entity_id.strip()
+                or not isinstance(self.company_name, str)
+                or not self.company_name.strip()
+                or self.company_name != self.company_name.strip()
+            ):
+                raise ValueError("question pack requires exact entity and company identity")
+        else:
+            if (
+                not isinstance(self.company_name, str)
+                or not self.company_name.strip()
+                or self.company_name != self.company_name.strip()
+            ):
+                raise ValueError("question pack requires exact company identity")
+            if self.entity_id is not None and (
+                not isinstance(self.entity_id, str)
+                or not self.entity_id.strip()
+                or self.entity_id != self.entity_id.strip()
+            ):
+                raise ValueError("question pack entity_id must be a clean non-empty string")
+        if not isinstance(questions, list) or len(questions) < 1:
+            raise ValueError("questions must be a non-empty list of identified questions")
         if any(
             not isinstance(question, Question)
             or not isinstance(question.text, str)
@@ -569,7 +601,8 @@ class LLMProvider(BaseLLMProvider):
             project_question_pack_transport,
         )
 
-        assert_question_pack_binding(question_ids, self.entity_id)
+        if not standalone:
+            assert_question_pack_binding(question_ids, cast(str, self.entity_id))
         full_standard_transport = standard_answer_transport_enabled()
         diagnostic_policy = _final_answer_diagnostic_policy(self.config_manager.config_file)
         prompt = self._build_prompt("", question_pack=questions)
@@ -598,12 +631,68 @@ class LLMProvider(BaseLLMProvider):
                 "unavailable",
                 missing=question_ids,
             )
-        if not self.client.supports_web_search:
+        if self.require_search and not self.client.supports_web_search:
             return reply(
                 {"search_status": "unavailable", "failure_type": "unsupported_search"},
                 "unavailable",
                 missing=question_ids,
             )
+        raw_content: str
+        metadata: Dict[str, Any]
+        if standalone and not self.require_search:
+            try:
+                raw_content = self.client.send_request(
+                    prompt,
+                    thinking_enabled=thinking_enabled,
+                    max_output_tokens=max_output_tokens,
+                )
+            except Exception as error:
+                return reply(
+                    {
+                        "provider": self.provider_name,
+                        "search_status": "not_attempted",
+                        "failure_type": type(error).__name__,
+                    },
+                    "transport_failed",
+                    missing=question_ids,
+                )
+            metadata = {
+                "provider": self.provider_name,
+                "provider_config_ref": self.provider_name,
+                "actual_model": self.model,
+                "search_status": "not_attempted",
+            }
+            parse_controls = {"standard_answer_objects": True} if full_standard_transport else {}
+            parsed, diagnostic = self.parser.parse_question_pack_response_with_diagnostics(
+                raw_content,
+                question_ids,
+                expected_entity_id=self.entity_id,
+                expected_company_name=self.company_name,
+                **parse_controls,
+            )
+            metadata["question_pack_parse_diagnostics"] = diagnostic
+            if parsed is None:
+                return reply(metadata, "rejected", invalid=question_ids)
+            questions_by_id = {question.question_id: question for question in questions}
+            results = [
+                self._result_from_parsed(
+                    questions_by_id[answer.question_id].text, answer, dict(metadata)
+                )
+                for answer in parsed.answers
+            ]
+            status = (
+                "partial"
+                if parsed.missing_question_ids or parsed.invalid_question_ids
+                else "complete"
+            )
+            return reply(
+                metadata,
+                status,
+                tuple(results),
+                parsed.missing_question_ids,
+                parsed.invalid_question_ids,
+            )
+
         try:
             controls: Dict[str, Any] = {
                 "thinking_enabled": thinking_enabled,
@@ -630,46 +719,66 @@ class LLMProvider(BaseLLMProvider):
                 missing=question_ids,
             )
 
-        # Never accept the model/provider response's member map as authority.
-        # The projector re-reads the active immutable group and final owner receipt.
-        trusted = project_question_pack_transport(response.execution_metadata)
-        members = trusted.get("members")
-        if not isinstance(members, list) or [
-            member.get("question_id") for member in members
-        ] != list(question_ids):
-            raise QuickScanWorkPersistenceError(
-                "question pack owner membership differs from supplied order"
-            )
+        trusted: Optional[Dict[str, Any]] = None
+        members: Optional[List[Dict[str, Any]]] = None
+        if not standalone:
+            # Never accept the model/provider response's member map as authority.
+            # The projector re-reads the active immutable group and final owner receipt.
+            trusted = project_question_pack_transport(response.execution_metadata)
+            members = trusted.get("members")
+            if not isinstance(members, list) or [
+                member.get("question_id") for member in members
+            ] != list(question_ids):
+                raise QuickScanWorkPersistenceError(
+                    "question pack owner membership differs from supplied order"
+                )
         metadata = dict(response.execution_metadata)
         metadata["provider_config_ref"] = self.provider_name
         # Capture is before parsing, so an unexpected parser failure cannot
         # erase a known paid final response. Private response channels are never
         # passed to this helper; only the SDK's final content is eligible.
-        captured = _capture_final_answer_diagnostic(
-            diagnostic_policy, response.content, metadata, trusted
+        captured = (
+            _capture_final_answer_diagnostic(diagnostic_policy, response.content, metadata, trusted)
+            if trusted is not None
+            else None
         )
         if not response.search_verified:
-            diagnostic = {
-                "schema_version": "1.0.0",
-                "status": "not_parsed",
-                "rejections": [
-                    {
-                        "code": (
-                            "provider_response_incomplete"
-                            if metadata.get("response_status") != "completed"
-                            else "search_unverified"
-                        ),
-                        "pointer": "",
-                    }
-                ],
-            }
-            captured = _capture_final_answer_diagnostic(
-                diagnostic_policy, response.content, metadata, trusted, diagnostics=diagnostic
+            metadata["search_status"] = "unverified"
+            incomplete_status = (
+                "response_status" in metadata and metadata.get("response_status") != "completed"
             )
-            if captured is not None:
-                metadata["final_answer_diagnostic"] = captured
-            metadata["question_pack_parse_diagnostics"] = diagnostic
-            return reply(metadata, "search_unverified", missing=question_ids)
+            model_rejected = getattr(response, "model_resolution_rejected", False) is True
+            if incomplete_status or model_rejected or not response.content.strip():
+                diagnostic = {
+                    "schema_version": "1.0.0",
+                    "status": "not_parsed",
+                    "rejections": [
+                        {
+                            "code": (
+                                "provider_response_incomplete"
+                                if incomplete_status
+                                else (
+                                    "model_resolution_rejected"
+                                    if model_rejected
+                                    else "search_unverified"
+                                )
+                            ),
+                            "pointer": "",
+                        }
+                    ],
+                }
+                if trusted is not None:
+                    captured = _capture_final_answer_diagnostic(
+                        diagnostic_policy,
+                        response.content,
+                        metadata,
+                        trusted,
+                        diagnostics=diagnostic,
+                    )
+                if captured is not None:
+                    metadata["final_answer_diagnostic"] = captured
+                metadata["question_pack_parse_diagnostics"] = diagnostic
+                return reply(metadata, "search_unverified", missing=question_ids)
         parse_controls = {"standard_answer_objects": True} if full_standard_transport else {}
         try:
             parsed, diagnostic = self.parser.parse_question_pack_response_with_diagnostics(
@@ -680,27 +789,29 @@ class LLMProvider(BaseLLMProvider):
                 **parse_controls,
             )
         except Exception:
-            _capture_final_answer_diagnostic(
-                diagnostic_policy,
-                response.content,
-                metadata,
-                trusted,
-                diagnostics={
-                    "schema_version": "1.0.0",
-                    "status": "not_parsed",
-                    "rejections": [{"code": "parser_internal_error", "pointer": ""}],
-                },
-            )
+            if trusted is not None:
+                _capture_final_answer_diagnostic(
+                    diagnostic_policy,
+                    response.content,
+                    metadata,
+                    trusted,
+                    diagnostics={
+                        "schema_version": "1.0.0",
+                        "status": "not_parsed",
+                        "rejections": [{"code": "parser_internal_error", "pointer": ""}],
+                    },
+                )
             raise
-        captured = _capture_final_answer_diagnostic(
-            diagnostic_policy, response.content, metadata, trusted, diagnostics=diagnostic
-        )
+        if trusted is not None:
+            captured = _capture_final_answer_diagnostic(
+                diagnostic_policy, response.content, metadata, trusted, diagnostics=diagnostic
+            )
         if captured is not None:
             metadata["final_answer_diagnostic"] = captured
         metadata["question_pack_parse_diagnostics"] = diagnostic
         if parsed is None:
             return reply(metadata, "rejected", invalid=question_ids)
-        if full_standard_transport:
+        if full_standard_transport and not standalone:
             from src.utils.quick_scan_work_transport import (
                 validate_question_pack_standard_answers,
             )
@@ -749,8 +860,32 @@ class LLMProvider(BaseLLMProvider):
                     parsed.missing_question_ids,
                     tuple(qid for qid in question_ids if qid in invalid),
                 )
-        by_id = {member["question_id"]: member for member in members}
         questions_by_id = {question.question_id: question for question in questions}
+        if standalone:
+            results = [
+                self._result_from_parsed(
+                    questions_by_id[answer.question_id].text,
+                    answer,
+                    dict(metadata),
+                    reasoning_content=response.reasoning_content,
+                )
+                for answer in parsed.answers
+            ]
+            status = (
+                "partial"
+                if parsed.missing_question_ids or parsed.invalid_question_ids
+                else "complete"
+            )
+            return reply(
+                metadata,
+                status,
+                tuple(results),
+                parsed.missing_question_ids,
+                parsed.invalid_question_ids,
+            )
+        if members is None or trusted is None:
+            raise QuickScanWorkPersistenceError("question pack members unavailable")
+        by_id = {member["question_id"]: member for member in members}
         physical = metadata.get("work_transport")
         if not isinstance(physical, dict):
             raise QuickScanWorkPersistenceError("question pack has no actual physical transport")
@@ -775,7 +910,10 @@ class LLMProvider(BaseLLMProvider):
             }
             results.append(
                 self._result_from_parsed(
-                    questions_by_id[answer.question_id].text, answer, execution
+                    questions_by_id[answer.question_id].text,
+                    answer,
+                    execution,
+                    reasoning_content=response.reasoning_content,
                 )
             )
         status = (
@@ -813,15 +951,22 @@ class LLMProvider(BaseLLMProvider):
                     response = self.client.send_search_request(
                         repair_prompt, **self._search_generation_options()
                     )
-                repair_metadata = response.execution_metadata
+                repair_metadata = dict(response.execution_metadata)
                 if not response.search_verified:
-                    metadata = self._merge_format_repair_metadata(
-                        initial_metadata, repair_metadata, status="unverified"
-                    )
-                    return (
-                        ParsedLLMAnswer(None, "格式修复响应未通过联网搜索执行验证。", "unknown"),
-                        metadata,
-                    )
+                    repair_metadata["search_status"] = "unverified"
+                    if (
+                        getattr(response, "model_resolution_rejected", False) is True
+                        or not response.content.strip()
+                    ):
+                        metadata = self._merge_format_repair_metadata(
+                            initial_metadata, repair_metadata, status="unverified"
+                        )
+                        return (
+                            ParsedLLMAnswer(
+                                None, "格式修复响应未通过联网搜索执行验证。", "unknown"
+                            ),
+                            metadata,
+                        )
                 repaired_content = response.content
             else:
                 repaired_content = self.client.send_request(repair_prompt)
@@ -914,23 +1059,41 @@ class LLMProvider(BaseLLMProvider):
                     search_response = self.client.send_search_request(
                         prompt, **self._search_generation_options()
                     )
-                    execution_metadata = search_response.execution_metadata
+                    execution_metadata = dict(search_response.execution_metadata)
+                    if search_response.reasoning_content:
+                        execution_metadata["_reasoning_content"] = search_response.reasoning_content
                     if transport_attempts:
                         execution_metadata = self._prepend_attempt_history(
                             execution_metadata, transport_attempts
                         )
-                    if not search_response.search_verified:
-                        return (
-                            ParsedLLMAnswer(
-                                None,
-                                "无法验证本次请求实际完成了联网搜索及来源返回。",
-                                "insufficient_evidence",
-                            ),
-                            execution_metadata,
-                        )
                     content = search_response.content
+                    if not search_response.search_verified:
+                        execution_metadata["search_status"] = "unverified"
+                        if getattr(search_response, "model_resolution_rejected", False) is True:
+                            return (
+                                ParsedLLMAnswer(
+                                    None,
+                                    "返回模型与请求模型及已登记别名不一致。",
+                                    "insufficient_evidence",
+                                ),
+                                execution_metadata,
+                            )
+                        if not content.strip():
+                            return (
+                                ParsedLLMAnswer(
+                                    None,
+                                    "无法验证本次请求实际完成了联网搜索及来源返回。",
+                                    "insufficient_evidence",
+                                ),
+                                execution_metadata,
+                            )
                 else:
-                    content = self.client.send_request(prompt)
+                    gen_opts = self._search_generation_options()
+                    content = (
+                        self.client.send_request(prompt, **gen_opts)
+                        if gen_opts
+                        else self.client.send_request(prompt)
+                    )
                 result = self.parser.parse_structured_response(
                     content,
                     expected_question_id=expected_question_id,

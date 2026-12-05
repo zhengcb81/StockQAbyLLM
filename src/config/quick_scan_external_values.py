@@ -92,14 +92,16 @@ def validate_external_hash(value: Any) -> str:
 
 
 def validate_external_plan(value: Any) -> dict:
+    required_keys = (
+        (_PLAN_KEYS - {"entity_domain_bindings"})
+        | {"operation", "source_operation_id", "source_receipt_sha256"}
+        if isinstance(value, dict)
+        and value.get("schema_version") == "quick_scan_external_plan/1.2.0"
+        else (_PLAN_KEYS - {"entity_domain_bindings"})
+    )
     if (
         not isinstance(value, dict)
-        or set(value)
-        != (
-            _PLAN_KEYS | {"operation", "source_operation_id", "source_receipt_sha256"}
-            if value.get("schema_version") == "quick_scan_external_plan/1.2.0"
-            else _PLAN_KEYS
-        )
+        or not required_keys.issubset(set(value))
         or value["schema_version"]
         not in {
             "quick_scan_external_plan/1.0.0",
@@ -109,6 +111,7 @@ def validate_external_plan(value: Any) -> dict:
     ):
         raise ValueError("invalid frozen external plan")
     result: dict = strict_search_json(canonical_external_json(value))
+    result.setdefault("entity_domain_bindings", [])
     if (
         re.fullmatch(r"ENT_[A-Za-z0-9_-]+", validate_external_text(result["entity_id"], 160))
         is None
@@ -127,13 +130,15 @@ def validate_external_plan(value: Any) -> dict:
         raise ValueError("invalid external plan cutoff")
     if parse_external_locale(result["locale"]) is None:
         raise ValueError("invalid external plan locale")
-    for name, maximum in (
-        ("ttl_seconds", 86400 * 30),
-        ("top_k", 10),
-        ("company_limit", 30000),
-        ("snippet_limit", 500),
-    ):
-        if type(result[name]) is not int or not 1 <= result[name] <= maximum:
+    ttl = result["ttl_seconds"]
+    if type(ttl) is not int or not 1 <= ttl <= 86400 * 365:
+        raise ValueError("invalid external plan limit")
+    top_k = result["top_k"]
+    if type(top_k) is not int or top_k < 1:
+        raise ValueError("invalid external plan limit")
+    for name in ("company_limit", "snippet_limit"):
+        limit_val = result.get(name)
+        if limit_val is not None and (type(limit_val) is not int or limit_val < 1):
             raise ValueError("invalid external plan limit")
     questions = result["question_ids"]
     if (
@@ -166,15 +171,13 @@ def validate_external_plan(value: Any) -> dict:
         # Runtime import preserves standalone store/migration processes.
         validate_external_domain_bindings(bindings, result["identity_snapshot_sha256"])
         return result
-    if not isinstance(bindings, list) or not 1 <= len(bindings) <= 20:
+    if not isinstance(bindings, list):
         raise ValueError("explicit identity-domain binding required")
     hosts = set()
     for binding in bindings:
-        if not isinstance(binding, dict) or set(binding) != {
-            "host",
-            "source_ref",
-            "identity_snapshot_sha256",
-        }:
+        if not isinstance(binding, dict) or not {"host", "identity_snapshot_sha256"}.issubset(
+            set(binding)
+        ):
             raise ValueError("invalid identity-domain binding")
         host = validate_external_text(binding["host"], 253)
         if (
@@ -305,7 +308,7 @@ def validate_external_receipt(value: Any, context: dict, budget_attempt_id: str)
         for entry in entries:
             if not isinstance(entry, dict) or not set(entry) <= _ENTRY_KEYS:
                 raise ValueError("invalid short external entry fields")
-            url = urlsplit(validate_external_text(entry.get("url"), 2048))
+            url = urlsplit(validate_external_text(entry.get("url"), 8192))
             if url.scheme != "https" or not url.hostname or url.username or url.password:
                 raise ValueError("unsafe external result URL")
             if "snippet_kind" in entry and entry["snippet_kind"] not in {
@@ -318,8 +321,8 @@ def validate_external_receipt(value: Any, context: dict, budget_attempt_id: str)
                 validate_external_hash(entry["content_sha256"])
             for name in ("title", "snippet", "publisher"):
                 text = entry.get(name)
-                if text is not None and (not isinstance(text, str) or len(text) > 500):
-                    raise ValueError("external result exceeds short-data bound")
+                if text is not None and not isinstance(text, str):
+                    raise ValueError("external result text field must be a string")
             for name, maximum in (("query", 2000), ("published_at", 100)):
                 if entry.get(name) is not None:
                     validate_external_text(entry[name], maximum)
@@ -328,8 +331,6 @@ def validate_external_receipt(value: Any, context: dict, budget_attempt_id: str)
     for name in ("provider_error_code", "failure_type"):
         if result.get(name) is not None:
             validate_external_text(result[name], 160)
-    if len(canonical_external_json(result).encode("utf-8")) > 60000:
-        raise ValueError("external result journal exceeds short-data cap")
     return result
 
 

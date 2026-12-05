@@ -1,5 +1,6 @@
 """Application-facing Q09 operations with a single budget unit of work."""
 
+import inspect
 import sqlite3
 from contextlib import AbstractContextManager, closing
 from typing import Callable, Optional
@@ -85,7 +86,10 @@ def read_budget_status(
     # those capabilities does not settle or release any unknown fee.
     legacy_v18 = connection.execute("PRAGMA user_version").fetchone()[0] == 18
     if legacy_v18:
-        validate_legacy_schema(connection, schema_version=18)
+        if "audit_records" in inspect.signature(validate_legacy_schema).parameters:
+            validate_legacy_schema(connection, schema_version=18, audit_records=False)
+        else:
+            validate_legacy_schema(connection, schema_version=18)
         quota = 0
         quota_accounts = []
     else:

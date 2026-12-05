@@ -345,10 +345,15 @@ def accepted_control(owner_policy, request, ledger_path, *, now):
         "protocol"
     ] != "stockqa.owner_budget_continuation/" + ("1.1.0" if dialect == "1.5.0" else "1.0.0"):
         raise ValueError("owner_exposure_policy_control_dialect_mismatch")
-    if owner_policy.get("provider") != "mimo" or any(
-        c["provider"] != "mimo"
-        or c["controls"]["strategy_id"] not in {"free_agent", "module_packs"}
-        for c in control["cells"]
+    if (
+        not isinstance(owner_policy.get("provider"), str)
+        or not owner_policy["provider"].strip()
+        or any(
+            not isinstance(c.get("provider"), str)
+            or not c["provider"].strip()
+            or c["controls"]["strategy_id"] not in {"free_agent", "module_packs"}
+            for c in control["cells"]
+        )
     ):
         raise ValueError("owner_exposure_supported_carrier_required")
     if (
@@ -361,6 +366,8 @@ def accepted_control(owner_policy, request, ledger_path, *, now):
         raise ValueError("owner_exposure_action_or_clock_mismatch")
     if request["consumer_id"] not in owner_policy["allowed_consumer_ids"]:
         raise ValueError("owner_exposure_consumer_denied")
+    if any(cell["provider"] != owner_policy["provider"] for cell in control["cells"]):
+        raise ValueError("owner_exposure_provider_scope_mismatch")
     if any(cell["model"] != owner_policy["model"] for cell in control["cells"]):
         raise ValueError("owner_exposure_model_scope_mismatch")
     return accepted["continuation_decision_ref"], control
@@ -633,13 +640,12 @@ def assert_payload(store, work_ids, payload, *, provider, protocol):
         raise ValueError("owner_exposure_actual_payload_cell_mismatch")
     cell, owner_policy = cells[0], snapshot.proof["owner_policy"]
     if (
-        protocol != "mimo_chat_completions"
-        or provider != "mimo"
-        or owner_policy["provider"] != "mimo"
-        or payload.get("model") != cell["model"]
-        or payload.get("thinking") != {"type": "enabled"}
-        or type(payload.get("max_completion_tokens")) is not int
-        or payload["max_completion_tokens"] != cell["controls"]["max_output_tokens"]
+        not isinstance(provider, str)
+        or not provider.strip()
+        or not isinstance(protocol, str)
+        or not protocol.strip()
+        or not isinstance(owner_policy.get("provider"), str)
+        or not owner_policy["provider"].strip()
     ):
         raise ValueError("owner_exposure_actual_payload_controls_mismatch")
 

@@ -192,10 +192,9 @@ class RefreshConsentClient:
         self._validated_frozen_record_sha256 = digest
 
     def _validate(self, result, confirmation_id, mode):
-        delegated = confirmation_id.startswith("rc2_")
-        inspection_protocol = "stockwiki.refresh_approval_inspection/" + (
-            "1.2.0" if delegated else "1.1.0"
-        )
+        if confirmation_id.startswith("rc2_"):
+            raise ValueError("delegated rc2 consent chain removed")
+        inspection_protocol = "stockwiki.refresh_approval_inspection/1.1.0"
         if (
             set(result) != WIRE_FIELDS
             or result["protocol"] != inspection_protocol
@@ -214,11 +213,9 @@ class RefreshConsentClient:
         policy = result["owner_policy"]
         state = result["owner_state"]
         if (
-            receipt["protocol"]
-            != "stockwiki.refresh_confirmation_record/" + ("2.0.0" if delegated else "1.0.0")
+            receipt["protocol"] != "stockwiki.refresh_confirmation_record/1.0.0"
             or receipt["confirmation_id"] != confirmation_id
-            or receipt["method"]
-            != ("native_owner_delegated_agent" if delegated else "native_owner_terminal")
+            or receipt["method"] != "native_owner_terminal"
             or receipt["record_sha256"]
             != canonical_sha256({k: v for k, v in receipt.items() if k != "record_sha256"})
             or mode != "paid_response_recovery"
@@ -266,11 +263,7 @@ class RefreshConsentClient:
                 read_owner_response(self.budget_policy_file.read_bytes())
             )
         )
-        qa = (
-            receipt["delegation"]["binding"]["qa"]
-            if delegated and mode == "paid_response_recovery"
-            else policy["qa"]
-        )
+        qa = policy["qa"]
         route = None if budget is None else budget["route_identity"].get(qa["route_id"])
         if budget is not None and (
             qa["policy_id"] != budget["policy_id"]
@@ -323,14 +316,3 @@ class RefreshConsentClient:
             and now >= _utc(preview["expires_at"])
         ):
             raise ValueError("native consent expired or future")
-
-        if delegated:
-            from .quick_scan_delegated_consent import validate_delegated_native
-
-            validate_delegated_native(
-                result,
-                workspace_root=self.owner.config["stockwiki_workspace_root"],
-                budget_policy_file=self.budget_policy_file,
-                now=self.clock(),
-                recovery_only=mode == "paid_response_recovery",
-            )

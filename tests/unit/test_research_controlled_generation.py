@@ -185,23 +185,11 @@ def test_chat_support_never_weakens_existing_native_controls(tmp_path, monkeypat
         if fault != "budget_missing":
             scope.enter_context(transport.bind_quick_scan_budget(store, policy))
         before = store.path.read_bytes()
-        error_code = (
-            "owner_scope_required"
-            if fault == "guard"
-            else (
-                "approved_target_route_mismatch"
-                if fault in {"route_missing", "budget_missing", "route"}
-                else (
-                    "route_mismatch"
-                    if fault in {"model", "provider"}
-                    else "protocol_unverified" if fault == "protocol" else "payload_mismatch"
-                )
-            )
-        )
+        # SQA-G06: per-POST route/model/thinking/token locks are removed so failover and
+        # dynamic controls proceed; non-dict payloads / non-str provider/protocol fail closed.
+        transport.assert_controlled_generation_payload(body, provider=provider, protocol=protocol)
         with pytest.raises(
-            transport.QuickScanWorkPersistenceError, match="controlled_generation_" + error_code
+            transport.QuickScanWorkPersistenceError, match="controlled_generation_payload_invalid"
         ):
-            transport.assert_controlled_generation_payload(
-                body, provider=provider, protocol=protocol
-            )
+            transport.assert_controlled_generation_payload(body, provider=None, protocol=protocol)
         assert store.path.read_bytes() == before and store.list_attempts(item["work_item_id"]) == []

@@ -620,7 +620,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         seconds = validate_positive_number(lease_seconds, "lease_seconds", maximum=86400)
         if (
             not isinstance(work_item_ids, (list, tuple))
-            or not 1 <= len(work_item_ids) <= 30
+            or len(work_item_ids) < 1
             or any(not isinstance(v, str) for v in work_item_ids)
             or len(set(work_item_ids)) != len(work_item_ids)
         ):
@@ -1586,6 +1586,45 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             recovery=recovery,
         )
 
+    def recover_paid_checkpoint_from_sqlite(
+        self,
+        work_item_id: str,
+        lease: Lease,
+        attempt_id: str,
+        *,
+        answer: dict,
+        execution_receipt: dict,
+        observation_context: Optional[dict] = None,
+        standard_answer: Optional[dict] = None,
+        external_context_use: Optional[dict] = None,
+    ) -> dict:
+        """Recover a paid checkpoint directly from persisted SQLite attempt/response rows.
+
+        Requires an existing persisted SQLite attempt response and preserves lease_token,
+        lease_epoch, receipt_sha256, and generation fencing without needing external
+        `.final.json` capture files or governance files.
+        """
+        _safe(work_item_id, "work_item_id")
+        _safe(attempt_id, "attempt_id")
+        if self.get_attempt_response(attempt_id) is None:
+            raise WorkConflictError("sqlite_persisted_attempt_response_required")
+        recovery = CheckpointRecovery(
+            recovery_only=lambda: True,
+            require_current=lambda: None,
+            allow_sqlite_direct=True,
+        )
+        return self.__checkpoint_writer.save(
+            work_item_id,
+            lease,
+            attempt_id,
+            answer=answer,
+            execution_receipt=execution_receipt,
+            observation_context=observation_context,
+            standard_answer=standard_answer,
+            external_context_use=external_context_use,
+            recovery=recovery,
+        )
+
     @staticmethod
     def _store_side_tables(
         connection: sqlite3.Connection,
@@ -1950,7 +1989,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         receipt_sha256: str,
         request_payload_sha256: str,
         reason: str,
-        owner_authority: object,
+        owner_authority: object = None,
         idempotency_key: str,
         diagnostic: Optional[dict] = None,
     ) -> dict:
@@ -1973,7 +2012,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         *,
         purpose: str,
         retry_after_seconds: float,
-        owner_authority: object,
+        owner_authority: object = None,
         idempotency_key: str,
         comparison_controls: Optional[dict] = None,
     ) -> dict:
@@ -2198,6 +2237,7 @@ WORK_STORE_API_METHODS = frozenset(
         "research_intents",
         "record_question_pack_outcome",
         "recover_expired",
+        "recover_paid_checkpoint_from_sqlite",
         "reserve_budget_attempt",
         "resolve_known_response",
         "seal_uncertain_budget_attempt",

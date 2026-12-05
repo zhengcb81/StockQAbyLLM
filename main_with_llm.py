@@ -350,13 +350,13 @@ def main():
         help="原native owner confirmation ID；仅消费耐久登记的题目/主体范围",
     )
 
-    def bounded_integer(raw: str, maximum: int) -> int:
+    def positive_integer(raw: str) -> int:
         try:
             value = int(raw)
         except ValueError as error:
             raise argparse.ArgumentTypeError("必须为整数") from error
-        if not 1 <= value <= maximum:
-            raise argparse.ArgumentTypeError(f"必须介于1和{maximum}之间")
+        if value < 1:
+            raise argparse.ArgumentTypeError("必须为大于等于1的正整数")
         return value
 
     def bounded_work_lease(raw: str) -> float:
@@ -376,9 +376,9 @@ def main():
     )
     parser.add_argument(
         "--question-pack-size",
-        type=lambda raw: bounded_integer(raw, 30),
+        type=positive_integer,
         default=1,
-        help="显式题包大小（1保留逐题模式，2-30仅原生搜索且可信owner完整绑定）",
+        help="显式题包大小（正整数；1为逐题模式，>1为题包合并模式）",
     )
     parser.add_argument(
         "--thinking-enabled",
@@ -388,9 +388,9 @@ def main():
     )
     parser.add_argument(
         "--max-output-tokens",
-        type=lambda raw: bounded_integer(raw, 32768),
+        type=positive_integer,
         default=None,
-        help="显式输出token上限；题包省略时8192（应用上限32768）",
+        help="显式输出token上限（正整数；题包省略时默认8192）",
     )
     parser.add_argument(
         "--shared-company-config",

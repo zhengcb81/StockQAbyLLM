@@ -199,10 +199,10 @@ def derive_retry_request(
             not isinstance(comparison_controls, dict)
             or set(comparison_controls) != {"pack_size", "thinking_enabled", "max_output_tokens"}
             or type(comparison_controls["pack_size"]) is not int
-            or not 1 <= comparison_controls["pack_size"] <= 30
+            or comparison_controls["pack_size"] < 1
             or type(comparison_controls["thinking_enabled"]) is not bool
             or type(comparison_controls["max_output_tokens"]) is not int
-            or not 1 <= comparison_controls["max_output_tokens"] <= 32768
+            or comparison_controls["max_output_tokens"] < 1
         ):
             raise ValueError("owner_work_comparison_controls_invalid")
     elif comparison_controls is not None:

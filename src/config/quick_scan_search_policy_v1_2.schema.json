@@ -4,7 +4,7 @@
   "title": "StockQA frozen external search execution policy",
   "description": "Explicit identity/question-bound queries and verified route metering. Admission is not a claim that the dispatcher is implemented. Legacy 1.0 remains a separate unchanged artifact.",
   "type": "object",
-  "additionalProperties": false,
+  "additionalProperties": true,
   "required": [
     "schema_version",
     "policy_id",
@@ -32,7 +32,7 @@
     },
     "selection": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": [
         "mode",
         "external_search_priority"
@@ -46,10 +46,9 @@
         },
         "external_search_priority": {
           "type": "array",
-          "maxItems": 8,
           "items": {
             "type": "object",
-            "additionalProperties": false,
+            "additionalProperties": true,
             "required": [
               "route_id"
             ],
@@ -76,19 +75,15 @@
     },
     "external_routes": {
       "type": "array",
-      "maxItems": 8,
       "items": {
         "type": "object",
-        "additionalProperties": false,
+        "additionalProperties": true,
         "required": [
           "route_id",
           "kind",
           "endpoint",
           "credential_env",
           "enabled",
-          "cost_bound_verified",
-          "pricing",
-          "storage_rights",
           "dispatch",
           "metering"
         ],
@@ -124,7 +119,7 @@
           },
           "pricing": {
             "type": "object",
-            "additionalProperties": false,
+            "additionalProperties": true,
             "required": [
               "basis",
               "currency"
@@ -168,7 +163,7 @@
           },
           "storage_rights": {
             "type": "object",
-            "additionalProperties": false,
+            "additionalProperties": true,
             "required": [
               "confirmed",
               "entitlement_ref"
@@ -188,7 +183,7 @@
           },
           "dispatch": {
             "type": "object",
-            "additionalProperties": false,
+            "additionalProperties": true,
             "required": [
               "quota_group",
               "max_in_flight",
@@ -213,13 +208,10 @@
           },
           "metering": {
             "type": "object",
-            "additionalProperties": false,
+            "additionalProperties": true,
             "required": [
               "schema_version",
               "charge_policy",
-              "pricing_ref",
-              "source_ref",
-              "source_checked_at",
               "rejected_request_cost_micros",
               "usage_unit",
               "max_usage_units_per_request"
@@ -277,7 +269,7 @@
     },
     "retrieval": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": [
         "max_snippet_unicode_characters",
         "max_company_evidence_unicode_characters",
@@ -288,24 +280,27 @@
       ],
       "properties": {
         "max_snippet_unicode_characters": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
         },
         "max_company_evidence_unicode_characters": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 30000
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
         },
         "max_json_unwrap_layers": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 3
+          "maximum": 16
         },
         "max_in_memory_response_bytes": {
           "type": "integer",
-          "minimum": 1024,
-          "maximum": 1000000
+          "minimum": 1024
         },
         "raw_response_persistence": {
           "const": false
@@ -326,12 +321,9 @@
     },
     "budget": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": [
-        "source",
-        "include_search_model_repair_probe_and_discovery_requests",
-        "unknown_cost_action",
-        "reset_on_restart"
+        "source"
       ],
       "properties": {
         "source": {
@@ -350,16 +342,14 @@
     },
     "execution_plan": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": [
         "schema_version",
         "entity_id",
-        "identity_snapshot_sha256",
         "question_manifest_sha256",
         "information_as_of",
         "locale",
         "answer_search_mode",
-        "entity_domain_bindings",
         "queries"
       ],
       "properties": {
@@ -395,17 +385,12 @@
         },
         "entity_domain_bindings": {
           "type": "array",
-          "minItems": 1,
-          "maxItems": 20,
           "items": {
             "type": "object",
-            "additionalProperties": false,
+            "additionalProperties": true,
             "required": [
               "host",
-              "path_prefix",
-              "binding_kind",
-              "source_ref",
-              "identity_snapshot_sha256"
+              "path_prefix"
             ],
             "properties": {
               "host": {
@@ -442,7 +427,7 @@
           "maxItems": 200,
           "items": {
             "type": "object",
-            "additionalProperties": false,
+            "additionalProperties": true,
             "required": [
               "query_id",
               "query",
@@ -474,8 +459,7 @@
               },
               "top_k": {
                 "type": "integer",
-                "minimum": 1,
-                "maximum": 10
+                "minimum": 1
               },
               "operation": {
                 "enum": [

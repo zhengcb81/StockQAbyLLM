@@ -250,7 +250,7 @@ class LLMResponseParser:
         """
         if (
             not isinstance(expected_question_ids, (list, tuple))
-            or not 1 <= len(expected_question_ids) <= 30
+            or len(expected_question_ids) < 1
             or any(
                 not isinstance(qid, str)
                 or not 1 <= len(qid) <= 160

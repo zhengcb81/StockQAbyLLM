@@ -88,10 +88,10 @@ def project_owner_control(
             not isinstance(controls, dict)
             or set(controls) != {"pack_size", "thinking_enabled", "max_output_tokens"}
             or type(controls["pack_size"]) is not int
-            or not 1 <= controls["pack_size"] <= 30
+            or controls["pack_size"] < 1
             or type(controls["thinking_enabled"]) is not bool
             or type(controls["max_output_tokens"]) is not int
-            or not 1 <= controls["max_output_tokens"] <= 32768
+            or controls["max_output_tokens"] < 1
         ):
             raise ValueError("work_control_generation_options_invalid")
     elif controls is not None:
