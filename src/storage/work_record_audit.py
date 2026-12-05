@@ -196,3 +196,203 @@ def _canonical_side_record(encoded: str, expected: str, label: str) -> None:
         raise ValueError(f"stored {label} is not valid JSON") from error
     if canonical != encoded or hashlib.sha256(encoded.encode("utf-8")).hexdigest() != expected:
         raise ValueError(f"stored {label} hash mismatch")
+
+
+def audit_work_ledger_isolated(
+    connection: SQLiteReadConnection,
+    *,
+    schema_version: int | None = None,
+) -> dict:
+    """Deep full-ledger audit with per-row fault isolation for read-only diagnostics.
+
+    Unlike normal open/init (which only runs an O(1) layout check), this doctor
+    scans every historical table and reports all isolated corrupt rows without
+    stopping on the first bad record or mutating the ledger.
+    """
+    actual_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+    version = actual_version if schema_version is None else schema_version
+    issues: list[dict[str, str]] = []
+
+    def record_issue(table: str, row_key: str, error: Exception | str) -> None:
+        issues.append({"table": table, "row_key": row_key, "error": str(error)})
+
+    try:
+        verify_work_ledger_layout(connection, schema_version=version)
+    except Exception as error:
+        record_issue("sqlite_master", f"user_version={version}", error)
+        return {
+            "ok": False,
+            "schema_version": actual_version,
+            "pragma_quick_check": "skipped_schema_mismatch",
+            "foreign_key_errors": 0,
+            "issues": issues,
+        }
+
+    quick_check = str(connection.execute("PRAGMA quick_check").fetchone()[0])
+    if quick_check != "ok":
+        record_issue("sqlite", "pragma_quick_check", quick_check)
+
+    fk_rows = connection.execute("PRAGMA foreign_key_check").fetchall()
+    for fk in fk_rows:
+        record_issue(str(fk[0]), f"rowid={fk[1]}", f"foreign key violation referencing {fk[2]}")
+
+    def check_whole_table(table: str, validator) -> None:
+        try:
+            validator(connection)
+        except Exception as error:
+            record_issue(table, "*", error)
+
+    def check_rows(table: str, sql: str, key_fn, validator) -> None:
+        for row in connection.execute(sql):
+            try:
+                validator(row)
+            except Exception as error:
+                record_issue(table, str(key_fn(row)), error)
+
+    if version >= 22:
+        check_whole_table("quick_scan_external_continuation", validate_continuation_tables)
+    if version >= 21:
+        check_whole_table("quick_scan_quota_reservation", validate_quota_tables)
+    if version >= 4:
+        inconsistent_terminals = connection.execute(
+            "SELECT COUNT(*) FROM quick_scan_budget_attempt a "
+            "LEFT JOIN quick_scan_budget_terminal t USING (budget_attempt_id) "
+            "WHERE (a.status='settled' AND (t.budget_attempt_id IS NULL "
+            "OR t.settled_at!=a.reconciled_at)) "
+            "OR (a.status!='settled' AND t.budget_attempt_id IS NOT NULL) "
+            "OR (t.terminal_outcome='confirmed_not_sent' "
+            "AND (a.actual_cost_micros!=0 OR a.request_counted!=0)) "
+            "OR (t.terminal_outcome IN ('completed','confirmed_failure','unknown') "
+            "AND a.request_counted!=1)"
+        ).fetchone()[0]
+        if inconsistent_terminals:
+            record_issue(
+                "quick_scan_budget_terminal",
+                f"count={inconsistent_terminals}",
+                "quick-scan budget terminal outcome state mismatch",
+            )
+    if version >= 5:
+        inconsistent_delivery = connection.execute(
+            "SELECT COUNT(*) FROM quick_scan_result_delivery d "
+            "JOIN work_item w USING (work_item_id) "
+            "WHERE (d.state='delivered' AND w.status!='delivered') "
+            "OR (d.state!='delivered' AND w.status!='result_ready')"
+        ).fetchone()[0]
+        if inconsistent_delivery:
+            record_issue(
+                "quick_scan_result_delivery",
+                f"count={inconsistent_delivery}",
+                "quick-scan result delivery/work status mismatch",
+            )
+        check_rows(
+            "quick_scan_result_delivery",
+            "SELECT * FROM quick_scan_result_delivery",
+            lambda r: r["work_item_id"],
+            lambda r: read_delivery_record(r, connection=connection if version >= 7 else None),
+        )
+    if version >= 6:
+        check_rows(
+            "quick_scan_delivery_revision",
+            "SELECT * FROM quick_scan_delivery_revision",
+            lambda r: f"{r['work_item_id']}@{r['revision']}",
+            _validate_single_delivery_revision,
+        )
+        check_rows(
+            "quick_scan_observation_context",
+            "SELECT * FROM quick_scan_observation_context",
+            lambda r: r["context_sha256"],
+            lambda r: _canonical_side_record(r["context_json"], r["context_sha256"], "context"),
+        )
+        check_rows(
+            "quick_scan_standard_answer",
+            "SELECT * FROM quick_scan_standard_answer",
+            lambda r: r["work_item_id"],
+            lambda r: _canonical_side_record(
+                r["answer_json"], r["answer_sha256"], "standard answer"
+            ),
+        )
+    if version >= 7:
+        check_rows(
+            "quick_scan_delivery_consumer_binding",
+            "SELECT * FROM quick_scan_delivery_consumer_binding",
+            lambda r: r["work_item_id"],
+            lambda r: decode_consumer_binding(connection, r),
+        )
+    if version >= 8:
+        check_rows(
+            "quick_scan_attempt_resolution",
+            "SELECT * FROM quick_scan_attempt_resolution",
+            lambda r: r["attempt_id"],
+            resolution_record,
+        )
+        check_rows(
+            "quick_scan_attempt_response",
+            "SELECT * FROM quick_scan_attempt_response",
+            lambda r: r["attempt_id"],
+            lambda r: response_record(connection, r),
+        )
+    if version >= 9:
+        check_whole_table(
+            "quick_scan_external_operation", quick_scan_external_journal.validate_tables
+        )
+    if version >= 13:
+        check_whole_table("quick_scan_mcp_stage", validate_mcp_tables)
+    if version >= 14:
+        check_whole_table("quick_scan_owner_refresh", validate_refresh_tables)
+    if version >= 15:
+        check_whole_table("quick_scan_subject_send_receipt", validate_subject_tables)
+    if version >= 16:
+        check_whole_table("quick_scan_refresh_admission", validate_admission_tables)
+    if version >= 17:
+        check_whole_table("quick_scan_question_pack", validate_pack_tables)
+    if version >= 19:
+        check_whole_table("quick_scan_work_decision", validate_decision_tables)
+    if version >= 10:
+        check_rows(
+            "quick_scan_external_use_intent",
+            "SELECT * FROM quick_scan_external_use_intent",
+            lambda r: r["attempt_id"],
+            lambda r: quick_scan_external_journal.read_use(connection, r),
+        )
+    if version >= 2:
+        check_rows(
+            "answer_checkpoint",
+            "SELECT c.*,w.*,a.attempt_id AS bound_attempt_id "
+            "FROM answer_checkpoint c JOIN work_item w ON w.work_item_id=c.work_item_id "
+            "JOIN attempt a ON a.attempt_id=c.attempt_id",
+            lambda r: r["work_item_id"],
+            lambda r: read_verified_checkpoint(connection, r, validate_status=True),
+        )
+
+    return {
+        "ok": len(issues) == 0,
+        "schema_version": actual_version,
+        "pragma_quick_check": quick_check,
+        "foreign_key_errors": len(fk_rows),
+        "issues": issues,
+    }
+
+
+def _validate_single_delivery_revision(row) -> None:
+    try:
+        package = json.loads(row["package_json"])
+        item = validate_exchange_package(package)["items"][0]
+    except (TypeError, ValueError, json.JSONDecodeError) as error:
+        raise ValueError("quick-scan delivery revision package is invalid") from error
+    if (
+        canonical_sha256(
+            {
+                key: value
+                for key, value in package.items()
+                if key not in {"package_id", "package_sha256"}
+            }
+        )
+        != row["package_sha256"]
+        or item["observation_id"] != row["observation_id"]
+        or item["item_id"] != row["item_id"]
+        or item["payload_sha256"] != row["payload_sha256"]
+        or delivery_key(row["package_id"], row["item_id"], row["payload_sha256"])
+        != row["delivery_key"]
+        or row["package_id"] != package["package_id"]
+    ):
+        raise ValueError("quick-scan delivery revision binding is corrupt")
