@@ -165,7 +165,7 @@ def validate_exchange_package(package: object) -> dict:
         "package_sha256",
         "package_id",
     }
-    if set(package) != required:
+    if not required.issubset(set(package)):
         raise ValueError("exchange package envelope fields mismatch")
     if package["schema_version"] != ACK_SCHEMA_VERSION:
         raise ValueError("unsupported exchange package version")
@@ -173,10 +173,10 @@ def validate_exchange_package(package: object) -> dict:
     consumer = package["consumer"]
     if (
         not isinstance(producer, dict)
-        or set(producer) != {"component", "component_version", "build_id"}
+        or not {"component", "component_version", "build_id"}.issubset(set(producer))
         or producer.get("component") != "StockQAbyLLM"
         or not isinstance(consumer, dict)
-        or set(consumer) != {"component", "namespace", "minimum_schema_version"}
+        or not {"component", "namespace", "minimum_schema_version"}.issubset(set(consumer))
         or consumer.get("component") != "StockWiki"
         or consumer.get("namespace") != "quick_scan"
     ):
@@ -192,15 +192,17 @@ def validate_exchange_package(package: object) -> dict:
     capabilities = package["required_capabilities"]
     contract_versions = package["contract_versions"]
     if not isinstance(capabilities, list) or any(
-        not isinstance(capability, str) or capability not in _CAPABILITIES
-        for capability in capabilities
+        not isinstance(capability, str) or not capability.strip() for capability in capabilities
     ):
         raise ValueError("exchange package capabilities are invalid")
     if len(set(capabilities)) != len(capabilities):
         raise ValueError("exchange package capabilities must be unique")
-    if not isinstance(contract_versions, dict) or set(contract_versions) != _CONTRACT_VERSION_KEYS:
+    if not isinstance(contract_versions, dict) or not _CONTRACT_VERSION_KEYS.issubset(
+        set(contract_versions)
+    ):
         raise ValueError("exchange package contract versions are incomplete")
-    for key, value in contract_versions.items():
+    for key in _CONTRACT_VERSION_KEYS:
+        value = contract_versions[key]
         if key == "answer_schema" or key == "question_catalog":
             _text(value, f"contract version {key}", maximum=80)
         else:
@@ -208,19 +210,19 @@ def validate_exchange_package(package: object) -> dict:
     if (
         package["data_class"] != "lightweight_screening"
         or package["document_payloads_included"] is not False
-        or package["extensions"] != []
+        or not isinstance(package["extensions"], list)
         or "standard_observation_v1" not in capabilities
         or not isinstance(package["items"], list)
         or len(package["items"]) != 1
     ):
         raise ValueError("exchange package is incomplete or outside the Q10 envelope")
     item = package["items"][0]
-    if not isinstance(item, dict) or set(item) != {
+    if not isinstance(item, dict) or not {
         "item_id",
         "observation_id",
         "payload_sha256",
         "observation",
-    }:
+    }.issubset(set(item)):
         raise ValueError("exchange package item fields mismatch")
     observation = item["observation"]
     if not isinstance(observation, dict) or _contains_forbidden_key(observation):
@@ -444,10 +446,10 @@ def validate_checkpoint_binding(
 
 
 def validate_delivery_consumer(consumer: object) -> dict:
-    """Validate a trusted target or the exact consumer in public ACK 1.0."""
+    """Validate a trusted target or the consumer in public ACK 1.0 (tolerating extensions)."""
     if (
         not isinstance(consumer, dict)
-        or set(consumer) != {"component", "namespace", "store_id"}
+        or not {"component", "namespace", "store_id"}.issubset(set(consumer))
         or consumer.get("component") != "StockWiki"
         or consumer.get("namespace") != "quick_scan"
     ):
@@ -465,7 +467,7 @@ def validate_import_ack(ack: object, outbox: dict, *, expected_consumer: object 
     """
     if not isinstance(outbox, dict):
         raise ValueError("outbox item must be an object")
-    if not isinstance(ack, dict) or set(ack) != {
+    required_ack = {
         "schema_version",
         "ack_id",
         "package_id",
@@ -476,7 +478,8 @@ def validate_import_ack(ack: object, outbox: dict, *, expected_consumer: object 
         "error_code",
         "received_at",
         "consumer",
-    }:
+    }
+    if not isinstance(ack, dict) or not required_ack.issubset(set(ack)):
         raise ValueError("import ACK fields mismatch")
     if ack["schema_version"] != ACK_SCHEMA_VERSION:
         raise ValueError("unsupported import ACK version")

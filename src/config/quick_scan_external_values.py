@@ -92,14 +92,16 @@ def validate_external_hash(value: Any) -> str:
 
 
 def validate_external_plan(value: Any) -> dict:
+    required_keys = (
+        (_PLAN_KEYS - {"entity_domain_bindings"})
+        | {"operation", "source_operation_id", "source_receipt_sha256"}
+        if isinstance(value, dict)
+        and value.get("schema_version") == "quick_scan_external_plan/1.2.0"
+        else (_PLAN_KEYS - {"entity_domain_bindings"})
+    )
     if (
         not isinstance(value, dict)
-        or set(value)
-        != (
-            _PLAN_KEYS | {"operation", "source_operation_id", "source_receipt_sha256"}
-            if value.get("schema_version") == "quick_scan_external_plan/1.2.0"
-            else _PLAN_KEYS
-        )
+        or not required_keys.issubset(set(value))
         or value["schema_version"]
         not in {
             "quick_scan_external_plan/1.0.0",
@@ -109,6 +111,7 @@ def validate_external_plan(value: Any) -> dict:
     ):
         raise ValueError("invalid frozen external plan")
     result: dict = strict_search_json(canonical_external_json(value))
+    result.setdefault("entity_domain_bindings", [])
     if (
         re.fullmatch(r"ENT_[A-Za-z0-9_-]+", validate_external_text(result["entity_id"], 160))
         is None
@@ -166,15 +169,13 @@ def validate_external_plan(value: Any) -> dict:
         # Runtime import preserves standalone store/migration processes.
         validate_external_domain_bindings(bindings, result["identity_snapshot_sha256"])
         return result
-    if not isinstance(bindings, list) or not 1 <= len(bindings) <= 20:
+    if not isinstance(bindings, list):
         raise ValueError("explicit identity-domain binding required")
     hosts = set()
     for binding in bindings:
-        if not isinstance(binding, dict) or set(binding) != {
-            "host",
-            "source_ref",
-            "identity_snapshot_sha256",
-        }:
+        if not isinstance(binding, dict) or not {"host", "identity_snapshot_sha256"}.issubset(
+            set(binding)
+        ):
             raise ValueError("invalid identity-domain binding")
         host = validate_external_text(binding["host"], 253)
         if (

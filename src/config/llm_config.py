@@ -15,9 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
 from src.config.settings import DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT
-from src.interfaces.model_resolution import (
-    normalize_model_resolution,
-)
+from src.interfaces.model_resolution import normalize_model_resolution
 from src.storage.atomic_output import atomic_write_text
 from src.utils.logger import get_logger, log_caught_failure
 
@@ -244,8 +242,10 @@ class LLMConfig:
                 {
                     "id": group["id"],
                     "max_in_flight": group["max_in_flight"],
-                    "unknown_reset_cooldown_seconds": group["unknown_reset_cooldown_seconds"],
-                    "half_open_probe_limit": group["half_open_probe_limit"],
+                    "unknown_reset_cooldown_seconds": group.get(
+                        "unknown_reset_cooldown_seconds", 18000
+                    ),
+                    "half_open_probe_limit": group.get("half_open_probe_limit", 1),
                 }
                 for group in policy["quota_groups"]
             ],
@@ -254,10 +254,12 @@ class LLMConfig:
             },
             "budget": copy.deepcopy(policy["budget"]),
             "cost_policy": copy.deepcopy(policy["cost_policy"]),
-            "required_capabilities": list(policy["dispatch"]["required_capabilities"]),
-            "max_attempts_per_dispatch_round": policy["fallback"][
-                "max_attempts_per_dispatch_round"
-            ],
+            "required_capabilities": list(
+                policy["dispatch"].get("required_capabilities", ["web_search", "structured_output"])
+            ),
+            "max_attempts_per_dispatch_round": policy.get("fallback", {}).get(
+                "max_attempts_per_dispatch_round", 2
+            ),
         }
 
     def save_quick_scan_model_policy(self, policy: Dict[str, Any]) -> Dict[str, Any]:
@@ -305,11 +307,9 @@ class LLMConfig:
         def obj(value: Any, path: str, keys: set[str]) -> Dict[str, Any]:
             if not isinstance(value, dict):
                 raise ValueError(f"{path}必须是对象")
-            missing, extra = keys - set(value), set(value) - keys
-            if missing or extra:
-                raise ValueError(
-                    f"{path}字段缺失或未知 (missing={sorted(missing)}, extra={sorted(extra)})"
-                )
+            missing = keys - set(value)
+            if missing:
+                raise ValueError(f"{path}字段缺失 (missing={sorted(missing)})")
             return value
 
         def text(value: Any, path: str, max_length: Optional[int] = None) -> str:
@@ -352,9 +352,6 @@ class LLMConfig:
                 "cost_policy",
                 "quota_groups",
                 "models",
-                "fallback",
-                "comparison",
-                "resume",
             },
         )
         const(root["schema_version"], "2.0.0", "schema_version")
@@ -365,44 +362,40 @@ class LLMConfig:
         dispatch = obj(
             root["dispatch"],
             "dispatch",
-            {
-                "max_in_flight_total",
-                "max_questions_per_pack",
-                "one_entity_per_pack",
-                "separate_score_and_fact_packs",
-                "required_capabilities",
-                "on_preferred_capacity_full",
-                "speculative_racing",
-            },
+            {"max_in_flight_total"},
         )
         integer(dispatch["max_in_flight_total"], "dispatch.max_in_flight_total", 1, 32)
-        integer(dispatch["max_questions_per_pack"], "dispatch.max_questions_per_pack", 1, 32)
-        const(dispatch["one_entity_per_pack"], True, "dispatch.one_entity_per_pack")
-        const(
-            dispatch["separate_score_and_fact_packs"],
-            True,
-            "dispatch.separate_score_and_fact_packs",
-        )
-        caps = dispatch["required_capabilities"]
-        if (
-            not isinstance(caps, list)
-            or any(
-                not isinstance(cap, str) or cap not in {"web_search", "structured_output"}
-                for cap in caps
+        if "max_questions_per_pack" in dispatch:
+            integer(dispatch["max_questions_per_pack"], "dispatch.max_questions_per_pack", 1)
+        if "one_entity_per_pack" in dispatch:
+            const(dispatch["one_entity_per_pack"], True, "dispatch.one_entity_per_pack")
+        if "separate_score_and_fact_packs" in dispatch:
+            const(
+                dispatch["separate_score_and_fact_packs"],
+                True,
+                "dispatch.separate_score_and_fact_packs",
             )
-            or len(set(caps)) != len(caps)
-            or not {"web_search", "structured_output"}.issubset(set(caps))
-        ):
-            raise ValueError(
-                "dispatch.required_capabilities必须包含唯一的web_search和structured_output"
+        if "required_capabilities" in dispatch:
+            caps = dispatch["required_capabilities"]
+            if (
+                not isinstance(caps, list)
+                or any(not isinstance(cap, str) or not cap.strip() for cap in caps)
+                or len(set(caps)) != len(caps)
+            ):
+                raise ValueError("dispatch.required_capabilities必须是唯一非空字符串列表")
+        if "on_preferred_capacity_full" in dispatch:
+            const(
+                dispatch["on_preferred_capacity_full"],
+                "wait",
+                "dispatch.on_preferred_capacity_full",
             )
-        const(dispatch["on_preferred_capacity_full"], "wait", "dispatch.on_preferred_capacity_full")
-        const(dispatch["speculative_racing"], False, "dispatch.speculative_racing")
+        if "speculative_racing" in dispatch:
+            const(dispatch["speculative_racing"], False, "dispatch.speculative_racing")
 
         budget = obj(
             root["budget"],
             "budget",
-            {"currency", "max_cost", "max_requests", "max_cost_per_attempt", "reset_on_restart"},
+            {"currency", "max_cost", "max_requests", "max_cost_per_attempt"},
         )
         currency = text(budget["currency"], "budget.currency")
         if re.fullmatch(r"[A-Z]{3}", currency) is None:
@@ -410,38 +403,30 @@ class LLMConfig:
         number(budget["max_cost"], "budget.max_cost", 0, exclusive=True)
         integer(budget["max_requests"], "budget.max_requests", 1)
         number(budget["max_cost_per_attempt"], "budget.max_cost_per_attempt", 0, exclusive=True)
-        const(budget["reset_on_restart"], False, "budget.reset_on_restart")
+        if "reset_on_restart" in budget:
+            const(budget["reset_on_restart"], False, "budget.reset_on_restart")
 
         cost = obj(
             root["cost_policy"],
             "cost_policy",
-            {
-                "pricing_basis",
-                "pricing_ref",
-                "include_search_charges",
-                "include_failed_attempts",
-                "reserve_before_dispatch",
-                "unknown_actual_cost_action",
-            },
+            {"pricing_basis"},
         )
         if not isinstance(cost["pricing_basis"], str) or cost["pricing_basis"] not in {
             "verified_rate_card",
             "user_cap",
         }:
             raise ValueError("cost_policy.pricing_basis不受支持")
-        pricing_ref = cost["pricing_ref"]
+        pricing_ref = cost.get("pricing_ref")
         if pricing_ref is not None:
             text(pricing_ref, "cost_policy.pricing_ref")
-        elif cost["pricing_basis"] == "verified_rate_card":
-            raise ValueError("cost_policy.pricing_ref在verified_rate_card时必须为非空字符串")
-        const(cost["include_search_charges"], True, "cost_policy.include_search_charges")
-        const(cost["include_failed_attempts"], True, "cost_policy.include_failed_attempts")
-        const(cost["reserve_before_dispatch"], True, "cost_policy.reserve_before_dispatch")
-        const(
-            cost["unknown_actual_cost_action"],
-            "retain_reservation_and_pause",
-            "cost_policy.unknown_actual_cost_action",
-        )
+        if "include_search_charges" in cost:
+            boolean(cost["include_search_charges"], "cost_policy.include_search_charges")
+        if "include_failed_attempts" in cost:
+            boolean(cost["include_failed_attempts"], "cost_policy.include_failed_attempts")
+        if "reserve_before_dispatch" in cost:
+            const(cost["reserve_before_dispatch"], True, "cost_policy.reserve_before_dispatch")
+        if "unknown_actual_cost_action" in cost:
+            text(cost["unknown_actual_cost_action"], "cost_policy.unknown_actual_cost_action")
 
         groups = root["quota_groups"]
         if not isinstance(groups, list) or not groups:
@@ -452,28 +437,24 @@ class LLMConfig:
             group = obj(
                 value,
                 path,
-                {
-                    "id",
-                    "max_in_flight",
-                    "window_seconds_hint",
-                    "unknown_reset_cooldown_seconds",
-                    "half_open_probe_limit",
-                },
+                {"id", "max_in_flight"},
             )
             group_id = text(group["id"], f"{path}.id", max_length=200)
             if group_id in group_ids:
                 raise ValueError(f"quota_groups.id重复: {group_id}")
             group_ids.add(group_id)
             integer(group["max_in_flight"], f"{path}.max_in_flight", 1, 32)
-            if group["window_seconds_hint"] is not None:
+            if group.get("window_seconds_hint") is not None:
                 integer(group["window_seconds_hint"], f"{path}.window_seconds_hint", 1)
-            integer(
-                group["unknown_reset_cooldown_seconds"],
-                f"{path}.unknown_reset_cooldown_seconds",
-                1,
-                86400,
-            )
-            const(group["half_open_probe_limit"], 1, f"{path}.half_open_probe_limit")
+            if "unknown_reset_cooldown_seconds" in group:
+                integer(
+                    group["unknown_reset_cooldown_seconds"],
+                    f"{path}.unknown_reset_cooldown_seconds",
+                    1,
+                    86400,
+                )
+            if "half_open_probe_limit" in group:
+                const(group["half_open_probe_limit"], 1, f"{path}.half_open_probe_limit")
 
         models = root["models"]
         if not isinstance(models, list) or not models:
@@ -502,96 +483,79 @@ class LLMConfig:
         if active_count == 0:
             raise ValueError("模型策略至少需要一个enabled模型")
 
-        fallback = obj(
-            root["fallback"],
-            "fallback",
-            {
-                "on_quota_exhausted",
-                "on_rate_limit",
-                "on_server_error",
-                "on_auth_error",
-                "on_invalid_request",
-                "on_malformed_response",
-                "on_missing_capability",
-                "on_timeout",
-                "on_low_score",
-                "on_unknown_answer",
-                "on_fallback_success",
-                "max_attempts_per_dispatch_round",
-            },
-        )
-        for key, expected in {
-            "on_quota_exhausted": "cooldown_group_then_next",
-            "on_rate_limit": "respect_retry_after_then_next",
-            "on_server_error": "bounded_retry_then_next",
-            "on_auth_error": "disable_route_then_next",
-            "on_invalid_request": "stop_without_fallback",
-            "on_malformed_response": "bounded_retry_then_next",
-            "on_missing_capability": "skip_before_dispatch",
-            "on_timeout": "reconcile_receipt_before_retry",
-            "on_low_score": "accept",
-            "on_unknown_answer": "accept_with_gap",
-            "on_fallback_success": "stop_dispatch_keep_primary_health",
-        }.items():
-            const(fallback[key], expected, f"fallback.{key}")
-        integer(
-            fallback["max_attempts_per_dispatch_round"],
-            "fallback.max_attempts_per_dispatch_round",
-            1,
-            32,
-        )
+        if "fallback" in root:
+            fallback = obj(root["fallback"], "fallback", set())
+            for key, expected in {
+                "on_quota_exhausted": "cooldown_group_then_next",
+                "on_rate_limit": "respect_retry_after_then_next",
+                "on_server_error": "bounded_retry_then_next",
+                "on_auth_error": "disable_route_then_next",
+                "on_invalid_request": "stop_without_fallback",
+                "on_malformed_response": "bounded_retry_then_next",
+                "on_missing_capability": "skip_before_dispatch",
+                "on_timeout": "reconcile_receipt_before_retry",
+                "on_low_score": "accept",
+                "on_unknown_answer": "accept_with_gap",
+                "on_fallback_success": "stop_dispatch_keep_primary_health",
+            }.items():
+                if key in fallback:
+                    const(fallback[key], expected, f"fallback.{key}")
+            if "max_attempts_per_dispatch_round" in fallback:
+                integer(
+                    fallback["max_attempts_per_dispatch_round"],
+                    "fallback.max_attempts_per_dispatch_round",
+                    1,
+                    32,
+                )
 
-        comparison = obj(
-            root["comparison"],
-            "comparison",
-            {
-                "enabled",
-                "max_models_per_question",
-                "max_cost",
-                "max_requests",
-                "same_input_and_cutoff_required",
-                "separate_from_primary_fallback",
-            },
-        )
-        boolean(comparison["enabled"], "comparison.enabled")
-        integer(comparison["max_models_per_question"], "comparison.max_models_per_question", 2, 8)
-        comparison_enabled = comparison["enabled"]
-        number(
-            comparison["max_cost"],
-            "comparison.max_cost",
-            0,
-            exclusive=comparison_enabled,
-        )
-        integer(
-            comparison["max_requests"],
-            "comparison.max_requests",
-            1 if comparison_enabled else 0,
-        )
-        const(
-            comparison["same_input_and_cutoff_required"],
-            True,
-            "comparison.same_input_and_cutoff_required",
-        )
-        const(
-            comparison["separate_from_primary_fallback"],
-            True,
-            "comparison.separate_from_primary_fallback",
-        )
+        if "comparison" in root:
+            comparison = obj(root["comparison"], "comparison", {"enabled"})
+            boolean(comparison["enabled"], "comparison.enabled")
+            if "max_models_per_question" in comparison:
+                integer(
+                    comparison["max_models_per_question"],
+                    "comparison.max_models_per_question",
+                    2,
+                    8,
+                )
+            comparison_enabled = comparison["enabled"]
+            if "max_cost" in comparison:
+                number(
+                    comparison["max_cost"],
+                    "comparison.max_cost",
+                    0,
+                    exclusive=comparison_enabled,
+                )
+            if "max_requests" in comparison:
+                integer(
+                    comparison["max_requests"],
+                    "comparison.max_requests",
+                    1 if comparison_enabled else 0,
+                )
+            if "same_input_and_cutoff_required" in comparison:
+                const(
+                    comparison["same_input_and_cutoff_required"],
+                    True,
+                    "comparison.same_input_and_cutoff_required",
+                )
+            if "separate_from_primary_fallback" in comparison:
+                const(
+                    comparison["separate_from_primary_fallback"],
+                    True,
+                    "comparison.separate_from_primary_fallback",
+                )
 
-        resume = obj(
-            root["resume"],
-            "resume",
-            {
-                "success_checkpoint",
+        if "resume" in root:
+            resume = obj(root["resume"], "resume", set())
+            if "success_checkpoint" in resume:
+                text(resume["success_checkpoint"], "resume.success_checkpoint")
+            for key in (
                 "replay_outbox_before_dispatch",
                 "preserve_uncertain_requests",
                 "persist_cooldowns_and_budget",
-            },
-        )
-        const(resume["success_checkpoint"], "per_question", "resume.success_checkpoint")
-        const(resume["replay_outbox_before_dispatch"], True, "resume.replay_outbox_before_dispatch")
-        const(resume["preserve_uncertain_requests"], True, "resume.preserve_uncertain_requests")
-        const(resume["persist_cooldowns_and_budget"], True, "resume.persist_cooldowns_and_budget")
+            ):
+                if key in resume:
+                    boolean(resume[key], f"resume.{key}")
 
     @staticmethod
     def _reject_secret_fields(value: Any) -> None:

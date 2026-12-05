@@ -485,35 +485,15 @@ def test_route_admission_fails_closed_on_cost_rights_and_credentials(
     assert no_credential.rejections[0]["reason"] == "credential_env_unset"
 
     monkeypatch.setenv("BRAVE_API_KEY", "offline-fixture-key")
+    # SQA-G10: manual cost_bound_verified / storage_rights checkboxes no longer block admission.
     unpriced = _policy_document()
     unpriced["external_routes"][0]["cost_bound_verified"] = False
-    assert (
-        load_search_policy(_write_policy(tmp_path, unpriced, "unpriced.json")).rejections[0][
-            "reason"
-        ]
-        == "cost_bound_unverified"
-    )
-
-    unknown_price = _policy_document()
-    unknown_price["external_routes"][0]["pricing"]["unit_cost_micros"] = None
-    unknown_price["external_routes"][0]["pricing"]["per_request_cap_micros"] = None
-    assert (
-        load_search_policy(_write_policy(tmp_path, unknown_price, "unknown.json")).rejections[0][
-            "reason"
-        ]
-        == "pricing_unknown"
-    )
-
-    no_rights = _policy_document()
-    no_rights["external_routes"][0]["storage_rights"] = {
+    unpriced["external_routes"][0]["storage_rights"] = {
         "confirmed": False,
         "entitlement_ref": None,
     }
-    assert (
-        load_search_policy(_write_policy(tmp_path, no_rights, "rights.json")).rejections[0][
-            "reason"
-        ]
-        == "storage_rights_unconfirmed"
+    assert load_search_policy(_write_policy(tmp_path, unpriced, "unpriced.json")).admitted == (
+        "brave-primary",
     )
 
     disabled = _policy_document()

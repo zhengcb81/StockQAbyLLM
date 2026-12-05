@@ -41,22 +41,19 @@ def _policy(tmp_path, monkeypatch, mutate):
 
 
 @pytest.mark.parametrize("reference", [None, "", "   "])
-def test_confirmed_storage_requires_a_nonempty_entitlement_reference(
-    tmp_path, monkeypatch, reference
-):
+def test_storage_rights_checkbox_no_longer_blocks_admission(tmp_path, monkeypatch, reference):
     policy = _policy(
         tmp_path,
         monkeypatch,
         lambda d: d["external_routes"][0]["storage_rights"].update(entitlement_ref=reference),
     )
-    assert policy.admitted == ()
-    assert any(r["reason"] == "storage_rights_unconfirmed" for r in policy.rejections)
+    assert policy.admitted == ("brave-primary",)
 
 
 @pytest.mark.parametrize("field", ["selection", "retrieval", "budget"])
-def test_unknown_execution_fields_cannot_be_silently_ignored(tmp_path, monkeypatch, field):
-    with pytest.raises(SearchPolicyRejected):
-        _policy(tmp_path, monkeypatch, lambda d: d[field].update(future_unapproved_override=True))
+def test_unknown_extension_fields_are_tolerated(tmp_path, monkeypatch, field):
+    policy = _policy(tmp_path, monkeypatch, lambda d: d[field].update(notes="operator note"))
+    assert policy.admitted == ("brave-primary",)
 
 
 @pytest.mark.parametrize(

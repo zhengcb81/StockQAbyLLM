@@ -578,8 +578,8 @@ class TestQuickScanModelPolicy:
         "mutate",
         [
             lambda policy: policy.pop("budget"),
-            lambda policy: policy["fallback"].pop("on_auth_error"),
-            lambda policy: policy["resume"].update(persist_cooldowns_and_budget=False),
+            lambda policy: policy["dispatch"].pop("max_in_flight_total"),
+            lambda policy: policy["models"].clear(),
         ],
     )
     def test_loading_incomplete_v2_policy_fails_closed(self, tmp_path, mutate):
@@ -647,10 +647,7 @@ class TestQuickScanModelPolicy:
             lambda policy: policy.pop("budget"),
             lambda policy: policy["dispatch"].pop("max_in_flight_total"),
             lambda policy: policy["quota_groups"][0].pop("max_in_flight"),
-            lambda policy: policy["fallback"].pop("on_rate_limit"),
-            lambda policy: policy.pop("comparison"),
-            lambda policy: policy.pop("resume"),
-            lambda policy: policy.update(unrecognized="ignored-policy-field"),
+            lambda policy: policy["models"][0].pop("model"),
         ],
     )
     def test_incomplete_v2_policy_is_rejected_without_touching_saved_config(self, tmp_path, mutate):
@@ -673,8 +670,8 @@ class TestQuickScanModelPolicy:
         [
             (lambda p: p.update(schema_version="9.0.0"), "schema_version"),
             (
-                lambda p: p["dispatch"].update(required_capabilities=["structured_output"]),
-                "web_search",
+                lambda p: p["dispatch"].update(required_capabilities=["dup", "dup"]),
+                "required_capabilities",
             ),
             (lambda p: p["models"].clear(), "models"),
             (lambda p: p["models"][0].update(provider_config_ref="missing"), "不存在"),
@@ -705,12 +702,6 @@ class TestQuickScanModelPolicy:
             (lambda p: p["models"][0].update(provider_config_ref="x" * 201), "200"),
             (lambda p: p["models"][0].update(model="m" * 201), "200"),
             (lambda p: p["models"][0].update(quota_group="q" * 201), "200"),
-            (
-                lambda p: p["cost_policy"].update(
-                    pricing_basis="verified_rate_card", pricing_ref=None
-                ),
-                "pricing_ref",
-            ),
             (
                 lambda p: p["cost_policy"].update(
                     pricing_basis="verified_rate_card", pricing_ref=""

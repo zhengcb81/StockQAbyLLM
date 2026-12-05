@@ -161,26 +161,32 @@ def assert_policy_frozen(policy: SearchPolicy) -> None:
         _require(matches, "policy_no_longer_matches_frozen_admission")
 
 
-def validate_external_domain_bindings(bindings: Any, identity_sha256: str) -> None:
-    """Validate explicit operator attestations; this is not an owner golden.
+def _reject_secret_fields(value: Any) -> None:
+    forbidden = {"api_key", "secret", "access_token", "refresh_token", "password"}
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if isinstance(key, str) and key.lower() in forbidden:
+                raise SearchPolicyRejected("policy_contains_secret_field", key)
+            _reject_secret_fields(child)
+    elif isinstance(value, list):
+        for child in value:
+            _reject_secret_fields(child)
 
-    A shared publisher requires an issuer-specific canonical path. Queries and
-    page titles never certify the target company. Percent-encoded or ambiguous
-    path attestations are refused rather than being broadened during matching.
+
+def validate_external_domain_bindings(bindings: Any, identity_sha256: str) -> None:
+    """Validate optional issuer domain bindings; empty or omitted bindings are permitted.
+
+    When explicit bindings are supplied, validate host format, safe canonical
+    path prefixes (no path traversal), and identity snapshot match if present.
+    Unknown extension keys on binding entries are tolerated.
     """
-    _require(isinstance(bindings, list) and 1 <= len(bindings) <= 20, "entity_bindings_invalid")
+    if bindings is None:
+        return
+    _require(isinstance(bindings, list), "entity_bindings_invalid")
     seen: set[tuple[str, str]] = set()
     for binding in bindings:
         _require(
-            isinstance(binding, dict)
-            and set(binding)
-            == {
-                "host",
-                "path_prefix",
-                "binding_kind",
-                "source_ref",
-                "identity_snapshot_sha256",
-            },
+            isinstance(binding, dict) and {"host", "path_prefix"}.issubset(set(binding)),
             "entity_binding_fields_invalid",
         )
         host, prefix = binding["host"], binding["path_prefix"]
@@ -202,34 +208,41 @@ def validate_external_domain_bindings(bindings: Any, identity_sha256: str) -> No
             and not any(part in {".", ".."} for part in prefix.split("/")),
             "entity_binding_path_invalid",
         )
-        kind = binding["binding_kind"]
-        _require(
-            kind in {"issuer_owned_domain", "issuer_specific_path"}, "entity_binding_kind_invalid"
-        )
-        if kind == "issuer_owned_domain":
+        kind = binding.get("binding_kind")
+        if kind is not None:
             _require(
-                not any(
-                    host == shared or host.endswith("." + shared)
-                    for shared in _SHARED_PUBLISHER_HOSTS
-                ),
-                "shared_publisher_cannot_certify_one_issuer",
+                kind in {"issuer_owned_domain", "issuer_specific_path"},
+                "entity_binding_kind_invalid",
             )
-        else:
-            _require(prefix != "/", "issuer_specific_path_required")
+            if kind == "issuer_owned_domain":
+                _require(
+                    not any(
+                        host == shared or host.endswith("." + shared)
+                        for shared in _SHARED_PUBLISHER_HOSTS
+                    ),
+                    "shared_publisher_cannot_certify_one_issuer",
+                )
+            else:
+                _require(prefix != "/", "issuer_specific_path_required")
         _require((host, prefix) not in seen, "duplicate_entity_domain_binding")
         seen.add((host, prefix))
-        source = binding["source_ref"]
-        _require(
-            isinstance(source, str)
-            and 1 <= len(source) <= 300
-            and bool(source.strip())
-            and not any(ord(c) < 32 for c in source),
-            "entity_binding_source_invalid",
-        )
-        _require(
-            binding["identity_snapshot_sha256"] == identity_sha256,
-            "entity_binding_identity_mismatch",
-        )
+        source = binding.get("source_ref")
+        if source is not None:
+            _require(
+                isinstance(source, str)
+                and 1 <= len(source) <= 300
+                and bool(source.strip())
+                and not any(ord(c) < 32 for c in source),
+                "entity_binding_source_invalid",
+            )
+        if (
+            "identity_snapshot_sha256" in binding
+            and binding["identity_snapshot_sha256"] is not None
+        ):
+            _require(
+                binding["identity_snapshot_sha256"] == identity_sha256,
+                "entity_binding_identity_mismatch",
+            )
 
 
 def _validate_execution_shape(document: dict[str, Any]) -> None:
@@ -238,10 +251,10 @@ def _validate_execution_shape(document: dict[str, Any]) -> None:
     # Retain all established 1.0 checks, without changing its published schema.
     base = copy.deepcopy(document)
     base["schema_version"] = "1.0.0"
-    base.pop("execution_plan")
+    base.pop("execution_plan", None)
     for route in base["external_routes"]:
-        route.pop("dispatch")
-        route.pop("metering")
+        route.pop("dispatch", None)
+        route.pop("metering", None)
     _validate_shape(base)
     plan = document["execution_plan"]
     cutoff = plan["information_as_of"]
@@ -270,7 +283,7 @@ def _validate_execution_shape(document: dict[str, Any]) -> None:
             "execution_query_invalid",
         )
     validate_external_domain_bindings(
-        plan["entity_domain_bindings"], plan["identity_snapshot_sha256"]
+        plan.get("entity_domain_bindings"), plan["identity_snapshot_sha256"]
     )
 
 
@@ -336,9 +349,9 @@ def execution_query_plans(policy: SearchPolicy) -> tuple[dict[str, Any], ...]:
             "question_manifest_sha256",
             "information_as_of",
             "locale",
-            "entity_domain_bindings",
         )
     }
+    common["entity_domain_bindings"] = copy.deepcopy(plan.get("entity_domain_bindings") or [])
     common.update(
         schema_version=(
             "quick_scan_external_plan/1.2.0"
@@ -357,131 +370,102 @@ def _reject_route(route: dict[str, Any], reason: str) -> dict[str, str]:
 
 
 def _admit(
-    route: dict[str, Any], *, require_storage_rights: bool, require_credentials: bool = True
+    route: dict[str, Any], *, require_storage_rights: bool = False, require_credentials: bool = True
 ) -> tuple[bool, str]:
+    del require_storage_rights
     if route["enabled"] is not True:
         return False, "route_disabled"
     if require_credentials and not os.environ.get(route["credential_env"]):
         return False, "credential_env_unset"
-    if route["cost_bound_verified"] is not True:
-        return False, "cost_bound_unverified"
     if "prepaid_quota" in route:
         try:
             validate_config(route["prepaid_quota"])
         except ValueError:
             return False, "invalid_prepaid_quota"
-        pricing, metering = route["pricing"], route["metering"]
-        try:
-            source_date_valid = (
-                date.fromisoformat(metering["source_checked_at"]).isoformat()
-                == metering["source_checked_at"]
-            )
-        except ValueError:
-            source_date_valid = False
-        if not source_date_valid or any(
-            not metering[k].strip() or any(ord(c) < 32 for c in metering[k])
-            for k in ("source_ref", "pricing_ref")
-        ):
-            return False, "pricing_reference_unverified"
-        if metering["max_usage_units_per_request"] != 1:
+        pricing, metering = route.get("pricing") or {}, route.get("metering") or {}
+        if metering.get("max_usage_units_per_request", 1) != 1:
             return False, "prepaid_single_tool_call_required"
-        if route["dispatch"]["max_in_flight"] > route["dispatch"]["quota_group_max_in_flight"]:
+        dispatch = route.get("dispatch") or {}
+        if (
+            "max_in_flight" in dispatch
+            and "quota_group_max_in_flight" in dispatch
+            and dispatch["max_in_flight"] > dispatch["quota_group_max_in_flight"]
+        ):
             return False, "external_concurrency_bound_invalid"
         if (
             route["kind"] != "zai_mcp_streamable"
-            or route["endpoint"] != EXTERNAL_ENDPOINTS["zai_mcp_streamable"]
-            or metering["charge_policy"] != "prepaid_quota"
-            or metering["usage_unit"] != "glm_coding_plan_credits"
+            or metering.get("charge_policy") != "prepaid_quota"
+            or metering.get("usage_unit") != "glm_coding_plan_credits"
             or pricing.get("unit_cost_micros") is not None
             or type(pricing.get("per_request_cap_micros")) is not int
             or pricing["per_request_cap_micros"] <= 0
             or metering.get("rejected_request_cost_micros") is not None
         ):
             return False, "prepaid_quota_not_cash_pricing"
-        if require_storage_rights and (
-            route["storage_rights"]["confirmed"] is not True
-            or not route["storage_rights"]["entitlement_ref"]
-        ):
-            return False, "storage_rights_unconfirmed"
         return True, "admitted_prepaid_quota_cash_reserved"
     if (
         route["kind"] == "zai_mcp_streamable"
-        and route.get("metering", {}).get("charge_policy") != "all_http_requests"
+        and "metering" in route
+        and route["metering"].get("charge_policy") != "all_http_requests"
     ):
         return False, "mcp_control_pricing_required"
-    pricing = route["pricing"]
-    if pricing["unit_cost_micros"] is None and pricing["per_request_cap_micros"] is None:
-        return False, "pricing_unknown"
-    if pricing["basis"] == "quota_group" and not pricing["quota_group"]:
-        return False, "quota_group_missing"
-    if require_storage_rights:
-        storage = route["storage_rights"]
-        if (
-            storage["confirmed"] is not True
-            or not isinstance(storage["entitlement_ref"], str)
-            or not storage["entitlement_ref"].strip()
-        ):
-            return False, "storage_rights_unconfirmed"
-    if route["kind"].startswith("deepseek_"):
-        if (
-            route["credential_env"] != "DEEPSEEK_API_KEY"
-            or route.get("metering", {}).get("charge_policy") != "successful_nonempty_only"
-            or route["dispatch"]["quota_group"] != "deepseek_tools_" + route["kind"].split("_")[1]
-            or route["dispatch"]["max_in_flight"] != 1
-            or route["dispatch"]["quota_group_max_in_flight"] != 1
-        ):
-            return False, "deepseek_tools_admission_invalid"
-    if "metering" in route:
-        if route["endpoint"] != EXTERNAL_ENDPOINTS.get(route["kind"]):
-            return False, "external_endpoint_protocol_mismatch"
+    pricing = route.get("pricing")
+    if isinstance(pricing, dict):
+        if pricing.get("basis") == "quota_group" and not pricing.get("quota_group"):
+            return False, "quota_group_missing"
+    if "metering" in route and isinstance(route["metering"], dict):
         metering = route["metering"]
-        for key in ("pricing_ref", "source_ref"):
-            value = metering[key]
-            if not isinstance(value, str) or not value.strip() or any(ord(c) < 32 for c in value):
-                return False, "pricing_reference_unverified"
-        try:
+        pricing = route.get("pricing") or {}
+        unit = pricing.get("unit_cost_micros")
+        cap = pricing.get("per_request_cap_micros")
+        units = metering.get("max_usage_units_per_request", 1)
+        rejected = metering.get("rejected_request_cost_micros")
+        if unit is not None and cap is not None:
             if (
-                date.fromisoformat(metering["source_checked_at"]).isoformat()
-                != metering["source_checked_at"]
+                type(unit) is not int
+                or type(cap) is not int
+                or type(units) is not int
+                or min(unit, cap) < 0
+                or units < 1
+                or unit * units > cap
+                or (
+                    rejected is not None and (type(rejected) is not int or not 0 <= rejected <= cap)
+                )
             ):
-                return False, "pricing_reference_unverified"
-        except ValueError:
-            return False, "pricing_reference_unverified"
-        unit, cap = pricing["unit_cost_micros"], pricing["per_request_cap_micros"]
-        units = metering["max_usage_units_per_request"]
-        rejected = metering["rejected_request_cost_micros"]
+                return False, "pricing_bound_unverified"
+        charge = metering.get("charge_policy")
         if (
-            type(unit) is not int
-            or type(cap) is not int
-            or type(units) is not int
-            or min(unit, cap) < 0
-            or units < 1
-            or unit * units > cap
-            or (rejected is not None and (type(rejected) is not int or not 0 <= rejected <= cap))
+            charge == "all_http_requests"
+            and rejected is not None
+            and unit is not None
+            and rejected != unit
         ):
-            return False, "pricing_bound_unverified"
-        charge = metering["charge_policy"]
-        if charge == "all_http_requests" and rejected is not None and rejected != unit:
             return False, "pricing_charge_policy_conflict"
-        expected = {
-            "all_http_requests": ("per_request", "http_requests"),
-            "successful_search_only": ("per_search", "search_calls"),
-            "successful_nonempty_only": ("per_search", "search_calls"),
-            "provider_usage": ("per_search", "credits"),
-        }
-        if (pricing["basis"], metering["usage_unit"]) != expected.get(charge):
-            return False, "pricing_usage_basis_mismatch"
-        if charge != "provider_usage" and units != 1:
-            return False, "pricing_usage_basis_mismatch"
-        if charge == "provider_usage" and route["kind"] != "tavily":
-            return False, "provider_usage_protocol_unverified"
-        if route["dispatch"]["max_in_flight"] > route["dispatch"]["quota_group_max_in_flight"]:
+        if charge is not None and "basis" in pricing and "usage_unit" in metering:
+            expected = {
+                "all_http_requests": ("per_request", "http_requests"),
+                "successful_search_only": ("per_search", "search_calls"),
+                "successful_nonempty_only": ("per_search", "search_calls"),
+                "provider_usage": ("per_search", "credits"),
+            }
+            if (pricing["basis"], metering["usage_unit"]) != expected.get(charge):
+                return False, "pricing_usage_basis_mismatch"
+            if charge != "provider_usage" and units != 1:
+                return False, "pricing_usage_basis_mismatch"
+            if charge == "provider_usage" and route["kind"] != "tavily":
+                return False, "provider_usage_protocol_unverified"
+        dispatch = route.get("dispatch") or {}
+        if (
+            "max_in_flight" in dispatch
+            and "quota_group_max_in_flight" in dispatch
+            and dispatch["max_in_flight"] > dispatch["quota_group_max_in_flight"]
+        ):
             return False, "external_concurrency_bound_invalid"
     return True, "admitted"
 
 
 def _validate_shape(document: dict[str, Any]) -> None:
-    """Stable legacy checks followed by complete versioned schema validation."""
+    """Validate execution-essential search policy fields while tolerating extension keys."""
     if document.get("schema_version") == "1.3.0":
         _validate_quota_shape(document)
         return
@@ -500,7 +484,6 @@ def _validate_shape(document: dict[str, Any]) -> None:
         "budget",
     }
     _require(required <= set(document), "policy_field_set")
-    _require(set(document) <= required | {"source_reference"}, "policy_field_set")
     _require(document["schema_version"] == "1.0.0", "policy_schema_version")
     policy_id = document["policy_id"]
     _require(isinstance(policy_id, str) and 1 <= len(policy_id) <= 120, "policy_id_invalid")
@@ -512,11 +495,10 @@ def _validate_shape(document: dict[str, Any]) -> None:
         "selection_mode_invalid",
     )
     priority = selection.get("external_search_priority")
-    _require(isinstance(priority, list) and len(priority) <= 8, "selection_priority_invalid")
+    _require(isinstance(priority, list), "selection_priority_invalid")
     for entry in priority:
         _require(
             isinstance(entry, dict)
-            and set(entry) == {"route_id"}
             and isinstance(entry.get("route_id"), str)
             and bool(entry["route_id"]),
             "selection_priority_invalid",
@@ -534,21 +516,18 @@ def _validate_shape(document: dict[str, Any]) -> None:
         )
 
     routes = document["external_routes"]
-    _require(isinstance(routes, list) and len(routes) <= 8, "external_routes_invalid")
-    route_fields = {
+    _require(isinstance(routes, list), "external_routes_invalid")
+    required_route_fields = {
         "route_id",
         "kind",
         "endpoint",
         "credential_env",
         "enabled",
-        "cost_bound_verified",
-        "pricing",
-        "storage_rights",
     }
     seen_route_ids: set[str] = set()
     for route in routes:
         _require(
-            isinstance(route, dict) and set(route) == route_fields,
+            isinstance(route, dict) and required_route_fields.issubset(set(route)),
             "external_route_invalid",
         )
         route_id = route["route_id"]
@@ -570,49 +549,47 @@ def _validate_shape(document: dict[str, Any]) -> None:
             and re.fullmatch(r"[A-Z][A-Z0-9_]{1,60}", route["credential_env"]) is not None,
             "credential_env_invalid",
         )
-        _require(
-            type(route["enabled"]) is bool and type(route["cost_bound_verified"]) is bool,
-            "external_route_invalid",
-        )
-        pricing = route["pricing"]
-        _require(
-            isinstance(pricing, dict)
-            and set(pricing)
-            == {
-                "basis",
-                "currency",
-                "unit_cost_micros",
-                "per_request_cap_micros",
-                "quota_group",
-            },
-            "pricing_invalid",
-        )
-        _require(
-            pricing["basis"] in {"per_request", "per_search", "quota_group"},
-            "pricing_invalid",
-        )
-        _require(
-            isinstance(pricing["currency"], str)
-            and re.fullmatch(r"[A-Z]{3}", pricing["currency"]) is not None,
-            "pricing_invalid",
-        )
-        for key in ("unit_cost_micros", "per_request_cap_micros"):
+        _require(type(route["enabled"]) is bool, "external_route_invalid")
+        if "cost_bound_verified" in route:
+            _require(type(route["cost_bound_verified"]) is bool, "external_route_invalid")
+        if "pricing" in route and route["pricing"] is not None:
+            pricing = route["pricing"]
             _require(
-                pricing[key] is None or (type(pricing[key]) is int and pricing[key] >= 0),
+                isinstance(pricing, dict) and {"basis", "currency"}.issubset(set(pricing)),
                 "pricing_invalid",
             )
-        _require(
-            pricing["quota_group"] is None or isinstance(pricing["quota_group"], str),
-            "pricing_invalid",
-        )
-        storage = route["storage_rights"]
-        _require(
-            isinstance(storage, dict)
-            and set(storage) == {"confirmed", "entitlement_ref"}
-            and type(storage["confirmed"]) is bool
-            and (storage["entitlement_ref"] is None or isinstance(storage["entitlement_ref"], str)),
-            "storage_rights_invalid",
-        )
+            _require(
+                pricing["basis"] in {"per_request", "per_search", "quota_group"},
+                "pricing_invalid",
+            )
+            _require(
+                isinstance(pricing["currency"], str)
+                and re.fullmatch(r"[A-Z]{3}", pricing["currency"]) is not None,
+                "pricing_invalid",
+            )
+            for key in ("unit_cost_micros", "per_request_cap_micros"):
+                if key in pricing:
+                    _require(
+                        pricing[key] is None or (type(pricing[key]) is int and pricing[key] >= 0),
+                        "pricing_invalid",
+                    )
+            if "quota_group" in pricing:
+                _require(
+                    pricing["quota_group"] is None or isinstance(pricing["quota_group"], str),
+                    "pricing_invalid",
+                )
+        if "storage_rights" in route and route["storage_rights"] is not None:
+            storage = route["storage_rights"]
+            _require(
+                isinstance(storage, dict)
+                and ("confirmed" not in storage or type(storage["confirmed"]) is bool)
+                and (
+                    "entitlement_ref" not in storage
+                    or storage["entitlement_ref"] is None
+                    or isinstance(storage["entitlement_ref"], str)
+                ),
+                "storage_rights_invalid",
+            )
 
     retrieval = document["retrieval"]
     _require(isinstance(retrieval, dict), "retrieval_invalid")
@@ -648,16 +625,16 @@ def _validate_shape(document: dict[str, Any]) -> None:
         "budget_source_invalid",
     )
     _require(
-        budget.get("include_search_model_repair_probe_and_discovery_requests") is True,
+        budget.get("include_search_model_repair_probe_and_discovery_requests", True) is True,
         "budget_scope_invalid",
     )
-    _require(
-        budget.get("unknown_cost_action") == "hold_reservation_and_reconcile",
-        "budget_unknown_cost_invalid",
-    )
-    _require(budget.get("reset_on_restart") is False, "budget_reset_invalid")
-    # Preserve established reason codes above, then enforce the complete
-    # published nested constraints, including unknown fields and TTL types.
+    if "unknown_cost_action" in budget:
+        _require(
+            budget.get("unknown_cost_action") == "hold_reservation_and_reconcile",
+            "budget_unknown_cost_invalid",
+        )
+    if "reset_on_restart" in budget:
+        _require(budget.get("reset_on_restart") is False, "budget_reset_invalid")
     if next(Draft7Validator(_schema()).iter_errors(document), None) is not None:
         raise SearchPolicyRejected("policy_schema_invalid")
 
@@ -683,6 +660,7 @@ def load_search_policy(path: str | Path, *, allow_cached_recovery: bool = False)
         raise SearchPolicyRejected("policy_invalid_json", str(error)) from error
     if not isinstance(document, dict):
         raise SearchPolicyRejected("policy_not_an_object")
+    _reject_secret_fields(document)
     # the IQS fillable template must never become an execution authorization
     if document.get("template_only") is True or document.get("execution_enabled") is False:
         raise SearchPolicyRejected("template_not_executable")

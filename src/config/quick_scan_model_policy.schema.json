@@ -39,7 +39,10 @@
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "enum": ["web_search", "structured_output"]
+            "enum": [
+              "web_search",
+              "structured_output"
+            ]
           }
         },
         "on_preferred_capacity_full": {
@@ -50,15 +53,9 @@
         }
       },
       "required": [
-        "max_in_flight_total",
-        "max_questions_per_pack",
-        "one_entity_per_pack",
-        "separate_score_and_fact_packs",
-        "required_capabilities",
-        "on_preferred_capacity_full",
-        "speculative_racing"
+        "max_in_flight_total"
       ],
-      "additionalProperties": false
+      "additionalProperties": true
     },
     "budget": {
       "type": "object",
@@ -87,19 +84,24 @@
         "currency",
         "max_cost",
         "max_requests",
-        "max_cost_per_attempt",
-        "reset_on_restart"
+        "max_cost_per_attempt"
       ],
-      "additionalProperties": false
+      "additionalProperties": true
     },
     "cost_policy": {
       "type": "object",
       "properties": {
         "pricing_basis": {
-          "enum": ["verified_rate_card", "user_cap"]
+          "enum": [
+            "verified_rate_card",
+            "user_cap"
+          ]
         },
         "pricing_ref": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "minLength": 1
         },
         "include_search_charges": {
@@ -116,29 +118,31 @@
         }
       },
       "required": [
-        "pricing_basis",
-        "pricing_ref",
-        "include_search_charges",
-        "include_failed_attempts",
-        "reserve_before_dispatch",
-        "unknown_actual_cost_action"
+        "pricing_basis"
       ],
       "allOf": [
         {
           "if": {
             "properties": {
-              "pricing_basis": {"const": "verified_rate_card"}
+              "pricing_basis": {
+                "const": "verified_rate_card"
+              }
             },
-            "required": ["pricing_basis"]
+            "required": [
+              "pricing_basis"
+            ]
           },
           "then": {
             "properties": {
-              "pricing_ref": {"type": "string", "minLength": 1}
+              "pricing_ref": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           }
         }
       ],
-      "additionalProperties": false
+      "additionalProperties": true
     },
     "quota_groups": {
       "type": "array",
@@ -157,26 +161,26 @@
             "maximum": 32
           },
           "window_seconds_hint": {
-            "type": ["integer", "null"],
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1
           },
           "unknown_reset_cooldown_seconds": {
             "type": "integer",
             "minimum": 1,
             "maximum": 86400
-        },
-        "half_open_probe_limit": {
-          "const": 1
+          },
+          "half_open_probe_limit": {
+            "const": 1
           }
         },
         "required": [
           "id",
-          "max_in_flight",
-          "window_seconds_hint",
-          "unknown_reset_cooldown_seconds",
-          "half_open_probe_limit"
+          "max_in_flight"
         ],
-        "additionalProperties": false
+        "additionalProperties": true
       }
     },
     "models": {
@@ -222,7 +226,7 @@
           "quota_group",
           "max_in_flight"
         ],
-        "additionalProperties": false
+        "additionalProperties": true
       }
     },
     "fallback": {
@@ -281,17 +285,33 @@
         "on_fallback_success",
         "max_attempts_per_dispatch_round"
       ],
-      "additionalProperties": false
+      "additionalProperties": true
     },
     "comparison": {
       "type": "object",
       "properties": {
-        "enabled": {"type": "boolean"},
-        "max_models_per_question": {"type": "integer", "minimum": 2, "maximum": 8},
-        "max_cost": {"type": "number", "minimum": 0},
-        "max_requests": {"type": "integer", "minimum": 0},
-        "same_input_and_cutoff_required": {"const": true},
-        "separate_from_primary_fallback": {"const": true}
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_models_per_question": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 8
+        },
+        "max_cost": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "same_input_and_cutoff_required": {
+          "const": true
+        },
+        "separate_from_primary_fallback": {
+          "const": true
+        }
       },
       "required": [
         "enabled",
@@ -304,18 +324,28 @@
       "allOf": [
         {
           "if": {
-            "properties": {"enabled": {"const": true}},
-            "required": ["enabled"]
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
           },
           "then": {
             "properties": {
-              "max_cost": {"exclusiveMinimum": 0},
-              "max_requests": {"minimum": 1}
+              "max_cost": {
+                "exclusiveMinimum": 0
+              },
+              "max_requests": {
+                "minimum": 1
+              }
             }
           }
         }
       ],
-      "additionalProperties": false
+      "additionalProperties": true
     },
     "resume": {
       "type": "object",
@@ -339,7 +369,7 @@
         "preserve_uncertain_requests",
         "persist_cooldowns_and_budget"
       ],
-      "additionalProperties": false
+      "additionalProperties": true
     }
   },
   "required": [
@@ -351,35 +381,50 @@
     "budget",
     "cost_policy",
     "quota_groups",
-    "models",
-    "fallback",
-    "comparison",
-    "resume"
+    "models"
   ],
   "allOf": [
     {
       "if": {
-        "properties": {"configured": {"const": true}},
-        "required": ["configured"]
+        "properties": {
+          "configured": {
+            "const": true
+          }
+        },
+        "required": [
+          "configured"
+        ]
       },
       "then": {
         "properties": {
           "budget": {
             "properties": {
-              "max_cost": {"exclusiveMinimum": 0},
-              "max_requests": {"minimum": 1},
-              "max_cost_per_attempt": {"exclusiveMinimum": 0}
+              "max_cost": {
+                "exclusiveMinimum": 0
+              },
+              "max_requests": {
+                "minimum": 1
+              },
+              "max_cost_per_attempt": {
+                "exclusiveMinimum": 0
+              }
             }
           },
           "models": {
             "contains": {
-              "properties": {"enabled": {"const": true}},
-              "required": ["enabled"]
+              "properties": {
+                "enabled": {
+                  "const": true
+                }
+              },
+              "required": [
+                "enabled"
+              ]
             }
           }
         }
       }
     }
   ],
-  "additionalProperties": false
+  "additionalProperties": true
 }
