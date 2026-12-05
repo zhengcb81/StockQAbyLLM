@@ -352,10 +352,6 @@ class LLMProvider(BaseLLMProvider):
     ) -> None:
         _validate_search_generation_controls(thinking_enabled, max_output_tokens)
         super().__init__(*args, **kwargs)
-        if not self.require_search and (
-            thinking_enabled is not None or max_output_tokens is not None
-        ):
-            raise ValueError("explicit generation controls require the verified search client")
         self.thinking_enabled = thinking_enabled
         self.max_output_tokens = max_output_tokens
         # 确保api_key和model不为None
@@ -520,27 +516,42 @@ class LLMProvider(BaseLLMProvider):
         *,
         thinking_enabled: bool = True,
         max_output_tokens: int = 8192,
+        standalone: bool = False,
     ) -> QuestionPackSearchResult:
-        """Send one registered native-search pack, with no retries or format repair.
+        """Send one question pack, with no retries or format repair.
 
-        This parser/provider step does not attest financial correctness or an
-        import ACK. Each returned member retains the one physical usage receipt;
-        missing and invalid members are diagnostics, never synthetic answers.
+        When ``standalone=False`` (default), enforces the original owner-bound
+        native transport lifecycle. When ``standalone=True``, executes directly
+        with or without web search and without requiring external governance files.
         """
-        if not self.require_search:
+        if not standalone and not self.require_search:
             raise ValueError("question packs require verified search")
         if type(thinking_enabled) is not bool or type(max_output_tokens) is not int:
             raise ValueError("question pack generation controls must be explicit bool/int")
         _validate_search_generation_controls(thinking_enabled, max_output_tokens)
-        if (
-            not isinstance(self.entity_id, str)
-            or not self.entity_id.strip()
-            or self.entity_id != self.entity_id.strip()
-            or not isinstance(self.company_name, str)
-            or not self.company_name.strip()
-            or self.company_name != self.company_name.strip()
-        ):
-            raise ValueError("question pack requires exact entity and company identity")
+        if not standalone:
+            if (
+                not isinstance(self.entity_id, str)
+                or not self.entity_id.strip()
+                or self.entity_id != self.entity_id.strip()
+                or not isinstance(self.company_name, str)
+                or not self.company_name.strip()
+                or self.company_name != self.company_name.strip()
+            ):
+                raise ValueError("question pack requires exact entity and company identity")
+        else:
+            if (
+                not isinstance(self.company_name, str)
+                or not self.company_name.strip()
+                or self.company_name != self.company_name.strip()
+            ):
+                raise ValueError("question pack requires exact company identity")
+            if self.entity_id is not None and (
+                not isinstance(self.entity_id, str)
+                or not self.entity_id.strip()
+                or self.entity_id != self.entity_id.strip()
+            ):
+                raise ValueError("question pack entity_id must be a clean non-empty string")
         if not isinstance(questions, list) or len(questions) < 1:
             raise ValueError("questions must be a non-empty list of identified questions")
         if any(
@@ -565,7 +576,8 @@ class LLMProvider(BaseLLMProvider):
             project_question_pack_transport,
         )
 
-        assert_question_pack_binding(question_ids, self.entity_id)
+        if not standalone:
+            assert_question_pack_binding(question_ids, cast(str, self.entity_id))
         full_standard_transport = standard_answer_transport_enabled()
         diagnostic_policy = _final_answer_diagnostic_policy(self.config_manager.config_file)
         prompt = self._build_prompt("", question_pack=questions)
@@ -594,12 +606,68 @@ class LLMProvider(BaseLLMProvider):
                 "unavailable",
                 missing=question_ids,
             )
-        if not self.client.supports_web_search:
+        if self.require_search and not self.client.supports_web_search:
             return reply(
                 {"search_status": "unavailable", "failure_type": "unsupported_search"},
                 "unavailable",
                 missing=question_ids,
             )
+        raw_content: str
+        metadata: Dict[str, Any]
+        if standalone and not self.require_search:
+            try:
+                raw_content = self.client.send_request(
+                    prompt,
+                    thinking_enabled=thinking_enabled,
+                    max_output_tokens=max_output_tokens,
+                )
+            except Exception as error:
+                return reply(
+                    {
+                        "provider": self.provider_name,
+                        "search_status": "not_attempted",
+                        "failure_type": type(error).__name__,
+                    },
+                    "transport_failed",
+                    missing=question_ids,
+                )
+            metadata = {
+                "provider": self.provider_name,
+                "provider_config_ref": self.provider_name,
+                "actual_model": self.model,
+                "search_status": "not_attempted",
+            }
+            parse_controls = {"standard_answer_objects": True} if full_standard_transport else {}
+            parsed, diagnostic = self.parser.parse_question_pack_response_with_diagnostics(
+                raw_content,
+                question_ids,
+                expected_entity_id=self.entity_id,
+                expected_company_name=self.company_name,
+                **parse_controls,
+            )
+            metadata["question_pack_parse_diagnostics"] = diagnostic
+            if parsed is None:
+                return reply(metadata, "rejected", invalid=question_ids)
+            questions_by_id = {question.question_id: question for question in questions}
+            results = [
+                self._result_from_parsed(
+                    questions_by_id[answer.question_id].text, answer, dict(metadata)
+                )
+                for answer in parsed.answers
+            ]
+            status = (
+                "partial"
+                if parsed.missing_question_ids or parsed.invalid_question_ids
+                else "complete"
+            )
+            return reply(
+                metadata,
+                status,
+                tuple(results),
+                parsed.missing_question_ids,
+                parsed.invalid_question_ids,
+            )
+
         try:
             controls: Dict[str, Any] = {
                 "thinking_enabled": thinking_enabled,
@@ -626,23 +694,28 @@ class LLMProvider(BaseLLMProvider):
                 missing=question_ids,
             )
 
-        # Never accept the model/provider response's member map as authority.
-        # The projector re-reads the active immutable group and final owner receipt.
-        trusted = project_question_pack_transport(response.execution_metadata)
-        members = trusted.get("members")
-        if not isinstance(members, list) or [
-            member.get("question_id") for member in members
-        ] != list(question_ids):
-            raise QuickScanWorkPersistenceError(
-                "question pack owner membership differs from supplied order"
-            )
+        trusted: Optional[Dict[str, Any]] = None
+        members: Optional[List[Dict[str, Any]]] = None
+        if not standalone:
+            # Never accept the model/provider response's member map as authority.
+            # The projector re-reads the active immutable group and final owner receipt.
+            trusted = project_question_pack_transport(response.execution_metadata)
+            members = trusted.get("members")
+            if not isinstance(members, list) or [
+                member.get("question_id") for member in members
+            ] != list(question_ids):
+                raise QuickScanWorkPersistenceError(
+                    "question pack owner membership differs from supplied order"
+                )
         metadata = dict(response.execution_metadata)
         metadata["provider_config_ref"] = self.provider_name
         # Capture is before parsing, so an unexpected parser failure cannot
         # erase a known paid final response. Private response channels are never
         # passed to this helper; only the SDK's final content is eligible.
-        captured = _capture_final_answer_diagnostic(
-            diagnostic_policy, response.content, metadata, trusted
+        captured = (
+            _capture_final_answer_diagnostic(diagnostic_policy, response.content, metadata, trusted)
+            if trusted is not None
+            else None
         )
         if not response.search_verified:
             diagnostic = {
@@ -659,9 +732,10 @@ class LLMProvider(BaseLLMProvider):
                     }
                 ],
             }
-            captured = _capture_final_answer_diagnostic(
-                diagnostic_policy, response.content, metadata, trusted, diagnostics=diagnostic
-            )
+            if trusted is not None:
+                captured = _capture_final_answer_diagnostic(
+                    diagnostic_policy, response.content, metadata, trusted, diagnostics=diagnostic
+                )
             if captured is not None:
                 metadata["final_answer_diagnostic"] = captured
             metadata["question_pack_parse_diagnostics"] = diagnostic
@@ -676,27 +750,29 @@ class LLMProvider(BaseLLMProvider):
                 **parse_controls,
             )
         except Exception:
-            _capture_final_answer_diagnostic(
-                diagnostic_policy,
-                response.content,
-                metadata,
-                trusted,
-                diagnostics={
-                    "schema_version": "1.0.0",
-                    "status": "not_parsed",
-                    "rejections": [{"code": "parser_internal_error", "pointer": ""}],
-                },
-            )
+            if trusted is not None:
+                _capture_final_answer_diagnostic(
+                    diagnostic_policy,
+                    response.content,
+                    metadata,
+                    trusted,
+                    diagnostics={
+                        "schema_version": "1.0.0",
+                        "status": "not_parsed",
+                        "rejections": [{"code": "parser_internal_error", "pointer": ""}],
+                    },
+                )
             raise
-        captured = _capture_final_answer_diagnostic(
-            diagnostic_policy, response.content, metadata, trusted, diagnostics=diagnostic
-        )
+        if trusted is not None:
+            captured = _capture_final_answer_diagnostic(
+                diagnostic_policy, response.content, metadata, trusted, diagnostics=diagnostic
+            )
         if captured is not None:
             metadata["final_answer_diagnostic"] = captured
         metadata["question_pack_parse_diagnostics"] = diagnostic
         if parsed is None:
             return reply(metadata, "rejected", invalid=question_ids)
-        if full_standard_transport:
+        if full_standard_transport and not standalone:
             from src.utils.quick_scan_work_transport import (
                 validate_question_pack_standard_answers,
             )
@@ -745,8 +821,28 @@ class LLMProvider(BaseLLMProvider):
                     parsed.missing_question_ids,
                     tuple(qid for qid in question_ids if qid in invalid),
                 )
-        by_id = {member["question_id"]: member for member in members}
         questions_by_id = {question.question_id: question for question in questions}
+        if standalone:
+            results = [
+                self._result_from_parsed(
+                    questions_by_id[answer.question_id].text, answer, dict(metadata)
+                )
+                for answer in parsed.answers
+            ]
+            status = (
+                "partial"
+                if parsed.missing_question_ids or parsed.invalid_question_ids
+                else "complete"
+            )
+            return reply(
+                metadata,
+                status,
+                tuple(results),
+                parsed.missing_question_ids,
+                parsed.invalid_question_ids,
+            )
+        assert members is not None and trusted is not None
+        by_id = {member["question_id"]: member for member in members}
         physical = metadata.get("work_transport")
         if not isinstance(physical, dict):
             raise QuickScanWorkPersistenceError("question pack has no actual physical transport")
@@ -926,7 +1022,12 @@ class LLMProvider(BaseLLMProvider):
                         )
                     content = search_response.content
                 else:
-                    content = self.client.send_request(prompt)
+                    gen_opts = self._search_generation_options()
+                    content = (
+                        self.client.send_request(prompt, **gen_opts)
+                        if gen_opts
+                        else self.client.send_request(prompt)
+                    )
                 result = self.parser.parse_structured_response(
                     content,
                     expected_question_id=expected_question_id,

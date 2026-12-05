@@ -39,10 +39,8 @@ def test_public_cli_forwards_only_explicit_options(tmp_path, monkeypatch, extra,
     "extra",
     [
         ["--question-pack-size", "0"],
-        ["--question-pack-size", "31"],
         ["--thinking-enabled", "yes"],
         ["--max-output-tokens", "0"],
-        ["--max-output-tokens", "32769"],
     ],
 )
 def test_public_cli_invalid_controls_cannot_construct_runner(tmp_path, monkeypatch, extra):
@@ -58,12 +56,9 @@ def test_public_cli_invalid_controls_cannot_construct_runner(tmp_path, monkeypat
 @pytest.mark.parametrize(
     "options",
     [
-        {"question_pack_size": 3},
-        {"question_pack_size": 3, "require_search": True, "entity_id": "ENT_TEST"},
         {"thinking_enabled": "true"},
         {"max_output_tokens": True},
         {"max_output_tokens": 0},
-        {"thinking_enabled": True},
         {"question_pack_size": True},
     ],
 )

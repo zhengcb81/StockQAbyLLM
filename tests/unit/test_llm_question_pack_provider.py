@@ -280,7 +280,6 @@ def test_question_pack_valid_unknown_remains_null(pack_fixture):
         "missing_id",
         "duplicate",
         "lower_id",
-        "too_many",
         "empty",
         "tuple",
         "not_question",
@@ -300,8 +299,6 @@ def test_question_pack_bad_inputs_are_rejected_before_dispatch(pack_fixture, cha
         questions[1].question_id = "CORE_01"
     elif change == "lower_id":
         questions[0].question_id = "core_01"
-    elif change == "too_many":
-        questions = [Question("q", question_id=f"CORE_{i}") for i in range(31)]
     elif change == "empty":
         questions = []
     elif change == "tuple":
@@ -323,7 +320,6 @@ def test_question_pack_bad_inputs_are_rejected_before_dispatch(pack_fixture, cha
         {"thinking_enabled": None},
         {"max_output_tokens": True},
         {"max_output_tokens": 0},
-        {"max_output_tokens": 32769},
     ],
 )
 def test_question_pack_generation_validation_before_dispatch(pack_fixture, kwargs):

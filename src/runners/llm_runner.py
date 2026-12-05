@@ -1899,6 +1899,11 @@ def process_batch_stocks(
     max_retries: int = 3,
     override: bool = False,
     config_format: str = "json",
+    *,
+    require_search: bool = False,
+    question_pack_size: int = 1,
+    thinking_enabled: Optional[bool] = None,
+    max_output_tokens: Optional[int] = None,
 ) -> Dict[str, Any]:
     """批量处理多个股票（问题级别override）。
 
@@ -1953,7 +1958,16 @@ def process_batch_stocks(
             results["skipped_count"] = cast(int, results.get("skipped_count", 0)) + 1
             # 验证现有文件
             if provider_name is not None:
-                validate_and_repair_existing_file(output_path, questions, stock, provider_name)
+                repair_kwargs: Dict[str, Any] = {}
+                if require_search:
+                    repair_kwargs["require_search"] = True
+                if thinking_enabled is not None:
+                    repair_kwargs["thinking_enabled"] = thinking_enabled
+                if max_output_tokens is not None:
+                    repair_kwargs["max_output_tokens"] = max_output_tokens
+                validate_and_repair_existing_file(
+                    output_path, questions, stock, provider_name, **repair_kwargs
+                )
             continue
 
         # 处理股票（带重试）
@@ -1962,6 +1976,16 @@ def process_batch_stocks(
             results["failed_count"] += 1
             results["failed_stocks"].append({"stock": stock, "error": "provider_name is None"})
             continue
+
+        retry_kwargs: Dict[str, Any] = {}
+        if require_search:
+            retry_kwargs["require_search"] = True
+        if question_pack_size != 1:
+            retry_kwargs["question_pack_size"] = question_pack_size
+        if thinking_enabled is not None:
+            retry_kwargs["thinking_enabled"] = thinking_enabled
+        if max_output_tokens is not None:
+            retry_kwargs["max_output_tokens"] = max_output_tokens
 
         success, error = process_single_stock_with_retry(
             stock=stock,
@@ -1972,6 +1996,7 @@ def process_batch_stocks(
             override=override,
             max_retries=max_retries,
             all_questions=questions,
+            **retry_kwargs,
         )
 
         if success:
@@ -2194,8 +2219,29 @@ class LLMRunner:
         elif not scoped_input:
             refresh_confirmation_id = None
         if recover_checkpoints:
-            if not seal_deliveries or batch_file or not scoped_input:
+            if not seal_deliveries or batch_file:
                 raise ValueError("received_checkpoint_original_task_required")
+            if not scoped_input:
+                authority = load_run_c06_authority(c06_authority)
+                llm_config = LLMConfig("llm_apis.json")
+                store = QuickScanWorkStore(llm_config.config_file.parent / "quick_scan_work.sqlite")
+                result = quick_scan_refresh_execution.recover_paid_answers_from_sqlite(
+                    store,
+                    entity_id=entity_id,
+                    company_name=company,
+                    authority=authority,
+                )
+                payload = dict(
+                    schema="stockqa.seal_deliveries/1.0.0",
+                    recovery_mode="sqlite_persisted_response",
+                    store=str(store.path),
+                    **result,
+                )
+                encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+                Path(output).parent.mkdir(parents=True, exist_ok=True)
+                atomic_write_text(Path(output), encoded + "\n")
+                print(encoded)
+                return 0
             source = {"task_bundle": native_task_bundle} if native_task_bundle else selection
             input_paths = {
                 "questions.json": None if config == "config.json" else config,
@@ -2295,18 +2341,10 @@ class LLMRunner:
         if type(question_pack_size) is not int or question_pack_size < 1:
             raise ValueError("question_pack_size must be a positive integer")
         validate_search_generation_controls(thinking_enabled, max_output_tokens)
-        if (thinking_enabled is not None or max_output_tokens is not None) and (
-            not require_search or batch_file or seal_deliveries
-        ):
-            raise ValueError("explicit generation controls require one search-enabled company")
-        if question_pack_size > 1 and (
-            not require_search
-            or not company
-            or batch_file
-            or seal_deliveries
-            or native_source is None
-        ):
-            raise ValueError("question packs require one complete native owner-bound company")
+        if (thinking_enabled is not None or max_output_tokens is not None) and seal_deliveries:
+            raise ValueError("explicit generation controls cannot be used with --seal-deliveries")
+        if question_pack_size > 1 and seal_deliveries:
+            raise ValueError("question packs cannot be used with --seal-deliveries")
         if seal_deliveries:
             if company or batch_file:
                 raise ValueError("--seal-deliveries 不能与 company/batch 同时使用")
@@ -2337,11 +2375,7 @@ class LLMRunner:
 
         if not company and not batch_file:
             raise ValueError("必须指定 company 或 batch_file 参数")
-        if require_search and batch_file:
-            raise ValueError(
-                "--require-search 当前只支持单公司入口；批量接续由quick-scan运行器负责"
-            )
-        if require_search and not entity_id:
+        if company and require_search and not entity_id:
             self.logger.error("--require-search 需要 --entity-id")
             raise ValueError("--require-search必须显式提供 --entity-id，不能从公司名称猜测")
         if identity_snapshot and not require_search:
@@ -2411,6 +2445,15 @@ class LLMRunner:
         else:
             self.logger.info("批量股票分析模式")
             self.logger.info("=" * 70)
+            batch_options: Dict[str, Any] = {}
+            if require_search:
+                batch_options["require_search"] = True
+            if question_pack_size != 1:
+                batch_options["question_pack_size"] = question_pack_size
+            if thinking_enabled is not None:
+                batch_options["thinking_enabled"] = thinking_enabled
+            if max_output_tokens is not None:
+                batch_options["max_output_tokens"] = max_output_tokens
             # batch_file is guaranteed to be non-None here due to the validation above
             return self._run_batch_mode(
                 batch_file=cast(str, batch_file),
@@ -2419,6 +2462,7 @@ class LLMRunner:
                 output=output,
                 override=override,
                 config_format=config_format,
+                **batch_options,
             )
 
     def _run_seal_deliveries(self, *, c06_authority: Optional[str], selected=None) -> int:
@@ -2716,10 +2760,8 @@ class LLMRunner:
                     f"[EXECUTION] work_lease_seconds={request.work_lease_seconds:g}; "
                     "scope=new_claims_only; existing_lease_extension=false"
                 )
-            if request.question_pack_size > 1:
-                if work_lifecycle is None:
-                    raise ValueError("question_pack_owner_lifecycle_required")
-                # question_pack_size > 1 requires the frozen explicit Question manifest.
+            if request.question_pack_size > 1 and work_lifecycle is not None:
+                # Owner-bound question packs validate frozen manifest readiness.
                 work_lifecycle.assert_question_pack_ready(cast(List[Question], questions))
             qa_engine = QAEngine(
                 provider_plan.provider,
@@ -2810,6 +2852,11 @@ class LLMRunner:
         output: str,
         override: bool,
         config_format: str,
+        *,
+        require_search: bool = False,
+        question_pack_size: int = 1,
+        thinking_enabled: Optional[bool] = None,
+        max_output_tokens: Optional[int] = None,
     ) -> int:
         """运行批量处理模式。
 
@@ -2833,6 +2880,15 @@ class LLMRunner:
             output_dir.mkdir(parents=True, exist_ok=True)
 
             # 批量处理
+            batch_kwargs: Dict[str, Any] = {}
+            if require_search:
+                batch_kwargs["require_search"] = True
+            if question_pack_size != 1:
+                batch_kwargs["question_pack_size"] = question_pack_size
+            if thinking_enabled is not None:
+                batch_kwargs["thinking_enabled"] = thinking_enabled
+            if max_output_tokens is not None:
+                batch_kwargs["max_output_tokens"] = max_output_tokens
             results = process_batch_stocks(
                 stocks=stocks,
                 config_file=config,
@@ -2840,6 +2896,7 @@ class LLMRunner:
                 output_dir=str(output_dir),
                 override=override,
                 config_format=config_format,
+                **batch_kwargs,
             )
 
             # 返回码：如果有失败则返回 1

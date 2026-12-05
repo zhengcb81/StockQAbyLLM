@@ -126,12 +126,10 @@ def engine():
     [
         {"question_pack_size": True},
         {"question_pack_size": 0},
-        {"question_pack_size": 31},
         {"question_pack_size": 2.0},
         {"thinking_enabled": "true"},
         {"max_output_tokens": True},
         {"max_output_tokens": 0},
-        {"max_output_tokens": 32769},
     ],
 )
 def test_options_fail_before_any_claim_or_send(options):
@@ -141,11 +139,13 @@ def test_options_fail_before_any_claim_or_send(options):
     assert not p.calls and not lc.events
 
 
-def test_pack_requires_lifecycle_and_search_provider_before_claim():
+def test_pack_owner_lifecycle_still_requires_search_provider_and_standalone_works_without_lifecycle():
     e, p, lc = engine()
     e.work_item_lifecycle = None
-    with pytest.raises(ValueError):
-        e.process_questions([q(1)], question_pack_size=2)
+    standalone_batch = e.process_questions([q(1)], question_pack_size=2)
+    assert len(standalone_batch.results) == 1
+    assert standalone_batch.results[0].answer.score == 8
+    p.calls.clear()
     e.work_item_lifecycle = lc
     p.require_search = False
     with pytest.raises(ValueError):

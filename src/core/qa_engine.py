@@ -608,6 +608,116 @@ class QAEngine:
             },
         )
 
+    def _process_standalone_question_packs(
+        self,
+        questions: List[Any],
+        *,
+        question_pack_size: int,
+        thinking_enabled: bool,
+        max_output_tokens: int,
+    ) -> QABatchResult:
+        import inspect
+
+        from src.providers.llm_provider import QuestionPackSearchResult
+
+        search_pack = getattr(self.search_provider, "search_question_pack", None)
+        if not callable(search_pack):
+            raise ValueError("question packs require a provider supporting search_question_pack")
+        normalized: List[Question] = []
+        used_ids: set[str] = set()
+        for index, raw in enumerate(questions):
+            if isinstance(raw, Question):
+                qid = raw.question_id
+                if not qid:
+                    candidate = f"Q{index + 1}"
+                    while candidate in used_ids:
+                        candidate = f"Q{index + 1}_{len(used_ids) + 1}"
+                    qid = candidate
+                q = Question(
+                    text=raw.text,
+                    created_at=raw.created_at,
+                    question_id=qid,
+                    metadata=dict(raw.metadata),
+                )
+            else:
+                qid = f"Q{index + 1}"
+                while qid in used_ids:
+                    qid = f"Q{index + 1}_{len(used_ids) + 1}"
+                q = Question(text=str(raw), question_id=qid)
+            if q.question_id in used_ids:
+                raise ValueError("question pack IDs must be unique across the batch")
+            used_ids.add(cast(str, q.question_id))
+            normalized.append(q)
+
+        supports_standalone = False
+        try:
+            sig = inspect.signature(search_pack)
+            supports_standalone = "standalone" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            )
+        except (TypeError, ValueError):
+            supports_standalone = False
+
+        batch = QABatchResult(total_questions=len(normalized))
+        self.progress_reporter.start_batch(len(normalized))
+        processed = 0
+        for start in range(0, len(normalized), question_pack_size):
+            chunk = normalized[start : start + question_pack_size]
+            pack_kwargs: Dict[str, Any] = {
+                "thinking_enabled": thinking_enabled,
+                "max_output_tokens": max_output_tokens,
+            }
+            if supports_standalone:
+                pack_kwargs["standalone"] = True
+            try:
+                response = search_pack(chunk, **pack_kwargs)
+                if not isinstance(response, QuestionPackSearchResult):
+                    raise ValueError("invalid question-pack provider result contract")
+            except Exception as error:
+                for q in chunk:
+                    processed += 1
+                    res = QAResult(
+                        question=q,
+                        answer=Answer(
+                            text=f"题包处理失败: {type(error).__name__}",
+                            score=None,
+                            status="error",
+                            source="error",
+                        ),
+                        metadata={"question_pack_error": type(error).__name__},
+                    )
+                    batch.add_result(res)
+                    self.progress_reporter.update_progress(processed, len(normalized), q.text)
+                continue
+            by_id = {r.metadata.get("question_id"): r for r in response.results}
+            for q in chunk:
+                processed += 1
+                search_result = by_id.get(q.question_id)
+                if search_result is None:
+                    reason = (
+                        "missing_question"
+                        if q.question_id in response.missing_question_ids
+                        else "invalid_question"
+                    )
+                    res = QAResult(
+                        question=q,
+                        answer=Answer(
+                            text=f"题包本题未形成可保存答案: {reason}",
+                            score=None,
+                            status="error",
+                            source="error",
+                        ),
+                        metadata={"question_pack_error": reason},
+                    )
+                else:
+                    answer = self.answer_generator.generate_answer(q, [search_result])
+                    res = QAResult(question=q, answer=answer)
+                batch.add_result(res)
+                self.progress_reporter.update_progress(processed, len(normalized), q.text)
+        success = sum(x.answer.status != "error" for x in batch.results)
+        self.progress_reporter.finish_batch(f"批量处理完成，成功: {success}/{len(normalized)}")
+        return batch
+
     def _process_question_packs(
         self,
         questions: List[Any],
@@ -619,13 +729,19 @@ class QAEngine:
         from src.providers.llm_provider import QuestionPackSearchResult
 
         lifecycle = self.work_item_lifecycle
+        if lifecycle is None:
+            return self._process_standalone_question_packs(
+                questions,
+                question_pack_size=question_pack_size,
+                thinking_enabled=thinking_enabled,
+                max_output_tokens=max_output_tokens,
+            )
         search_pack = getattr(self.search_provider, "search_question_pack", None)
         ready = getattr(lifecycle, "assert_question_pack_ready", None)
         group_key = getattr(lifecycle, "question_pack_group_key", None)
         context_factory = getattr(lifecycle, "dispatch_question_pack_context", None)
         if (
-            lifecycle is None
-            or getattr(self.search_provider, "require_search", False) is not True
+            getattr(self.search_provider, "require_search", False) is not True
             or not callable(search_pack)
             or not callable(ready)
             or not callable(group_key)

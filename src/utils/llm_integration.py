@@ -1057,19 +1057,22 @@ class OrderedSearchProviderCascade(SearchProvider):
         *,
         thinking_enabled: bool = True,
         max_output_tokens: int = 8192,
+        standalone: bool = False,
     ):
-        """Use the same ordered policy for one native physical question pack."""
+        """Use the same ordered policy for one physical question pack."""
         import re
 
         from src.providers.llm_client import validate_search_generation_controls
 
-        if not self.require_search or external_answer_search_mode() is not None:
+        if not standalone and (
+            not self.require_search or external_answer_search_mode() is not None
+        ):
             raise ValueError("question packs require the native verified-search dispatcher")
         if type(thinking_enabled) is not bool or type(max_output_tokens) is not int:
             raise ValueError("question pack generation controls must be explicit bool/int")
         validate_search_generation_controls(thinking_enabled, max_output_tokens)
         if not isinstance(questions, list) or len(questions) < 1:
-            raise ValueError("question pack must contain 1..30 identified questions")
+            raise ValueError("question pack must contain at least one identified question")
         if any(
             not isinstance(item, Question)
             or not isinstance(item.question_id, str)
@@ -1086,6 +1089,7 @@ class OrderedSearchProviderCascade(SearchProvider):
             question_pack=questions,
             thinking_enabled=thinking_enabled,
             max_output_tokens=max_output_tokens,
+            standalone=standalone,
         )
 
     def _search_ordered(
@@ -1095,6 +1099,7 @@ class OrderedSearchProviderCascade(SearchProvider):
         question_pack=None,
         thinking_enabled=True,
         max_output_tokens=8192,
+        standalone: bool = False,
     ):
         """One policy engine; pack diagnostics never become financial answers."""
         from src.providers.llm_provider import QuestionPackSearchResult
@@ -1332,11 +1337,13 @@ class OrderedSearchProviderCascade(SearchProvider):
                                 Callable[..., QuestionPackSearchResult], provider_search
                             )
                             pack_result = None
-                            pack_result = provider_search(
-                                question_pack,
-                                thinking_enabled=thinking_enabled,
-                                max_output_tokens=max_output_tokens,
-                            )
+                            pack_kwargs: Dict[str, Any] = {
+                                "thinking_enabled": thinking_enabled,
+                                "max_output_tokens": max_output_tokens,
+                            }
+                            if standalone:
+                                pack_kwargs["standalone"] = True
+                            pack_result = provider_search(question_pack, **pack_kwargs)
                             if not isinstance(pack_result, QuestionPackSearchResult):
                                 raise ValueError("provider returned a non-pack response")
                             results = list(pack_result.results)

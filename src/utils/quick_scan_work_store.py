@@ -1586,6 +1586,45 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             recovery=recovery,
         )
 
+    def recover_paid_checkpoint_from_sqlite(
+        self,
+        work_item_id: str,
+        lease: Lease,
+        attempt_id: str,
+        *,
+        answer: dict,
+        execution_receipt: dict,
+        observation_context: Optional[dict] = None,
+        standard_answer: Optional[dict] = None,
+        external_context_use: Optional[dict] = None,
+    ) -> dict:
+        """Recover a paid checkpoint directly from persisted SQLite attempt/response rows.
+
+        Requires an existing persisted SQLite attempt response and preserves lease_token,
+        lease_epoch, receipt_sha256, and generation fencing without needing external
+        `.final.json` capture files or governance files.
+        """
+        _safe(work_item_id, "work_item_id")
+        _safe(attempt_id, "attempt_id")
+        if self.get_attempt_response(attempt_id) is None:
+            raise WorkConflictError("sqlite_persisted_attempt_response_required")
+        recovery = CheckpointRecovery(
+            recovery_only=lambda: True,
+            require_current=lambda: None,
+            allow_sqlite_direct=True,
+        )
+        return self.__checkpoint_writer.save(
+            work_item_id,
+            lease,
+            attempt_id,
+            answer=answer,
+            execution_receipt=execution_receipt,
+            observation_context=observation_context,
+            standard_answer=standard_answer,
+            external_context_use=external_context_use,
+            recovery=recovery,
+        )
+
     @staticmethod
     def _store_side_tables(
         connection: sqlite3.Connection,

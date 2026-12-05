@@ -1567,8 +1567,12 @@ class LLMClient:
         self,
         prompt: str,
         system_prompt: str = "你是一位专业的投资分析师，擅长分析公司的投资价值。",
+        *,
+        thinking_enabled: Optional[bool] = None,
+        max_output_tokens: Optional[int] = None,
     ) -> str:
         """发送同步请求。"""
+        _validate_search_generation_controls(thinking_enabled, max_output_tokens)
         session = http_client_manager.get_sync_session()
 
         headers = {
@@ -1576,15 +1580,17 @@ class LLMClient:
             "Content-Type": "application/json",
         }
 
-        data = {
+        data: Dict[str, Any] = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": prompt},
             ],
             "temperature": TEMPERATURE,
-            "max_tokens": MAX_TOKENS,
+            "max_tokens": MAX_TOKENS if max_output_tokens is None else max_output_tokens,
         }
+        if thinking_enabled is not None:
+            data["thinking"] = {"type": "enabled" if thinking_enabled else "disabled"}
 
         logger.debug("发送请求到 %s (模型: %s)", self.base_url, self.model)
 
