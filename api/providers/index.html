@@ -850,6 +850,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Functions:">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.providers.llm_client.canonical_http_json" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        canonical_http_json
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.providers.llm_client.resolve_search_endpoint" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        resolve_search_endpoint
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
       </ul>
@@ -1134,6 +1162,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Functions:">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.providers.llm_provider.final_answer_diagnostic_policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        final_answer_diagnostic_policy
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
         
@@ -1847,6 +1892,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Functions:">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.providers.llm_client.canonical_http_json" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        canonical_http_json
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.providers.llm_client.resolve_search_endpoint" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        resolve_search_endpoint
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
       </ul>
@@ -2131,6 +2204,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Functions:">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.providers.llm_provider.final_answer_diagnostic_policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        final_answer_diagnostic_policy
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
         
@@ -3002,12 +3092,12 @@
 <a id="__codelineno-0-1957" name="__codelineno-0-1957"></a>    <span class="n">json_mode</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <a id="__codelineno-0-1958" name="__codelineno-0-1958"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">LLMSearchResponse</span><span class="p">:</span>
 <a id="__codelineno-0-1959" name="__codelineno-0-1959"></a><span class="w">    </span><span class="sd">"""Async counterpart of the same allowlisted search adapter."""</span>
-<a id="__codelineno-0-1960" name="__codelineno-0-1960"></a>    <span class="n">_validate_search_generation_controls</span><span class="p">(</span><span class="n">thinking_enabled</span><span class="p">,</span> <span class="n">max_output_tokens</span><span class="p">)</span>
+<a id="__codelineno-0-1960" name="__codelineno-0-1960"></a>    <span class="n">validate_search_generation_controls</span><span class="p">(</span><span class="n">thinking_enabled</span><span class="p">,</span> <span class="n">max_output_tokens</span><span class="p">)</span>
 <a id="__codelineno-0-1961" name="__codelineno-0-1961"></a>    <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">json_mode</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="nb">bool</span><span class="p">:</span>
 <a id="__codelineno-0-1962" name="__codelineno-0-1962"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"json_mode must be an explicit boolean"</span><span class="p">)</span>
 <a id="__codelineno-0-1963" name="__codelineno-0-1963"></a>    <span class="n">prompt</span><span class="p">,</span> <span class="n">system_prompt</span><span class="p">,</span> <span class="n">external_mode</span> <span class="o">=</span> <span class="n">render_external_request</span><span class="p">(</span><span class="n">prompt</span><span class="p">,</span> <span class="n">system_prompt</span><span class="p">)</span>
 <a id="__codelineno-0-1964" name="__codelineno-0-1964"></a>    <span class="n">requested_model</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span>
-<a id="__codelineno-0-1965" name="__codelineno-0-1965"></a>    <span class="n">endpoint</span><span class="p">,</span> <span class="n">provider</span><span class="p">,</span> <span class="n">protocol</span> <span class="o">=</span> <span class="n">_search_endpoint</span><span class="p">(</span>
+<a id="__codelineno-0-1965" name="__codelineno-0-1965"></a>    <span class="n">endpoint</span><span class="p">,</span> <span class="n">provider</span><span class="p">,</span> <span class="n">protocol</span> <span class="o">=</span> <span class="n">resolve_search_endpoint</span><span class="p">(</span>
 <a id="__codelineno-0-1966" name="__codelineno-0-1966"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">base_url</span><span class="p">,</span>
 <a id="__codelineno-0-1967" name="__codelineno-0-1967"></a>        <span class="n">requested_model</span><span class="p">,</span>
 <a id="__codelineno-0-1968" name="__codelineno-0-1968"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">provider_name</span><span class="p">,</span>
@@ -3075,7 +3165,7 @@
 <a id="__codelineno-0-2030" name="__codelineno-0-2030"></a>        <span class="n">resolution</span> <span class="o">=</span> <span class="n">normalize_model_resolution</span><span class="p">(</span><span class="n">work_attempt</span><span class="o">.</span><span class="n">model_resolution</span><span class="p">)</span>
 <a id="__codelineno-0-2031" name="__codelineno-0-2031"></a>    <span class="n">client</span> <span class="o">=</span> <span class="k">await</span> <span class="n">http_client_manager</span><span class="o">.</span><span class="n">get_async_client</span><span class="p">()</span>
 <a id="__codelineno-0-2032" name="__codelineno-0-2032"></a>    <span class="n">headers</span> <span class="o">=</span> <span class="n">_search_request_headers</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">api_key</span><span class="p">,</span> <span class="n">protocol</span><span class="p">)</span>
-<a id="__codelineno-0-2033" name="__codelineno-0-2033"></a>    <span class="n">started_at</span> <span class="o">=</span> <span class="n">_utc_now</span><span class="p">()</span>
+<a id="__codelineno-0-2033" name="__codelineno-0-2033"></a>    <span class="n">started_at</span> <span class="o">=</span> <span class="n">utc_now</span><span class="p">()</span>
 <a id="__codelineno-0-2034" name="__codelineno-0-2034"></a>    <span class="k">if</span> <span class="n">work_attempt</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
 <a id="__codelineno-0-2035" name="__codelineno-0-2035"></a>        <span class="n">work_attempt</span><span class="o">.</span><span class="n">consume_for_post</span><span class="p">()</span>
 <a id="__codelineno-0-2036" name="__codelineno-0-2036"></a>    <span class="n">response</span> <span class="o">=</span> <span class="kc">None</span>
@@ -3089,7 +3179,7 @@
 <a id="__codelineno-0-2044" name="__codelineno-0-2044"></a>        <span class="p">)</span>
 <a id="__codelineno-0-2045" name="__codelineno-0-2045"></a>        <span class="n">response</span><span class="o">.</span><span class="n">raise_for_status</span><span class="p">()</span>
 <a id="__codelineno-0-2046" name="__codelineno-0-2046"></a>        <span class="n">_require_successful_search_status</span><span class="p">(</span><span class="n">response</span><span class="p">)</span>
-<a id="__codelineno-0-2047" name="__codelineno-0-2047"></a>        <span class="n">response_payload</span><span class="p">,</span> <span class="n">response_sha256</span><span class="p">,</span> <span class="n">response_json_basis</span> <span class="o">=</span> <span class="n">_canonical_http_json</span><span class="p">(</span><span class="n">response</span><span class="p">)</span>
+<a id="__codelineno-0-2047" name="__codelineno-0-2047"></a>        <span class="n">response_payload</span><span class="p">,</span> <span class="n">response_sha256</span><span class="p">,</span> <span class="n">response_json_basis</span> <span class="o">=</span> <span class="n">canonical_http_json</span><span class="p">(</span><span class="n">response</span><span class="p">)</span>
 <a id="__codelineno-0-2048" name="__codelineno-0-2048"></a>        <span class="n">parse_response</span> <span class="o">=</span> <span class="p">(</span>
 <a id="__codelineno-0-2049" name="__codelineno-0-2049"></a>            <span class="n">_parse_external_answer_response</span>
 <a id="__codelineno-0-2050" name="__codelineno-0-2050"></a>            <span class="k">if</span> <span class="n">external_mode</span> <span class="o">==</span> <span class="s2">"external_context_only"</span>
@@ -3105,7 +3195,7 @@
 <a id="__codelineno-0-2060" name="__codelineno-0-2060"></a>            <span class="n">allow_custom_provider</span><span class="o">=</span><span class="nb">bool</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">protocol</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">capabilities</span><span class="p">),</span>
 <a id="__codelineno-0-2061" name="__codelineno-0-2061"></a>        <span class="p">)</span>
 <a id="__codelineno-0-2062" name="__codelineno-0-2062"></a>    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
-<a id="__codelineno-0-2063" name="__codelineno-0-2063"></a>        <span class="n">receipt</span> <span class="o">=</span> <span class="n">_failed_attempt_receipt</span><span class="p">(</span>
+<a id="__codelineno-0-2063" name="__codelineno-0-2063"></a>        <span class="n">receipt</span> <span class="o">=</span> <span class="n">failed_attempt_receipt</span><span class="p">(</span>
 <a id="__codelineno-0-2064" name="__codelineno-0-2064"></a>            <span class="n">response</span><span class="p">,</span>
 <a id="__codelineno-0-2065" name="__codelineno-0-2065"></a>            <span class="n">attempt_id</span><span class="p">,</span>
 <a id="__codelineno-0-2066" name="__codelineno-0-2066"></a>            <span class="n">started_at</span><span class="p">,</span>
@@ -3147,7 +3237,7 @@
 <a id="__codelineno-0-2102" name="__codelineno-0-2102"></a>                <span class="n">visible</span>
 <a id="__codelineno-0-2103" name="__codelineno-0-2103"></a>            <span class="p">)</span>
 <a id="__codelineno-0-2104" name="__codelineno-0-2104"></a>        <span class="n">work_attempt</span><span class="o">.</span><span class="n">record_response</span><span class="p">(</span>
-<a id="__codelineno-0-2105" name="__codelineno-0-2105"></a>            <span class="n">http_status_code</span><span class="o">=</span><span class="n">_response_status_code</span><span class="p">(</span><span class="n">response</span><span class="p">),</span>
+<a id="__codelineno-0-2105" name="__codelineno-0-2105"></a>            <span class="n">http_status_code</span><span class="o">=</span><span class="n">response_status_code</span><span class="p">(</span><span class="n">response</span><span class="p">),</span>
 <a id="__codelineno-0-2106" name="__codelineno-0-2106"></a>            <span class="n">request_id</span><span class="o">=</span><span class="n">result</span><span class="o">.</span><span class="n">request_id</span><span class="p">,</span>
 <a id="__codelineno-0-2107" name="__codelineno-0-2107"></a>            <span class="n">receipt</span><span class="o">=</span><span class="n">result</span><span class="o">.</span><span class="n">execution_metadata</span><span class="p">,</span>
 <a id="__codelineno-0-2108" name="__codelineno-0-2108"></a>            <span class="n">research_visible_output</span><span class="o">=</span><span class="n">visible</span><span class="p">,</span>
@@ -3337,7 +3427,7 @@
 <a id="__codelineno-0-1657" name="__codelineno-0-1657"></a>    <span class="n">max_output_tokens</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <a id="__codelineno-0-1658" name="__codelineno-0-1658"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <a id="__codelineno-0-1659" name="__codelineno-0-1659"></a><span class="w">    </span><span class="sd">"""发送同步请求。"""</span>
-<a id="__codelineno-0-1660" name="__codelineno-0-1660"></a>    <span class="n">_validate_search_generation_controls</span><span class="p">(</span><span class="n">thinking_enabled</span><span class="p">,</span> <span class="n">max_output_tokens</span><span class="p">)</span>
+<a id="__codelineno-0-1660" name="__codelineno-0-1660"></a>    <span class="n">validate_search_generation_controls</span><span class="p">(</span><span class="n">thinking_enabled</span><span class="p">,</span> <span class="n">max_output_tokens</span><span class="p">)</span>
 <a id="__codelineno-0-1661" name="__codelineno-0-1661"></a>    <span class="n">session</span> <span class="o">=</span> <span class="n">http_client_manager</span><span class="o">.</span><span class="n">get_sync_session</span><span class="p">()</span>
 <a id="__codelineno-0-1662" name="__codelineno-0-1662"></a>
 <a id="__codelineno-0-1663" name="__codelineno-0-1663"></a>    <span class="n">headers</span> <span class="o">=</span> <span class="p">{</span>
@@ -3582,14 +3672,14 @@
 <a id="__codelineno-0-1697" name="__codelineno-0-1697"></a>    <span class="n">research_final_json</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <a id="__codelineno-0-1698" name="__codelineno-0-1698"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">LLMSearchResponse</span><span class="p">:</span>
 <a id="__codelineno-0-1699" name="__codelineno-0-1699"></a><span class="w">    </span><span class="sd">"""Call an allowlisted Responses web_search route and preserve its receipt."""</span>
-<a id="__codelineno-0-1700" name="__codelineno-0-1700"></a>    <span class="n">_validate_search_generation_controls</span><span class="p">(</span><span class="n">thinking_enabled</span><span class="p">,</span> <span class="n">max_output_tokens</span><span class="p">)</span>
+<a id="__codelineno-0-1700" name="__codelineno-0-1700"></a>    <span class="n">validate_search_generation_controls</span><span class="p">(</span><span class="n">thinking_enabled</span><span class="p">,</span> <span class="n">max_output_tokens</span><span class="p">)</span>
 <a id="__codelineno-0-1701" name="__codelineno-0-1701"></a>    <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">research_final_json</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="nb">bool</span><span class="p">:</span>
 <a id="__codelineno-0-1702" name="__codelineno-0-1702"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"research_final_json must be boolean"</span><span class="p">)</span>
 <a id="__codelineno-0-1703" name="__codelineno-0-1703"></a>    <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">json_mode</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="nb">bool</span><span class="p">:</span>
 <a id="__codelineno-0-1704" name="__codelineno-0-1704"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"json_mode must be an explicit boolean"</span><span class="p">)</span>
 <a id="__codelineno-0-1705" name="__codelineno-0-1705"></a>    <span class="n">prompt</span><span class="p">,</span> <span class="n">system_prompt</span><span class="p">,</span> <span class="n">external_mode</span> <span class="o">=</span> <span class="n">render_external_request</span><span class="p">(</span><span class="n">prompt</span><span class="p">,</span> <span class="n">system_prompt</span><span class="p">)</span>
 <a id="__codelineno-0-1706" name="__codelineno-0-1706"></a>    <span class="n">requested_model</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">model</span>
-<a id="__codelineno-0-1707" name="__codelineno-0-1707"></a>    <span class="n">endpoint</span><span class="p">,</span> <span class="n">provider</span><span class="p">,</span> <span class="n">protocol</span> <span class="o">=</span> <span class="n">_search_endpoint</span><span class="p">(</span>
+<a id="__codelineno-0-1707" name="__codelineno-0-1707"></a>    <span class="n">endpoint</span><span class="p">,</span> <span class="n">provider</span><span class="p">,</span> <span class="n">protocol</span> <span class="o">=</span> <span class="n">resolve_search_endpoint</span><span class="p">(</span>
 <a id="__codelineno-0-1708" name="__codelineno-0-1708"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">base_url</span><span class="p">,</span>
 <a id="__codelineno-0-1709" name="__codelineno-0-1709"></a>        <span class="n">requested_model</span><span class="p">,</span>
 <a id="__codelineno-0-1710" name="__codelineno-0-1710"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">provider_name</span><span class="p">,</span>
@@ -3657,7 +3747,7 @@
 <a id="__codelineno-0-1772" name="__codelineno-0-1772"></a>        <span class="n">resolution</span> <span class="o">=</span> <span class="n">normalize_model_resolution</span><span class="p">(</span><span class="n">work_attempt</span><span class="o">.</span><span class="n">model_resolution</span><span class="p">)</span>
 <a id="__codelineno-0-1773" name="__codelineno-0-1773"></a>    <span class="n">session</span> <span class="o">=</span> <span class="n">http_client_manager</span><span class="o">.</span><span class="n">get_sync_session</span><span class="p">()</span>
 <a id="__codelineno-0-1774" name="__codelineno-0-1774"></a>    <span class="n">headers</span> <span class="o">=</span> <span class="n">_search_request_headers</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">api_key</span><span class="p">,</span> <span class="n">protocol</span><span class="p">)</span>
-<a id="__codelineno-0-1775" name="__codelineno-0-1775"></a>    <span class="n">started_at</span> <span class="o">=</span> <span class="n">_utc_now</span><span class="p">()</span>
+<a id="__codelineno-0-1775" name="__codelineno-0-1775"></a>    <span class="n">started_at</span> <span class="o">=</span> <span class="n">utc_now</span><span class="p">()</span>
 <a id="__codelineno-0-1776" name="__codelineno-0-1776"></a>    <span class="k">if</span> <span class="n">work_attempt</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
 <a id="__codelineno-0-1777" name="__codelineno-0-1777"></a>        <span class="n">work_attempt</span><span class="o">.</span><span class="n">consume_for_post</span><span class="p">()</span>
 <a id="__codelineno-0-1778" name="__codelineno-0-1778"></a>    <span class="n">response</span> <span class="o">=</span> <span class="kc">None</span>
@@ -3671,7 +3761,7 @@
 <a id="__codelineno-0-1786" name="__codelineno-0-1786"></a>        <span class="p">)</span>
 <a id="__codelineno-0-1787" name="__codelineno-0-1787"></a>        <span class="n">response</span><span class="o">.</span><span class="n">raise_for_status</span><span class="p">()</span>
 <a id="__codelineno-0-1788" name="__codelineno-0-1788"></a>        <span class="n">_require_successful_search_status</span><span class="p">(</span><span class="n">response</span><span class="p">)</span>
-<a id="__codelineno-0-1789" name="__codelineno-0-1789"></a>        <span class="n">response_payload</span><span class="p">,</span> <span class="n">response_sha256</span><span class="p">,</span> <span class="n">response_json_basis</span> <span class="o">=</span> <span class="n">_canonical_http_json</span><span class="p">(</span><span class="n">response</span><span class="p">)</span>
+<a id="__codelineno-0-1789" name="__codelineno-0-1789"></a>        <span class="n">response_payload</span><span class="p">,</span> <span class="n">response_sha256</span><span class="p">,</span> <span class="n">response_json_basis</span> <span class="o">=</span> <span class="n">canonical_http_json</span><span class="p">(</span><span class="n">response</span><span class="p">)</span>
 <a id="__codelineno-0-1790" name="__codelineno-0-1790"></a>        <span class="n">parse_response</span> <span class="o">=</span> <span class="p">(</span>
 <a id="__codelineno-0-1791" name="__codelineno-0-1791"></a>            <span class="n">_parse_external_answer_response</span>
 <a id="__codelineno-0-1792" name="__codelineno-0-1792"></a>            <span class="k">if</span> <span class="n">external_mode</span> <span class="o">==</span> <span class="s2">"external_context_only"</span>
@@ -3698,7 +3788,7 @@
 <a id="__codelineno-0-1813" name="__codelineno-0-1813"></a>            <span class="p">):</span>
 <a id="__codelineno-0-1814" name="__codelineno-0-1814"></a>                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"research_native_final_incomplete_or_private"</span><span class="p">)</span>
 <a id="__codelineno-0-1815" name="__codelineno-0-1815"></a>    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
-<a id="__codelineno-0-1816" name="__codelineno-0-1816"></a>        <span class="n">receipt</span> <span class="o">=</span> <span class="n">_failed_attempt_receipt</span><span class="p">(</span>
+<a id="__codelineno-0-1816" name="__codelineno-0-1816"></a>        <span class="n">receipt</span> <span class="o">=</span> <span class="n">failed_attempt_receipt</span><span class="p">(</span>
 <a id="__codelineno-0-1817" name="__codelineno-0-1817"></a>            <span class="n">response</span><span class="p">,</span>
 <a id="__codelineno-0-1818" name="__codelineno-0-1818"></a>            <span class="n">attempt_id</span><span class="p">,</span>
 <a id="__codelineno-0-1819" name="__codelineno-0-1819"></a>            <span class="n">started_at</span><span class="p">,</span>
@@ -3741,7 +3831,7 @@
 <a id="__codelineno-0-1856" name="__codelineno-0-1856"></a>            <span class="p">)</span>
 <a id="__codelineno-0-1857" name="__codelineno-0-1857"></a>    <span class="k">if</span> <span class="n">work_attempt</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
 <a id="__codelineno-0-1858" name="__codelineno-0-1858"></a>        <span class="n">work_attempt</span><span class="o">.</span><span class="n">record_response</span><span class="p">(</span>
-<a id="__codelineno-0-1859" name="__codelineno-0-1859"></a>            <span class="n">http_status_code</span><span class="o">=</span><span class="n">_response_status_code</span><span class="p">(</span><span class="n">response</span><span class="p">),</span>
+<a id="__codelineno-0-1859" name="__codelineno-0-1859"></a>            <span class="n">http_status_code</span><span class="o">=</span><span class="n">response_status_code</span><span class="p">(</span><span class="n">response</span><span class="p">),</span>
 <a id="__codelineno-0-1860" name="__codelineno-0-1860"></a>            <span class="n">request_id</span><span class="o">=</span><span class="n">result</span><span class="o">.</span><span class="n">request_id</span><span class="p">,</span>
 <a id="__codelineno-0-1861" name="__codelineno-0-1861"></a>            <span class="n">receipt</span><span class="o">=</span><span class="n">result</span><span class="o">.</span><span class="n">execution_metadata</span><span class="p">,</span>
 <a id="__codelineno-0-1862" name="__codelineno-0-1862"></a>            <span class="o">**</span><span class="p">({</span><span class="s2">"research_visible_output"</span><span class="p">:</span> <span class="n">visible</span><span class="p">}</span> <span class="k">if</span> <span class="n">visible</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">{}),</span>
@@ -3939,6 +4029,370 @@
 
 </div>
 <h3 id="src.providers.llm_client-functions">Functions:<a href="#src.providers.llm_client-functions" class="headerlink" title="Permanent link">&para;</a></h3>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="src.providers.llm_client.canonical_http_json" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">canonical_http_json</span><span class="p">(</span><span class="n">response</span><span class="p">)</span></code>
+
+<a href="#src.providers.llm_client.canonical_http_json" class="headerlink" title="Permanent link">&para;</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Hash canonical JSON, not network bytes; real raw JSON is strictly decoded.</p>
+<p>Synthetic response doubles without text/content use an explicitly labelled
+parsed payload. That basis makes no claim about duplicate raw JSON keys.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/providers/llm_client.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-973"> 973</a></span>
+<span class="normal"><a href="#__codelineno-0-974"> 974</a></span>
+<span class="normal"><a href="#__codelineno-0-975"> 975</a></span>
+<span class="normal"><a href="#__codelineno-0-976"> 976</a></span>
+<span class="normal"><a href="#__codelineno-0-977"> 977</a></span>
+<span class="normal"><a href="#__codelineno-0-978"> 978</a></span>
+<span class="normal"><a href="#__codelineno-0-979"> 979</a></span>
+<span class="normal"><a href="#__codelineno-0-980"> 980</a></span>
+<span class="normal"><a href="#__codelineno-0-981"> 981</a></span>
+<span class="normal"><a href="#__codelineno-0-982"> 982</a></span>
+<span class="normal"><a href="#__codelineno-0-983"> 983</a></span>
+<span class="normal"><a href="#__codelineno-0-984"> 984</a></span>
+<span class="normal"><a href="#__codelineno-0-985"> 985</a></span>
+<span class="normal"><a href="#__codelineno-0-986"> 986</a></span>
+<span class="normal"><a href="#__codelineno-0-987"> 987</a></span>
+<span class="normal"><a href="#__codelineno-0-988"> 988</a></span>
+<span class="normal"><a href="#__codelineno-0-989"> 989</a></span>
+<span class="normal"><a href="#__codelineno-0-990"> 990</a></span>
+<span class="normal"><a href="#__codelineno-0-991"> 991</a></span>
+<span class="normal"><a href="#__codelineno-0-992"> 992</a></span>
+<span class="normal"><a href="#__codelineno-0-993"> 993</a></span>
+<span class="normal"><a href="#__codelineno-0-994"> 994</a></span>
+<span class="normal"><a href="#__codelineno-0-995"> 995</a></span>
+<span class="normal"><a href="#__codelineno-0-996"> 996</a></span>
+<span class="normal"><a href="#__codelineno-0-997"> 997</a></span>
+<span class="normal"><a href="#__codelineno-0-998"> 998</a></span>
+<span class="normal"><a href="#__codelineno-0-999"> 999</a></span>
+<span class="normal"><a href="#__codelineno-0-1000">1000</a></span>
+<span class="normal"><a href="#__codelineno-0-1001">1001</a></span>
+<span class="normal"><a href="#__codelineno-0-1002">1002</a></span>
+<span class="normal"><a href="#__codelineno-0-1003">1003</a></span>
+<span class="normal"><a href="#__codelineno-0-1004">1004</a></span>
+<span class="normal"><a href="#__codelineno-0-1005">1005</a></span>
+<span class="normal"><a href="#__codelineno-0-1006">1006</a></span>
+<span class="normal"><a href="#__codelineno-0-1007">1007</a></span>
+<span class="normal"><a href="#__codelineno-0-1008">1008</a></span>
+<span class="normal"><a href="#__codelineno-0-1009">1009</a></span>
+<span class="normal"><a href="#__codelineno-0-1010">1010</a></span>
+<span class="normal"><a href="#__codelineno-0-1011">1011</a></span>
+<span class="normal"><a href="#__codelineno-0-1012">1012</a></span>
+<span class="normal"><a href="#__codelineno-0-1013">1013</a></span>
+<span class="normal"><a href="#__codelineno-0-1014">1014</a></span>
+<span class="normal"><a href="#__codelineno-0-1015">1015</a></span>
+<span class="normal"><a href="#__codelineno-0-1016">1016</a></span>
+<span class="normal"><a href="#__codelineno-0-1017">1017</a></span>
+<span class="normal"><a href="#__codelineno-0-1018">1018</a></span>
+<span class="normal"><a href="#__codelineno-0-1019">1019</a></span>
+<span class="normal"><a href="#__codelineno-0-1020">1020</a></span>
+<span class="normal"><a href="#__codelineno-0-1021">1021</a></span>
+<span class="normal"><a href="#__codelineno-0-1022">1022</a></span>
+<span class="normal"><a href="#__codelineno-0-1023">1023</a></span>
+<span class="normal"><a href="#__codelineno-0-1024">1024</a></span>
+<span class="normal"><a href="#__codelineno-0-1025">1025</a></span>
+<span class="normal"><a href="#__codelineno-0-1026">1026</a></span>
+<span class="normal"><a href="#__codelineno-0-1027">1027</a></span>
+<span class="normal"><a href="#__codelineno-0-1028">1028</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-973" name="__codelineno-0-973"></a><span class="k">def</span><span class="w"> </span><span class="nf">canonical_http_json</span><span class="p">(</span><span class="n">response</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+<a id="__codelineno-0-974" name="__codelineno-0-974"></a><span class="w">    </span><span class="sd">"""Hash canonical JSON, not network bytes; real raw JSON is strictly decoded.</span>
+<a id="__codelineno-0-975" name="__codelineno-0-975"></a>
+<a id="__codelineno-0-976" name="__codelineno-0-976"></a><span class="sd">    Synthetic response doubles without text/content use an explicitly labelled</span>
+<a id="__codelineno-0-977" name="__codelineno-0-977"></a><span class="sd">    parsed payload. That basis makes no claim about duplicate raw JSON keys.</span>
+<a id="__codelineno-0-978" name="__codelineno-0-978"></a><span class="sd">    """</span>
+<a id="__codelineno-0-979" name="__codelineno-0-979"></a>
+<a id="__codelineno-0-980" name="__codelineno-0-980"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">pairs</span><span class="p">(</span><span class="n">items</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<a id="__codelineno-0-981" name="__codelineno-0-981"></a>        <span class="n">result</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+<a id="__codelineno-0-982" name="__codelineno-0-982"></a>        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+<a id="__codelineno-0-983" name="__codelineno-0-983"></a>            <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">result</span><span class="p">:</span>
+<a id="__codelineno-0-984" name="__codelineno-0-984"></a>                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"duplicate HTTP JSON key"</span><span class="p">)</span>
+<a id="__codelineno-0-985" name="__codelineno-0-985"></a>            <span class="n">result</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span>
+<a id="__codelineno-0-986" name="__codelineno-0-986"></a>        <span class="k">return</span> <span class="n">result</span>
+<a id="__codelineno-0-987" name="__codelineno-0-987"></a>
+<a id="__codelineno-0-988" name="__codelineno-0-988"></a>    <span class="n">raw</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">response</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+<a id="__codelineno-0-989" name="__codelineno-0-989"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">)):</span>
+<a id="__codelineno-0-990" name="__codelineno-0-990"></a>        <span class="n">raw</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">response</span><span class="p">,</span> <span class="s2">"text"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+<a id="__codelineno-0-991" name="__codelineno-0-991"></a>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">)):</span>
+<a id="__codelineno-0-992" name="__codelineno-0-992"></a>        <span class="n">payload</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span>
+<a id="__codelineno-0-993" name="__codelineno-0-993"></a>            <span class="n">raw</span><span class="p">,</span>
+<a id="__codelineno-0-994" name="__codelineno-0-994"></a>            <span class="n">object_pairs_hook</span><span class="o">=</span><span class="n">pairs</span><span class="p">,</span>
+<a id="__codelineno-0-995" name="__codelineno-0-995"></a>            <span class="n">parse_constant</span><span class="o">=</span><span class="k">lambda</span> <span class="n">value</span><span class="p">:</span> <span class="p">(</span><span class="n">_</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="p">())</span><span class="o">.</span><span class="n">throw</span><span class="p">(</span><span class="ne">ValueError</span><span class="p">(</span><span class="s2">"nonfinite HTTP JSON"</span><span class="p">)),</span>
+<a id="__codelineno-0-996" name="__codelineno-0-996"></a>        <span class="p">)</span>
+<a id="__codelineno-0-997" name="__codelineno-0-997"></a>        <span class="n">basis</span> <span class="o">=</span> <span class="s2">"strict_http_json"</span>
+<a id="__codelineno-0-998" name="__codelineno-0-998"></a>    <span class="k">else</span><span class="p">:</span>
+<a id="__codelineno-0-999" name="__codelineno-0-999"></a>        <span class="n">payload</span><span class="p">,</span> <span class="n">basis</span> <span class="o">=</span> <span class="n">response</span><span class="o">.</span><span class="n">json</span><span class="p">(),</span> <span class="s2">"parsed_payload"</span>
+<a id="__codelineno-0-1000" name="__codelineno-0-1000"></a>
+<a id="__codelineno-0-1001" name="__codelineno-0-1001"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">finite_json</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="__codelineno-0-1002" name="__codelineno-0-1002"></a>        <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="ow">in</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bool</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+<a id="__codelineno-0-1003" name="__codelineno-0-1003"></a>            <span class="k">return</span>
+<a id="__codelineno-0-1004" name="__codelineno-0-1004"></a>        <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="ow">is</span> <span class="nb">float</span><span class="p">:</span>
+<a id="__codelineno-0-1005" name="__codelineno-0-1005"></a>            <span class="k">if</span> <span class="ow">not</span> <span class="n">math</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">value</span><span class="p">):</span>
+<a id="__codelineno-0-1006" name="__codelineno-0-1006"></a>                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"nonfinite HTTP JSON"</span><span class="p">)</span>
+<a id="__codelineno-0-1007" name="__codelineno-0-1007"></a>            <span class="k">return</span>
+<a id="__codelineno-0-1008" name="__codelineno-0-1008"></a>        <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="ow">is</span> <span class="nb">list</span><span class="p">:</span>
+<a id="__codelineno-0-1009" name="__codelineno-0-1009"></a>            <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">value</span><span class="p">:</span>
+<a id="__codelineno-0-1010" name="__codelineno-0-1010"></a>                <span class="n">finite_json</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+<a id="__codelineno-0-1011" name="__codelineno-0-1011"></a>            <span class="k">return</span>
+<a id="__codelineno-0-1012" name="__codelineno-0-1012"></a>        <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="ow">is</span> <span class="nb">dict</span><span class="p">:</span>
+<a id="__codelineno-0-1013" name="__codelineno-0-1013"></a>            <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">value</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+<a id="__codelineno-0-1014" name="__codelineno-0-1014"></a>                <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="nb">str</span><span class="p">:</span>
+<a id="__codelineno-0-1015" name="__codelineno-0-1015"></a>                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"HTTP JSON object key must be a string"</span><span class="p">)</span>
+<a id="__codelineno-0-1016" name="__codelineno-0-1016"></a>                <span class="n">finite_json</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+<a id="__codelineno-0-1017" name="__codelineno-0-1017"></a>            <span class="k">return</span>
+<a id="__codelineno-0-1018" name="__codelineno-0-1018"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"HTTP payload is not finite JSON"</span><span class="p">)</span>
+<a id="__codelineno-0-1019" name="__codelineno-0-1019"></a>
+<a id="__codelineno-0-1020" name="__codelineno-0-1020"></a>    <span class="n">finite_json</span><span class="p">(</span><span class="n">payload</span><span class="p">)</span>
+<a id="__codelineno-0-1021" name="__codelineno-0-1021"></a>    <span class="n">encoded</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span>
+<a id="__codelineno-0-1022" name="__codelineno-0-1022"></a>        <span class="n">payload</span><span class="p">,</span>
+<a id="__codelineno-0-1023" name="__codelineno-0-1023"></a>        <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-1024" name="__codelineno-0-1024"></a>        <span class="n">separators</span><span class="o">=</span><span class="p">(</span><span class="s2">","</span><span class="p">,</span> <span class="s2">":"</span><span class="p">),</span>
+<a id="__codelineno-0-1025" name="__codelineno-0-1025"></a>        <span class="n">ensure_ascii</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-1026" name="__codelineno-0-1026"></a>        <span class="n">allow_nan</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<a id="__codelineno-0-1027" name="__codelineno-0-1027"></a>    <span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
+<a id="__codelineno-0-1028" name="__codelineno-0-1028"></a>    <span class="k">return</span> <span class="n">payload</span><span class="p">,</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">(</span><span class="n">encoded</span><span class="p">)</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">(),</span> <span class="n">basis</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="src.providers.llm_client.resolve_search_endpoint" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">resolve_search_endpoint</span><span class="p">(</span><span class="n">base_url</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">configured_provider</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">external_context_only</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">protocol</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">capabilities</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+
+<a href="#src.providers.llm_client.resolve_search_endpoint" class="headerlink" title="Permanent link">&para;</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Resolve search/answer endpoint from known hosts or declared llm_apis.json protocol/capabilities.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/providers/llm_client.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-151">151</a></span>
+<span class="normal"><a href="#__codelineno-0-152">152</a></span>
+<span class="normal"><a href="#__codelineno-0-153">153</a></span>
+<span class="normal"><a href="#__codelineno-0-154">154</a></span>
+<span class="normal"><a href="#__codelineno-0-155">155</a></span>
+<span class="normal"><a href="#__codelineno-0-156">156</a></span>
+<span class="normal"><a href="#__codelineno-0-157">157</a></span>
+<span class="normal"><a href="#__codelineno-0-158">158</a></span>
+<span class="normal"><a href="#__codelineno-0-159">159</a></span>
+<span class="normal"><a href="#__codelineno-0-160">160</a></span>
+<span class="normal"><a href="#__codelineno-0-161">161</a></span>
+<span class="normal"><a href="#__codelineno-0-162">162</a></span>
+<span class="normal"><a href="#__codelineno-0-163">163</a></span>
+<span class="normal"><a href="#__codelineno-0-164">164</a></span>
+<span class="normal"><a href="#__codelineno-0-165">165</a></span>
+<span class="normal"><a href="#__codelineno-0-166">166</a></span>
+<span class="normal"><a href="#__codelineno-0-167">167</a></span>
+<span class="normal"><a href="#__codelineno-0-168">168</a></span>
+<span class="normal"><a href="#__codelineno-0-169">169</a></span>
+<span class="normal"><a href="#__codelineno-0-170">170</a></span>
+<span class="normal"><a href="#__codelineno-0-171">171</a></span>
+<span class="normal"><a href="#__codelineno-0-172">172</a></span>
+<span class="normal"><a href="#__codelineno-0-173">173</a></span>
+<span class="normal"><a href="#__codelineno-0-174">174</a></span>
+<span class="normal"><a href="#__codelineno-0-175">175</a></span>
+<span class="normal"><a href="#__codelineno-0-176">176</a></span>
+<span class="normal"><a href="#__codelineno-0-177">177</a></span>
+<span class="normal"><a href="#__codelineno-0-178">178</a></span>
+<span class="normal"><a href="#__codelineno-0-179">179</a></span>
+<span class="normal"><a href="#__codelineno-0-180">180</a></span>
+<span class="normal"><a href="#__codelineno-0-181">181</a></span>
+<span class="normal"><a href="#__codelineno-0-182">182</a></span>
+<span class="normal"><a href="#__codelineno-0-183">183</a></span>
+<span class="normal"><a href="#__codelineno-0-184">184</a></span>
+<span class="normal"><a href="#__codelineno-0-185">185</a></span>
+<span class="normal"><a href="#__codelineno-0-186">186</a></span>
+<span class="normal"><a href="#__codelineno-0-187">187</a></span>
+<span class="normal"><a href="#__codelineno-0-188">188</a></span>
+<span class="normal"><a href="#__codelineno-0-189">189</a></span>
+<span class="normal"><a href="#__codelineno-0-190">190</a></span>
+<span class="normal"><a href="#__codelineno-0-191">191</a></span>
+<span class="normal"><a href="#__codelineno-0-192">192</a></span>
+<span class="normal"><a href="#__codelineno-0-193">193</a></span>
+<span class="normal"><a href="#__codelineno-0-194">194</a></span>
+<span class="normal"><a href="#__codelineno-0-195">195</a></span>
+<span class="normal"><a href="#__codelineno-0-196">196</a></span>
+<span class="normal"><a href="#__codelineno-0-197">197</a></span>
+<span class="normal"><a href="#__codelineno-0-198">198</a></span>
+<span class="normal"><a href="#__codelineno-0-199">199</a></span>
+<span class="normal"><a href="#__codelineno-0-200">200</a></span>
+<span class="normal"><a href="#__codelineno-0-201">201</a></span>
+<span class="normal"><a href="#__codelineno-0-202">202</a></span>
+<span class="normal"><a href="#__codelineno-0-203">203</a></span>
+<span class="normal"><a href="#__codelineno-0-204">204</a></span>
+<span class="normal"><a href="#__codelineno-0-205">205</a></span>
+<span class="normal"><a href="#__codelineno-0-206">206</a></span>
+<span class="normal"><a href="#__codelineno-0-207">207</a></span>
+<span class="normal"><a href="#__codelineno-0-208">208</a></span>
+<span class="normal"><a href="#__codelineno-0-209">209</a></span>
+<span class="normal"><a href="#__codelineno-0-210">210</a></span>
+<span class="normal"><a href="#__codelineno-0-211">211</a></span>
+<span class="normal"><a href="#__codelineno-0-212">212</a></span>
+<span class="normal"><a href="#__codelineno-0-213">213</a></span>
+<span class="normal"><a href="#__codelineno-0-214">214</a></span>
+<span class="normal"><a href="#__codelineno-0-215">215</a></span>
+<span class="normal"><a href="#__codelineno-0-216">216</a></span>
+<span class="normal"><a href="#__codelineno-0-217">217</a></span>
+<span class="normal"><a href="#__codelineno-0-218">218</a></span>
+<span class="normal"><a href="#__codelineno-0-219">219</a></span>
+<span class="normal"><a href="#__codelineno-0-220">220</a></span>
+<span class="normal"><a href="#__codelineno-0-221">221</a></span>
+<span class="normal"><a href="#__codelineno-0-222">222</a></span>
+<span class="normal"><a href="#__codelineno-0-223">223</a></span>
+<span class="normal"><a href="#__codelineno-0-224">224</a></span>
+<span class="normal"><a href="#__codelineno-0-225">225</a></span>
+<span class="normal"><a href="#__codelineno-0-226">226</a></span>
+<span class="normal"><a href="#__codelineno-0-227">227</a></span>
+<span class="normal"><a href="#__codelineno-0-228">228</a></span>
+<span class="normal"><a href="#__codelineno-0-229">229</a></span>
+<span class="normal"><a href="#__codelineno-0-230">230</a></span>
+<span class="normal"><a href="#__codelineno-0-231">231</a></span>
+<span class="normal"><a href="#__codelineno-0-232">232</a></span>
+<span class="normal"><a href="#__codelineno-0-233">233</a></span>
+<span class="normal"><a href="#__codelineno-0-234">234</a></span>
+<span class="normal"><a href="#__codelineno-0-235">235</a></span>
+<span class="normal"><a href="#__codelineno-0-236">236</a></span>
+<span class="normal"><a href="#__codelineno-0-237">237</a></span>
+<span class="normal"><a href="#__codelineno-0-238">238</a></span>
+<span class="normal"><a href="#__codelineno-0-239">239</a></span>
+<span class="normal"><a href="#__codelineno-0-240">240</a></span>
+<span class="normal"><a href="#__codelineno-0-241">241</a></span>
+<span class="normal"><a href="#__codelineno-0-242">242</a></span>
+<span class="normal"><a href="#__codelineno-0-243">243</a></span>
+<span class="normal"><a href="#__codelineno-0-244">244</a></span>
+<span class="normal"><a href="#__codelineno-0-245">245</a></span>
+<span class="normal"><a href="#__codelineno-0-246">246</a></span>
+<span class="normal"><a href="#__codelineno-0-247">247</a></span>
+<span class="normal"><a href="#__codelineno-0-248">248</a></span>
+<span class="normal"><a href="#__codelineno-0-249">249</a></span>
+<span class="normal"><a href="#__codelineno-0-250">250</a></span>
+<span class="normal"><a href="#__codelineno-0-251">251</a></span>
+<span class="normal"><a href="#__codelineno-0-252">252</a></span>
+<span class="normal"><a href="#__codelineno-0-253">253</a></span>
+<span class="normal"><a href="#__codelineno-0-254">254</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-151" name="__codelineno-0-151"></a><span class="k">def</span><span class="w"> </span><span class="nf">resolve_search_endpoint</span><span class="p">(</span>
+<a id="__codelineno-0-152" name="__codelineno-0-152"></a>    <span class="n">base_url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+<a id="__codelineno-0-153" name="__codelineno-0-153"></a>    <span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+<a id="__codelineno-0-154" name="__codelineno-0-154"></a>    <span class="n">configured_provider</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-155" name="__codelineno-0-155"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="__codelineno-0-156" name="__codelineno-0-156"></a>    <span class="n">external_context_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<a id="__codelineno-0-157" name="__codelineno-0-157"></a>    <span class="n">protocol</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-158" name="__codelineno-0-158"></a>    <span class="n">capabilities</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="__codelineno-0-159" name="__codelineno-0-159"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+<a id="__codelineno-0-160" name="__codelineno-0-160"></a><span class="w">    </span><span class="sd">"""Resolve search/answer endpoint from known hosts or declared llm_apis.json protocol/capabilities."""</span>
+<a id="__codelineno-0-161" name="__codelineno-0-161"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">model</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
+<a id="__codelineno-0-162" name="__codelineno-0-162"></a>        <span class="k">raise</span> <span class="n">SearchCapabilityUnavailable</span><span class="p">(</span><span class="s2">"web_search requires a non-empty model name"</span><span class="p">)</span>
+<a id="__codelineno-0-163" name="__codelineno-0-163"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="__codelineno-0-164" name="__codelineno-0-164"></a>        <span class="n">parsed</span> <span class="o">=</span> <span class="n">urlsplit</span><span class="p">(</span><span class="n">base_url</span><span class="p">)</span>
+<a id="__codelineno-0-165" name="__codelineno-0-165"></a>        <span class="n">port</span> <span class="o">=</span> <span class="n">parsed</span><span class="o">.</span><span class="n">port</span>
+<a id="__codelineno-0-166" name="__codelineno-0-166"></a>    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+<a id="__codelineno-0-167" name="__codelineno-0-167"></a>        <span class="k">raise</span> <span class="n">SearchCapabilityUnavailable</span><span class="p">(</span><span class="s2">"web_search requires a valid API URL"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+<a id="__codelineno-0-168" name="__codelineno-0-168"></a>    <span class="n">declared_protocol</span> <span class="o">=</span> <span class="n">protocol</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">protocol</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">protocol</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">else</span> <span class="kc">None</span>
+<a id="__codelineno-0-169" name="__codelineno-0-169"></a>    <span class="n">declared_caps</span> <span class="o">=</span> <span class="n">_normalize_capabilities</span><span class="p">(</span><span class="n">capabilities</span><span class="p">)</span>
+<a id="__codelineno-0-170" name="__codelineno-0-170"></a>    <span class="n">has_declared_config</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">declared_protocol</span> <span class="ow">or</span> <span class="n">declared_caps</span><span class="p">)</span>
+<a id="__codelineno-0-171" name="__codelineno-0-171"></a>    <span class="k">if</span> <span class="p">(</span>
+<a id="__codelineno-0-172" name="__codelineno-0-172"></a>        <span class="n">parsed</span><span class="o">.</span><span class="n">scheme</span> <span class="o">!=</span> <span class="s2">"https"</span>
+<a id="__codelineno-0-173" name="__codelineno-0-173"></a>        <span class="ow">or</span> <span class="ow">not</span> <span class="n">parsed</span><span class="o">.</span><span class="n">hostname</span>
+<a id="__codelineno-0-174" name="__codelineno-0-174"></a>        <span class="ow">or</span> <span class="p">(</span><span class="ow">not</span> <span class="n">has_declared_config</span> <span class="ow">and</span> <span class="n">port</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="mi">443</span><span class="p">))</span>
+<a id="__codelineno-0-175" name="__codelineno-0-175"></a>        <span class="ow">or</span> <span class="n">parsed</span><span class="o">.</span><span class="n">username</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+<a id="__codelineno-0-176" name="__codelineno-0-176"></a>        <span class="ow">or</span> <span class="n">parsed</span><span class="o">.</span><span class="n">password</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+<a id="__codelineno-0-177" name="__codelineno-0-177"></a>        <span class="ow">or</span> <span class="n">parsed</span><span class="o">.</span><span class="n">query</span>
+<a id="__codelineno-0-178" name="__codelineno-0-178"></a>        <span class="ow">or</span> <span class="n">parsed</span><span class="o">.</span><span class="n">fragment</span>
+<a id="__codelineno-0-179" name="__codelineno-0-179"></a>    <span class="p">):</span>
+<a id="__codelineno-0-180" name="__codelineno-0-180"></a>        <span class="k">raise</span> <span class="n">SearchCapabilityUnavailable</span><span class="p">(</span><span class="s2">"web_search requires an HTTPS API URL"</span><span class="p">)</span>
+<a id="__codelineno-0-181" name="__codelineno-0-181"></a>
+<a id="__codelineno-0-182" name="__codelineno-0-182"></a>    <span class="k">if</span> <span class="n">declared_protocol</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">declared_protocol</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_SUPPORTED_PROTOCOLS</span><span class="p">:</span>
+<a id="__codelineno-0-183" name="__codelineno-0-183"></a>        <span class="k">raise</span> <span class="n">SearchCapabilityUnavailable</span><span class="p">(</span><span class="sa">f</span><span class="s2">"unsupported declared protocol: </span><span class="si">{</span><span class="n">declared_protocol</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="__codelineno-0-184" name="__codelineno-0-184"></a>
+<a id="__codelineno-0-185" name="__codelineno-0-185"></a>    <span class="k">if</span> <span class="n">has_declared_config</span><span class="p">:</span>
+<a id="__codelineno-0-186" name="__codelineno-0-186"></a>        <span class="n">resolved_protocol</span> <span class="o">=</span> <span class="n">declared_protocol</span> <span class="ow">or</span> <span class="n">_infer_gateway_protocol</span><span class="p">(</span>
+<a id="__codelineno-0-187" name="__codelineno-0-187"></a>            <span class="n">parsed</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="n">configured_provider</span>
+<a id="__codelineno-0-188" name="__codelineno-0-188"></a>        <span class="p">)</span>
+<a id="__codelineno-0-189" name="__codelineno-0-189"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="n">external_context_only</span> <span class="ow">and</span> <span class="n">declared_caps</span> <span class="ow">and</span> <span class="n">declared_caps</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"web_search"</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">False</span><span class="p">:</span>
+<a id="__codelineno-0-190" name="__codelineno-0-190"></a>            <span class="k">raise</span> <span class="n">SearchCapabilityUnavailable</span><span class="p">(</span><span class="s2">"web_search is disabled by provider capabilities"</span><span class="p">)</span>
+<a id="__codelineno-0-191" name="__codelineno-0-191"></a>        <span class="n">path</span> <span class="o">=</span> <span class="n">parsed</span><span class="o">.</span><span class="n">path</span> <span class="ow">or</span> <span class="s2">"/"</span>
+<a id="__codelineno-0-192" name="__codelineno-0-192"></a>        <span class="k">if</span> <span class="n">resolved_protocol</span> <span class="o">==</span> <span class="s2">"mimo_chat_completions"</span> <span class="ow">and</span> <span class="n">path</span> <span class="o">==</span> <span class="s2">"/v1"</span><span class="p">:</span>
+<a id="__codelineno-0-193" name="__codelineno-0-193"></a>            <span class="n">path</span> <span class="o">=</span> <span class="s2">"/v1/chat/completions"</span>
+<a id="__codelineno-0-194" name="__codelineno-0-194"></a>        <span class="k">elif</span> <span class="n">resolved_protocol</span> <span class="o">==</span> <span class="s2">"responses"</span> <span class="ow">and</span> <span class="n">path</span> <span class="o">==</span> <span class="s2">"/v1/chat/completions"</span><span class="p">:</span>
+<a id="__codelineno-0-195" name="__codelineno-0-195"></a>            <span class="n">path</span> <span class="o">=</span> <span class="s2">"/v1/responses"</span>
+<a id="__codelineno-0-196" name="__codelineno-0-196"></a>        <span class="n">endpoint</span> <span class="o">=</span> <span class="n">urlunsplit</span><span class="p">((</span><span class="n">parsed</span><span class="o">.</span><span class="n">scheme</span><span class="p">,</span> <span class="n">parsed</span><span class="o">.</span><span class="n">netloc</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">""</span><span class="p">))</span>
+<a id="__codelineno-0-197" name="__codelineno-0-197"></a>        <span class="n">provider</span> <span class="o">=</span> <span class="p">(</span>
+<a id="__codelineno-0-198" name="__codelineno-0-198"></a>            <span class="n">configured_provider</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+<a id="__codelineno-0-199" name="__codelineno-0-199"></a>            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">configured_provider</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">configured_provider</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+<a id="__codelineno-0-200" name="__codelineno-0-200"></a>            <span class="k">else</span> <span class="n">parsed</span><span class="o">.</span><span class="n">hostname</span>
+<a id="__codelineno-0-201" name="__codelineno-0-201"></a>        <span class="p">)</span>
+<a id="__codelineno-0-202" name="__codelineno-0-202"></a>        <span class="k">return</span> <span class="n">endpoint</span><span class="p">,</span> <span class="n">provider</span><span class="p">,</span> <span class="n">resolved_protocol</span>
+<a id="__codelineno-0-203" name="__codelineno-0-203"></a>
+<a id="__codelineno-0-204" name="__codelineno-0-204"></a>    <span class="k">if</span> <span class="n">parsed</span><span class="o">.</span><span class="n">hostname</span> <span class="o">==</span> <span class="s2">"api.openai.com"</span><span class="p">:</span>
+<a id="__codelineno-0-205" name="__codelineno-0-205"></a>        <span class="k">if</span> <span class="n">parsed</span><span class="o">.</span><span class="n">path</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"/v1/chat/completions"</span><span class="p">,</span> <span class="s2">"/v1/responses"</span><span class="p">}:</span>
+<a id="__codelineno-0-206" name="__codelineno-0-206"></a>            <span class="k">raise</span> <span class="n">SearchCapabilityUnavailable</span><span class="p">(</span>
+<a id="__codelineno-0-207" name="__codelineno-0-207"></a>                <span class="s2">"configured OpenAI URL has no supported Responses API path"</span>
+<a id="__codelineno-0-208" name="__codelineno-0-208"></a>            <span class="p">)</span>
+<a id="__codelineno-0-209" name="__codelineno-0-209"></a>        <span class="n">endpoint</span><span class="p">,</span> <span class="n">provider</span><span class="p">,</span> <span class="n">resolved_protocol</span> <span class="o">=</span> <span class="p">(</span>
+<a id="__codelineno-0-210" name="__codelineno-0-210"></a>            <span class="n">urlunsplit</span><span class="p">((</span><span class="n">parsed</span><span class="o">.</span><span class="n">scheme</span><span class="p">,</span> <span class="n">parsed</span><span class="o">.</span><span class="n">netloc</span><span class="p">,</span> <span class="s2">"/v1/responses"</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">""</span><span class="p">)),</span>
+<a id="__codelineno-0-211" name="__codelineno-0-211"></a>            <span class="s2">"openai"</span><span class="p">,</span>
+<a id="__codelineno-0-212" name="__codelineno-0-212"></a>            <span class="s2">"responses"</span><span class="p">,</span>
+<a id="__codelineno-0-213" name="__codelineno-0-213"></a>        <span class="p">)</span>
+<a id="__codelineno-0-214" name="__codelineno-0-214"></a>    <span class="k">elif</span> <span class="n">parsed</span><span class="o">.</span><span class="n">hostname</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"api.minimaxi.com"</span><span class="p">,</span> <span class="s2">"api.minimax.io"</span><span class="p">}:</span>
+<a id="__codelineno-0-215" name="__codelineno-0-215"></a>        <span class="k">if</span> <span class="n">parsed</span><span class="o">.</span><span class="n">path</span> <span class="o">==</span> <span class="s2">"/v1/responses"</span><span class="p">:</span>
+<a id="__codelineno-0-216" name="__codelineno-0-216"></a>            <span class="n">resolved_protocol</span> <span class="o">=</span> <span class="s2">"responses"</span>
+<a id="__codelineno-0-217" name="__codelineno-0-217"></a>        <span class="k">elif</span> <span class="n">parsed</span><span class="o">.</span><span class="n">path</span> <span class="o">==</span> <span class="s2">"/anthropic/v1/messages"</span><span class="p">:</span>
+<a id="__codelineno-0-218" name="__codelineno-0-218"></a>            <span class="n">resolved_protocol</span> <span class="o">=</span> <span class="s2">"anthropic_messages"</span>
+<a id="__codelineno-0-219" name="__codelineno-0-219"></a>        <span class="k">else</span><span class="p">:</span>
+<a id="__codelineno-0-220" name="__codelineno-0-220"></a>            <span class="k">raise</span> <span class="n">SearchCapabilityUnavailable</span><span class="p">(</span><span class="s2">"MiniMax web_search URL path is not supported"</span><span class="p">)</span>
+<a id="__codelineno-0-221" name="__codelineno-0-221"></a>        <span class="n">endpoint</span><span class="p">,</span> <span class="n">provider</span> <span class="o">=</span> <span class="p">(</span>
+<a id="__codelineno-0-222" name="__codelineno-0-222"></a>            <span class="n">urlunsplit</span><span class="p">((</span><span class="n">parsed</span><span class="o">.</span><span class="n">scheme</span><span class="p">,</span> <span class="n">parsed</span><span class="o">.</span><span class="n">netloc</span><span class="p">,</span> <span class="n">parsed</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">""</span><span class="p">)),</span>
+<a id="__codelineno-0-223" name="__codelineno-0-223"></a>            <span class="s2">"minimax"</span><span class="p">,</span>
+<a id="__codelineno-0-224" name="__codelineno-0-224"></a>        <span class="p">)</span>
+<a id="__codelineno-0-225" name="__codelineno-0-225"></a>    <span class="k">elif</span> <span class="n">parsed</span><span class="o">.</span><span class="n">hostname</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"api.xiaomimimo.com"</span><span class="p">,</span> <span class="s2">"token-plan-cn.xiaomimimo.com"</span><span class="p">}:</span>
+<a id="__codelineno-0-226" name="__codelineno-0-226"></a>        <span class="k">if</span> <span class="n">parsed</span><span class="o">.</span><span class="n">path</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"/v1"</span><span class="p">,</span> <span class="s2">"/v1/chat/completions"</span><span class="p">}:</span>
+<a id="__codelineno-0-227" name="__codelineno-0-227"></a>            <span class="k">raise</span> <span class="n">SearchCapabilityUnavailable</span><span class="p">(</span><span class="s2">"MiMo web_search URL path is not supported"</span><span class="p">)</span>
+<a id="__codelineno-0-228" name="__codelineno-0-228"></a>        <span class="n">endpoint</span><span class="p">,</span> <span class="n">provider</span><span class="p">,</span> <span class="n">resolved_protocol</span> <span class="o">=</span> <span class="p">(</span>
+<a id="__codelineno-0-229" name="__codelineno-0-229"></a>            <span class="n">urlunsplit</span><span class="p">((</span><span class="n">parsed</span><span class="o">.</span><span class="n">scheme</span><span class="p">,</span> <span class="n">parsed</span><span class="o">.</span><span class="n">netloc</span><span class="p">,</span> <span class="s2">"/v1/chat/completions"</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">""</span><span class="p">)),</span>
+<a id="__codelineno-0-230" name="__codelineno-0-230"></a>            <span class="s2">"mimo"</span><span class="p">,</span>
+<a id="__codelineno-0-231" name="__codelineno-0-231"></a>            <span class="s2">"mimo_chat_completions"</span><span class="p">,</span>
+<a id="__codelineno-0-232" name="__codelineno-0-232"></a>        <span class="p">)</span>
+<a id="__codelineno-0-233" name="__codelineno-0-233"></a>    <span class="k">elif</span> <span class="n">parsed</span><span class="o">.</span><span class="n">hostname</span> <span class="o">==</span> <span class="s2">"api.deepseek.com"</span> <span class="ow">and</span> <span class="n">external_context_only</span><span class="p">:</span>
+<a id="__codelineno-0-234" name="__codelineno-0-234"></a>        <span class="k">if</span> <span class="n">parsed</span><span class="o">.</span><span class="n">path</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"/responses"</span><span class="p">,</span> <span class="s2">"/v1/responses"</span><span class="p">}:</span>
+<a id="__codelineno-0-235" name="__codelineno-0-235"></a>            <span class="n">resolved_protocol</span> <span class="o">=</span> <span class="s2">"responses"</span>
+<a id="__codelineno-0-236" name="__codelineno-0-236"></a>        <span class="k">elif</span> <span class="n">parsed</span><span class="o">.</span><span class="n">path</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"/chat/completions"</span><span class="p">,</span> <span class="s2">"/v1/chat/completions"</span><span class="p">}:</span>
+<a id="__codelineno-0-237" name="__codelineno-0-237"></a>            <span class="n">resolved_protocol</span> <span class="o">=</span> <span class="s2">"chat_completions"</span>
+<a id="__codelineno-0-238" name="__codelineno-0-238"></a>        <span class="k">else</span><span class="p">:</span>
+<a id="__codelineno-0-239" name="__codelineno-0-239"></a>            <span class="k">raise</span> <span class="n">SearchCapabilityUnavailable</span><span class="p">(</span>
+<a id="__codelineno-0-240" name="__codelineno-0-240"></a>                <span class="s2">"DeepSeek external answer requires a supported Responses or Chat path"</span>
+<a id="__codelineno-0-241" name="__codelineno-0-241"></a>            <span class="p">)</span>
+<a id="__codelineno-0-242" name="__codelineno-0-242"></a>        <span class="n">endpoint</span><span class="p">,</span> <span class="n">provider</span> <span class="o">=</span> <span class="p">(</span>
+<a id="__codelineno-0-243" name="__codelineno-0-243"></a>            <span class="n">urlunsplit</span><span class="p">((</span><span class="n">parsed</span><span class="o">.</span><span class="n">scheme</span><span class="p">,</span> <span class="n">parsed</span><span class="o">.</span><span class="n">netloc</span><span class="p">,</span> <span class="n">parsed</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">""</span><span class="p">)),</span>
+<a id="__codelineno-0-244" name="__codelineno-0-244"></a>            <span class="s2">"deepseek"</span><span class="p">,</span>
+<a id="__codelineno-0-245" name="__codelineno-0-245"></a>        <span class="p">)</span>
+<a id="__codelineno-0-246" name="__codelineno-0-246"></a>    <span class="k">else</span><span class="p">:</span>
+<a id="__codelineno-0-247" name="__codelineno-0-247"></a>        <span class="k">raise</span> <span class="n">SearchCapabilityUnavailable</span><span class="p">(</span><span class="s2">"web_search is unavailable on this endpoint"</span><span class="p">)</span>
+<a id="__codelineno-0-248" name="__codelineno-0-248"></a>
+<a id="__codelineno-0-249" name="__codelineno-0-249"></a>    <span class="n">canonical_name</span> <span class="o">=</span> <span class="p">(</span>
+<a id="__codelineno-0-250" name="__codelineno-0-250"></a>        <span class="n">configured_provider</span><span class="o">.</span><span class="n">casefold</span><span class="p">()</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">configured_provider</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+<a id="__codelineno-0-251" name="__codelineno-0-251"></a>    <span class="p">)</span>
+<a id="__codelineno-0-252" name="__codelineno-0-252"></a>    <span class="k">if</span> <span class="n">canonical_name</span> <span class="ow">in</span> <span class="n">_CANONICAL_PROVIDER_NAMES</span> <span class="ow">and</span> <span class="n">canonical_name</span> <span class="o">!=</span> <span class="n">provider</span><span class="p">:</span>
+<a id="__codelineno-0-253" name="__codelineno-0-253"></a>        <span class="k">raise</span> <span class="n">SearchCapabilityUnavailable</span><span class="p">(</span><span class="s2">"configured provider does not match the search API host"</span><span class="p">)</span>
+<a id="__codelineno-0-254" name="__codelineno-0-254"></a>    <span class="k">return</span> <span class="n">endpoint</span><span class="p">,</span> <span class="n">provider</span><span class="p">,</span> <span class="n">resolved_protocol</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
 
 
 
@@ -5106,7 +5560,7 @@ with or without web search and without requiring external governance files.</p>
 <a id="__codelineno-0-604" name="__codelineno-0-604"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">standalone</span><span class="p">:</span>
 <a id="__codelineno-0-605" name="__codelineno-0-605"></a>        <span class="n">assert_question_pack_binding</span><span class="p">(</span><span class="n">question_ids</span><span class="p">,</span> <span class="n">cast</span><span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">entity_id</span><span class="p">))</span>
 <a id="__codelineno-0-606" name="__codelineno-0-606"></a>    <span class="n">full_standard_transport</span> <span class="o">=</span> <span class="n">standard_answer_transport_enabled</span><span class="p">()</span>
-<a id="__codelineno-0-607" name="__codelineno-0-607"></a>    <span class="n">diagnostic_policy</span> <span class="o">=</span> <span class="n">_final_answer_diagnostic_policy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">config_manager</span><span class="o">.</span><span class="n">config_file</span><span class="p">)</span>
+<a id="__codelineno-0-607" name="__codelineno-0-607"></a>    <span class="n">diagnostic_policy</span> <span class="o">=</span> <span class="n">final_answer_diagnostic_policy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">config_manager</span><span class="o">.</span><span class="n">config_file</span><span class="p">)</span>
 <a id="__codelineno-0-608" name="__codelineno-0-608"></a>    <span class="n">prompt</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_prompt</span><span class="p">(</span><span class="s2">""</span><span class="p">,</span> <span class="n">question_pack</span><span class="o">=</span><span class="n">questions</span><span class="p">)</span>
 <a id="__codelineno-0-609" name="__codelineno-0-609"></a>
 <a id="__codelineno-0-610" name="__codelineno-0-610"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">reply</span><span class="p">(</span>
@@ -5499,6 +5953,145 @@ with or without web search and without requiring external governance files.</p>
 
 </div>
 <h3 id="src.providers.llm_provider-functions">Functions:<a href="#src.providers.llm_provider-functions" class="headerlink" title="Permanent link">&para;</a></h3>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="src.providers.llm_provider.final_answer_diagnostic_policy" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">final_answer_diagnostic_policy</span><span class="p">(</span><span class="n">config_file</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">recovery_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span></code>
+
+<a href="#src.providers.llm_provider.final_answer_diagnostic_policy" class="headerlink" title="Permanent link">&para;</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Explicit owner-local opt-in; never accepts an arbitrary output path.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/providers/llm_provider.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-51"> 51</a></span>
+<span class="normal"><a href="#__codelineno-0-52"> 52</a></span>
+<span class="normal"><a href="#__codelineno-0-53"> 53</a></span>
+<span class="normal"><a href="#__codelineno-0-54"> 54</a></span>
+<span class="normal"><a href="#__codelineno-0-55"> 55</a></span>
+<span class="normal"><a href="#__codelineno-0-56"> 56</a></span>
+<span class="normal"><a href="#__codelineno-0-57"> 57</a></span>
+<span class="normal"><a href="#__codelineno-0-58"> 58</a></span>
+<span class="normal"><a href="#__codelineno-0-59"> 59</a></span>
+<span class="normal"><a href="#__codelineno-0-60"> 60</a></span>
+<span class="normal"><a href="#__codelineno-0-61"> 61</a></span>
+<span class="normal"><a href="#__codelineno-0-62"> 62</a></span>
+<span class="normal"><a href="#__codelineno-0-63"> 63</a></span>
+<span class="normal"><a href="#__codelineno-0-64"> 64</a></span>
+<span class="normal"><a href="#__codelineno-0-65"> 65</a></span>
+<span class="normal"><a href="#__codelineno-0-66"> 66</a></span>
+<span class="normal"><a href="#__codelineno-0-67"> 67</a></span>
+<span class="normal"><a href="#__codelineno-0-68"> 68</a></span>
+<span class="normal"><a href="#__codelineno-0-69"> 69</a></span>
+<span class="normal"><a href="#__codelineno-0-70"> 70</a></span>
+<span class="normal"><a href="#__codelineno-0-71"> 71</a></span>
+<span class="normal"><a href="#__codelineno-0-72"> 72</a></span>
+<span class="normal"><a href="#__codelineno-0-73"> 73</a></span>
+<span class="normal"><a href="#__codelineno-0-74"> 74</a></span>
+<span class="normal"><a href="#__codelineno-0-75"> 75</a></span>
+<span class="normal"><a href="#__codelineno-0-76"> 76</a></span>
+<span class="normal"><a href="#__codelineno-0-77"> 77</a></span>
+<span class="normal"><a href="#__codelineno-0-78"> 78</a></span>
+<span class="normal"><a href="#__codelineno-0-79"> 79</a></span>
+<span class="normal"><a href="#__codelineno-0-80"> 80</a></span>
+<span class="normal"><a href="#__codelineno-0-81"> 81</a></span>
+<span class="normal"><a href="#__codelineno-0-82"> 82</a></span>
+<span class="normal"><a href="#__codelineno-0-83"> 83</a></span>
+<span class="normal"><a href="#__codelineno-0-84"> 84</a></span>
+<span class="normal"><a href="#__codelineno-0-85"> 85</a></span>
+<span class="normal"><a href="#__codelineno-0-86"> 86</a></span>
+<span class="normal"><a href="#__codelineno-0-87"> 87</a></span>
+<span class="normal"><a href="#__codelineno-0-88"> 88</a></span>
+<span class="normal"><a href="#__codelineno-0-89"> 89</a></span>
+<span class="normal"><a href="#__codelineno-0-90"> 90</a></span>
+<span class="normal"><a href="#__codelineno-0-91"> 91</a></span>
+<span class="normal"><a href="#__codelineno-0-92"> 92</a></span>
+<span class="normal"><a href="#__codelineno-0-93"> 93</a></span>
+<span class="normal"><a href="#__codelineno-0-94"> 94</a></span>
+<span class="normal"><a href="#__codelineno-0-95"> 95</a></span>
+<span class="normal"><a href="#__codelineno-0-96"> 96</a></span>
+<span class="normal"><a href="#__codelineno-0-97"> 97</a></span>
+<span class="normal"><a href="#__codelineno-0-98"> 98</a></span>
+<span class="normal"><a href="#__codelineno-0-99"> 99</a></span>
+<span class="normal"><a href="#__codelineno-0-100">100</a></span>
+<span class="normal"><a href="#__codelineno-0-101">101</a></span>
+<span class="normal"><a href="#__codelineno-0-102">102</a></span>
+<span class="normal"><a href="#__codelineno-0-103">103</a></span>
+<span class="normal"><a href="#__codelineno-0-104">104</a></span>
+<span class="normal"><a href="#__codelineno-0-105">105</a></span>
+<span class="normal"><a href="#__codelineno-0-106">106</a></span>
+<span class="normal"><a href="#__codelineno-0-107">107</a></span>
+<span class="normal"><a href="#__codelineno-0-108">108</a></span>
+<span class="normal"><a href="#__codelineno-0-109">109</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="__codelineno-0-51" name="__codelineno-0-51"></a><span class="k">def</span><span class="w"> </span><span class="nf">final_answer_diagnostic_policy</span><span class="p">(</span><span class="n">config_file</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">recovery_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
+<a id="__codelineno-0-52" name="__codelineno-0-52"></a><span class="w">    </span><span class="sd">"""Explicit owner-local opt-in; never accepts an arbitrary output path."""</span>
+<a id="__codelineno-0-53" name="__codelineno-0-53"></a>    <span class="n">runtime</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">config_file</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span><span class="o">.</span><span class="n">parent</span>
+<a id="__codelineno-0-54" name="__codelineno-0-54"></a>    <span class="k">if</span> <span class="n">recovery_only</span><span class="p">:</span>
+<a id="__codelineno-0-55" name="__codelineno-0-55"></a>        <span class="c1"># Existing owner-local data is independent of today's opt-in for</span>
+<a id="__codelineno-0-56" name="__codelineno-0-56"></a>        <span class="c1"># collecting NEW answers. The original reader still verifies each</span>
+<a id="__codelineno-0-57" name="__codelineno-0-57"></a>        <span class="c1"># body against the original response hash/receipt, within the original</span>
+<a id="__codelineno-0-58" name="__codelineno-0-58"></a>        <span class="c1"># transport's absolute byte ceiling.</span>
+<a id="__codelineno-0-59" name="__codelineno-0-59"></a>        <span class="n">directory</span> <span class="o">=</span> <span class="n">runtime</span> <span class="o">/</span> <span class="s2">"final-answer-diagnostics"</span>
+<a id="__codelineno-0-60" name="__codelineno-0-60"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="n">directory</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+<a id="__codelineno-0-61" name="__codelineno-0-61"></a>            <span class="k">return</span> <span class="kc">None</span>
+<a id="__codelineno-0-62" name="__codelineno-0-62"></a>        <span class="c1"># This is only a fallback location, not a prerequisite for the native</span>
+<a id="__codelineno-0-63" name="__codelineno-0-63"></a>        <span class="c1"># journal. Its safety is checked if a particular old body needs it.</span>
+<a id="__codelineno-0-64" name="__codelineno-0-64"></a>        <span class="k">return</span> <span class="p">{</span><span class="s2">"directory"</span><span class="p">:</span> <span class="n">directory</span><span class="p">,</span> <span class="s2">"max_final_answer_bytes"</span><span class="p">:</span> <span class="mi">32</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">}</span>
+<a id="__codelineno-0-65" name="__codelineno-0-65"></a>    <span class="n">control</span> <span class="o">=</span> <span class="n">runtime</span> <span class="o">/</span> <span class="s2">"quick_scan_final_answer_diagnostics.json"</span>
+<a id="__codelineno-0-66" name="__codelineno-0-66"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="__codelineno-0-67" name="__codelineno-0-67"></a>        <span class="k">if</span> <span class="n">control</span><span class="o">.</span><span class="n">is_symlink</span><span class="p">():</span>
+<a id="__codelineno-0-68" name="__codelineno-0-68"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">()</span>
+<a id="__codelineno-0-69" name="__codelineno-0-69"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="n">control</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+<a id="__codelineno-0-70" name="__codelineno-0-70"></a>            <span class="k">return</span> <span class="kc">None</span>
+<a id="__codelineno-0-71" name="__codelineno-0-71"></a>        <span class="k">if</span> <span class="p">(</span>
+<a id="__codelineno-0-72" name="__codelineno-0-72"></a>            <span class="ow">not</span> <span class="n">control</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span>
+<a id="__codelineno-0-73" name="__codelineno-0-73"></a>            <span class="ow">or</span> <span class="n">control</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span> <span class="o">!=</span> <span class="n">control</span><span class="o">.</span><span class="n">absolute</span><span class="p">()</span>
+<a id="__codelineno-0-74" name="__codelineno-0-74"></a>            <span class="ow">or</span> <span class="n">control</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span> <span class="o">&gt;</span> <span class="mi">8192</span>
+<a id="__codelineno-0-75" name="__codelineno-0-75"></a>        <span class="p">):</span>
+<a id="__codelineno-0-76" name="__codelineno-0-76"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">()</span>
+<a id="__codelineno-0-77" name="__codelineno-0-77"></a>
+<a id="__codelineno-0-78" name="__codelineno-0-78"></a>        <span class="k">def</span><span class="w"> </span><span class="nf">unique</span><span class="p">(</span><span class="n">pairs</span><span class="p">):</span>
+<a id="__codelineno-0-79" name="__codelineno-0-79"></a>            <span class="n">result</span> <span class="o">=</span> <span class="p">{}</span>
+<a id="__codelineno-0-80" name="__codelineno-0-80"></a>            <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">pairs</span><span class="p">:</span>
+<a id="__codelineno-0-81" name="__codelineno-0-81"></a>                <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">result</span><span class="p">:</span>
+<a id="__codelineno-0-82" name="__codelineno-0-82"></a>                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">()</span>
+<a id="__codelineno-0-83" name="__codelineno-0-83"></a>                <span class="n">result</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span>
+<a id="__codelineno-0-84" name="__codelineno-0-84"></a>            <span class="k">return</span> <span class="n">result</span>
+<a id="__codelineno-0-85" name="__codelineno-0-85"></a>
+<a id="__codelineno-0-86" name="__codelineno-0-86"></a>        <span class="n">value</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">control</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">),</span> <span class="n">object_pairs_hook</span><span class="o">=</span><span class="n">unique</span><span class="p">)</span>
+<a id="__codelineno-0-87" name="__codelineno-0-87"></a>        <span class="k">if</span> <span class="p">(</span>
+<a id="__codelineno-0-88" name="__codelineno-0-88"></a>            <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span>
+<a id="__codelineno-0-89" name="__codelineno-0-89"></a>            <span class="ow">or</span> <span class="ow">not</span> <span class="p">{</span><span class="s2">"schema_version"</span><span class="p">,</span> <span class="s2">"enabled"</span><span class="p">}</span><span class="o">.</span><span class="n">issubset</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+<a id="__codelineno-0-90" name="__codelineno-0-90"></a>            <span class="ow">or</span> <span class="nb">set</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="o">-</span> <span class="p">{</span><span class="s2">"schema_version"</span><span class="p">,</span> <span class="s2">"enabled"</span><span class="p">,</span> <span class="s2">"max_final_answer_bytes"</span><span class="p">}</span>
+<a id="__codelineno-0-91" name="__codelineno-0-91"></a>            <span class="ow">or</span> <span class="n">value</span><span class="p">[</span><span class="s2">"schema_version"</span><span class="p">]</span> <span class="o">!=</span> <span class="s2">"1.0.0"</span>
+<a id="__codelineno-0-92" name="__codelineno-0-92"></a>            <span class="ow">or</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">[</span><span class="s2">"enabled"</span><span class="p">])</span> <span class="ow">is</span> <span class="ow">not</span> <span class="nb">bool</span>
+<a id="__codelineno-0-93" name="__codelineno-0-93"></a>        <span class="p">):</span>
+<a id="__codelineno-0-94" name="__codelineno-0-94"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">()</span>
+<a id="__codelineno-0-95" name="__codelineno-0-95"></a>        <span class="n">maximum</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"max_final_answer_bytes"</span><span class="p">,</span> <span class="mi">32</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">)</span>
+<a id="__codelineno-0-96" name="__codelineno-0-96"></a>        <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">maximum</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="nb">int</span> <span class="ow">or</span> <span class="n">maximum</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+<a id="__codelineno-0-97" name="__codelineno-0-97"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">()</span>
+<a id="__codelineno-0-98" name="__codelineno-0-98"></a>        <span class="k">if</span> <span class="n">value</span><span class="p">[</span><span class="s2">"enabled"</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">False</span><span class="p">:</span>
+<a id="__codelineno-0-99" name="__codelineno-0-99"></a>            <span class="k">return</span> <span class="kc">None</span>
+<a id="__codelineno-0-100" name="__codelineno-0-100"></a>        <span class="n">directory</span> <span class="o">=</span> <span class="n">runtime</span> <span class="o">/</span> <span class="s2">"final-answer-diagnostics"</span>
+<a id="__codelineno-0-101" name="__codelineno-0-101"></a>        <span class="k">if</span> <span class="p">(</span>
+<a id="__codelineno-0-102" name="__codelineno-0-102"></a>            <span class="n">directory</span><span class="o">.</span><span class="n">is_symlink</span><span class="p">()</span>
+<a id="__codelineno-0-103" name="__codelineno-0-103"></a>            <span class="ow">or</span> <span class="n">directory</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span> <span class="o">!=</span> <span class="n">directory</span><span class="o">.</span><span class="n">absolute</span><span class="p">()</span>
+<a id="__codelineno-0-104" name="__codelineno-0-104"></a>            <span class="ow">or</span> <span class="p">(</span><span class="n">directory</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">directory</span><span class="o">.</span><span class="n">is_dir</span><span class="p">())</span>
+<a id="__codelineno-0-105" name="__codelineno-0-105"></a>        <span class="p">):</span>
+<a id="__codelineno-0-106" name="__codelineno-0-106"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">()</span>
+<a id="__codelineno-0-107" name="__codelineno-0-107"></a>        <span class="k">return</span> <span class="p">{</span><span class="s2">"directory"</span><span class="p">:</span> <span class="n">directory</span><span class="p">,</span> <span class="s2">"max_final_answer_bytes"</span><span class="p">:</span> <span class="n">maximum</span><span class="p">}</span>
+<a id="__codelineno-0-108" name="__codelineno-0-108"></a>    <span class="k">except</span> <span class="p">(</span><span class="ne">OSError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">,</span> <span class="ne">UnicodeError</span><span class="p">)</span> <span class="k">as</span> <span class="n">source_error</span><span class="p">:</span>
+<a id="__codelineno-0-109" name="__codelineno-0-109"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"final_answer_diagnostics_configuration_invalid"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">source_error</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
 
 
 
@@ -6807,7 +7400,7 @@ public strict single-answer parser, preserving its existing semantics.</p>
 <a id="__codelineno-0-408" name="__codelineno-0-408"></a>                <span class="k">try</span><span class="p">:</span>
 <a id="__codelineno-0-409" name="__codelineno-0-409"></a>                    <span class="n">candidate</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span>
 <a id="__codelineno-0-410" name="__codelineno-0-410"></a>                        <span class="n">member</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"description"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
-<a id="__codelineno-0-411" name="__codelineno-0-411"></a>                        <span class="n">object_pairs_hook</span><span class="o">=</span><span class="n">_reject_duplicate_json_keys</span><span class="p">,</span>
+<a id="__codelineno-0-411" name="__codelineno-0-411"></a>                        <span class="n">object_pairs_hook</span><span class="o">=</span><span class="n">reject_duplicate_json_keys</span><span class="p">,</span>
 <a id="__codelineno-0-412" name="__codelineno-0-412"></a>                        <span class="n">parse_constant</span><span class="o">=</span><span class="n">reject_constant</span><span class="p">,</span>
 <a id="__codelineno-0-413" name="__codelineno-0-413"></a>                        <span class="n">parse_float</span><span class="o">=</span><span class="n">finite_float</span><span class="p">,</span>
 <a id="__codelineno-0-414" name="__codelineno-0-414"></a>                    <span class="p">)</span>
@@ -7172,7 +7765,7 @@ fail-closed 拒绝。Q03 的硬化性质全部保留：重复键拒绝、嵌套/
 <a id="__codelineno-0-493" name="__codelineno-0-493"></a>            <span class="k">return</span> <span class="kc">None</span>
 <a id="__codelineno-0-494" name="__codelineno-0-494"></a>        <span class="k">try</span><span class="p">:</span>
 <a id="__codelineno-0-495" name="__codelineno-0-495"></a>            <span class="n">llm_response</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span>
-<a id="__codelineno-0-496" name="__codelineno-0-496"></a>                <span class="n">candidates</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">object_pairs_hook</span><span class="o">=</span><span class="n">_reject_duplicate_json_keys</span>
+<a id="__codelineno-0-496" name="__codelineno-0-496"></a>                <span class="n">candidates</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">object_pairs_hook</span><span class="o">=</span><span class="n">reject_duplicate_json_keys</span>
 <a id="__codelineno-0-497" name="__codelineno-0-497"></a>            <span class="p">)</span>
 <a id="__codelineno-0-498" name="__codelineno-0-498"></a>        <span class="k">except</span> <span class="n">_DuplicateJSONKeyError</span> <span class="k">as</span> <span class="n">source_error</span><span class="p">:</span>
 <a id="__codelineno-0-499" name="__codelineno-0-499"></a>            <span class="n">log_caught_failure</span><span class="p">(</span>
