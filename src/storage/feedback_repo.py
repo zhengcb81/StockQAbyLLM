@@ -5,8 +5,8 @@ rules only: it depends on the narrow consumer-side Protocols re-exported from
 its own modules and never imports ``sqlite3`` or this package. Every state
 database statement for bindings, owner actions and ledger fact projections
 lives here, keeping the historical schemas, journal modes, read-only URI
-semantics and error surfaces byte-for-byte compatible with the original
-implementation.
+semantics and native ``sqlite3.Error`` propagation byte-for-byte compatible
+with the original implementation.
 """
 
 from __future__ import annotations

@@ -5,7 +5,6 @@
 该脚本专门用于处理那些所有问题都已存在，但可能有多余问题的输出文件。
 """
 
-import sys
 from pathlib import Path
 
 from src.config.json_config_manager import JSONConfigManager
