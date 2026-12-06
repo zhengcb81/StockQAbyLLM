@@ -34,7 +34,7 @@ _AUTH_HEADER = r"""(?im)(\b(?:proxy[-_])?authorization["']?[ \t]*[:=][ \t]*)"""
 # original spacing and escaped representation.
 _AUTH_NEWLINE = r"(?:\r?\n|(?:\\r)?\\n)"
 _AUTH_INDENT = r"(?:[ \t]|\\t)"
-_AUTH_FOLD_SEP = rf"(?:[ \t]*{_AUTH_NEWLINE}{_AUTH_INDENT}+)"
+_AUTH_FOLD_SEP = rf"(?:{_AUTH_NEWLINE}{_AUTH_INDENT}+)"
 _AUTH_SCHEME = r"(?:bearer|basic|token|digest|apikey|api-key)"
 _AUTH_END = rf"""(?=[ \t]*(?:\r?$|{_AUTH_NEWLINE}|["']))"""
 _AUTH_FOLD = rf"(?:[ \t]*{_AUTH_NEWLINE}{_AUTH_INDENT}+{FOLDED_AUTH_VALUE.pattern}{_AUTH_END})"
@@ -83,7 +83,10 @@ _REDACTION_PATTERNS = (
         ),
         "***",
     ),
-    (re.compile(r"(?i)([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s\"'<>]+@"), r"\1***@"),
+    (
+        re.compile(r"""(?i)((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://)[^/@\s"'<>]+@"""),
+        r"\1***@",
+    ),
     (
         re.compile(
             r"""(?i)(\b(?:[A-Za-z0-9_-]*?[_-])?(?:api[_-]?key|"""

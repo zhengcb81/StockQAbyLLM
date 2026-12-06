@@ -30,6 +30,32 @@ class ModulePolicy(unittest.TestCase):
         ):
             self.assertEqual(ci.module_plan("main", []), [".github/scripts/test_policy.py"])
 
+    def test_composition_and_live_changes_are_not_auto_selected_without_explicit_request(self):
+        from unittest.mock import patch
+
+        files = (
+            b".github/scripts/test_policy.py\0"
+            b"tests/composition/test_owner_work_control_public.py\0"
+            b"tests/live/test_live_api.py\0"
+            b"tests/unit/test_quick_scan_company_contract.py\0"
+        )
+        with patch.object(ci, "git", return_value=files), patch.object(
+            ci,
+            "diff",
+            return_value=[
+                "tests/composition/test_owner_work_control_public.py",
+                "tests/live/test_live_api.py",
+            ],
+        ):
+            self.assertEqual(
+                ci.module_plan("main", []),
+                ["tests/unit/test_quick_scan_company_contract.py"],
+            )
+            self.assertEqual(
+                ci.module_plan("main", ["tests/composition/test_owner_work_control_public.py"]),
+                ["tests/composition/test_owner_work_control_public.py"],
+            )
+
     def test_references_and_explicit_paths(self):
         from unittest.mock import patch
 
