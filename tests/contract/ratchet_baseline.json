@@ -1273,7 +1273,7 @@
       "signal": "literal-sql-outside-owner"
     }
   ],
-  "internal_import_edges": 909,
+  "internal_import_edges": 915,
   "schema": "s6-static-baseline/2",
   "source_files": [
     "main.py",
@@ -1283,6 +1283,7 @@
     "scripts/fix_logging.py",
     "scripts/insert_methods.py",
     "scripts/security_scan.py",
+    "scripts/validate_and_fix_skipped.py",
     "src/__init__.py",
     "src/cli/__init__.py",
     "src/cli/batch_processor.py",

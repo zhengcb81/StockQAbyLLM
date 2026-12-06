@@ -2,6 +2,8 @@
 
 import copy
 import json
+import os
+import subprocess
 import sys
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -339,6 +341,61 @@ def test_modules_uses_explicit_import_roots_for_companions(tmp_path, monkeypatch
     module._modules(config)
     assert captured["iqs_company_agent_lab"] == str(tmp_path / "companion-installed")
     assert captured["iqs_agent_runtime_lab"] == str(tmp_path / "runtime-installed")
+
+
+def test_modules_loads_real_companions_without_mutating_sys_path(tmp_path):
+    """Execute the real scoped finder against temporary companion packages."""
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    iqs_root = tmp_path / "iqs"
+    scripts = iqs_root / "scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "shared_company_engine.py").write_text(
+        "PROTOCOL = 'iqs.shared-company-engine/1.0.0'\n"
+        "def capabilities(): return {'protocol': PROTOCOL}\n",
+        encoding="utf8",
+    )
+    for directory, package, protocol in (
+        ("agent", "iqs_company_agent_lab", "iqs.company-agent-public-api/2.3.0"),
+        ("runtime", "iqs_agent_runtime_lab", "iqs.agent-runtime-public-api/1.4.0"),
+    ):
+        package_dir = tmp_path / directory / package
+        package_dir.mkdir(parents=True)
+        (package_dir / "__init__.py").write_text("", encoding="utf8")
+        (package_dir / "api.py").write_text(
+            f"PUBLIC_API_PROTOCOL = {protocol!r}\n", encoding="utf8"
+        )
+    config = {
+        "iqs_root": str(iqs_root),
+        "company_agent_root": str(tmp_path / "agent"),
+        "runtime_bridge_root": str(tmp_path / "runtime"),
+    }
+    program = """
+import json
+import sys
+from src.utils import quick_scan_shared_company as module
+
+before = list(sys.path)
+engine = module._modules(json.loads(sys.argv[1]))
+assert engine.capabilities()["protocol"] == "iqs.shared-company-engine/1.0.0"
+assert sys.path == before, (before, sys.path)
+print("real-scoped-finder-ok")
+"""
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(repo_root)
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", program, json.dumps(config)],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    assert "real-scoped-finder-ok" in result.stdout.decode()
 
 
 @pytest.mark.parametrize(

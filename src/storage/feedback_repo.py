@@ -124,6 +124,10 @@ class FeedbackRepository:
     # Feedback state database: native observation ledger bindings
     # ------------------------------------------------------------------
 
+    def is_storage_error(self, error: BaseException) -> bool:
+        """Classify native SQLite failures without leaking the driver upward."""
+        return isinstance(error, sqlite3.Error)
+
     def bind_ledger_rows(
         self,
         state: Path,
@@ -131,60 +135,51 @@ class FeedbackRepository:
         bindings: Sequence[tuple[str, str, str]],
         observed: Sequence[tuple[str, str, str, str, str]],
     ) -> None:
-        """Commit evidence-to-ledger bindings; SQLite failures surface as OSError."""
-        try:
-            with closing(sqlite3.connect(state, timeout=5)) as connection, connection:
-                connection.execute("""
-                    CREATE TABLE IF NOT EXISTS ledger_bindings (
-                        evidence TEXT NOT NULL, attempt TEXT NOT NULL, ledger TEXT NOT NULL,
-                        PRIMARY KEY (evidence, attempt, ledger)
-                    )""")
-                connection.executemany(
-                    "INSERT OR IGNORE INTO ledger_bindings VALUES (?, ?, ?)", list(bindings)
-                )
-                connection.execute("""
-                    CREATE TABLE IF NOT EXISTS observed_ledger_bindings (
-                        evidence TEXT NOT NULL, attempt TEXT NOT NULL, ledger TEXT NOT NULL,
-                        run_id TEXT NOT NULL, host_attempt_id TEXT NOT NULL,
-                        PRIMARY KEY (evidence, attempt, ledger, run_id, host_attempt_id)
-                    )""")
-                connection.executemany(
-                    "INSERT OR IGNORE INTO observed_ledger_bindings VALUES (?, ?, ?, ?, ?)",
-                    list(observed),
-                )
-        except sqlite3.Error as error:
-            raise OSError("feedback_state_unavailable") from error
+        """Commit evidence-to-ledger bindings with native SQLite errors intact."""
+        with closing(sqlite3.connect(state, timeout=5)) as connection, connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS ledger_bindings (
+                    evidence TEXT NOT NULL, attempt TEXT NOT NULL, ledger TEXT NOT NULL,
+                    PRIMARY KEY (evidence, attempt, ledger)
+                )""")
+            connection.executemany(
+                "INSERT OR IGNORE INTO ledger_bindings VALUES (?, ?, ?)", list(bindings)
+            )
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS observed_ledger_bindings (
+                    evidence TEXT NOT NULL, attempt TEXT NOT NULL, ledger TEXT NOT NULL,
+                    run_id TEXT NOT NULL, host_attempt_id TEXT NOT NULL,
+                    PRIMARY KEY (evidence, attempt, ledger, run_id, host_attempt_id)
+                )""")
+            connection.executemany(
+                "INSERT OR IGNORE INTO observed_ledger_bindings VALUES (?, ?, ?, ?, ?)",
+                list(observed),
+            )
 
     def ledger_binding_paths(self, state: Path, evidence: str, attempt_key: str) -> list[str]:
-        """Committed ledger paths for one binding key; storage errors surface as OSError."""
-        try:
-            with closing(open_owned_read_connection(state)) as connection:
-                return [
-                    row[0]
-                    for row in connection.execute(
-                        "SELECT ledger FROM ledger_bindings WHERE evidence=? AND attempt=?",
-                        (evidence, attempt_key),
-                    ).fetchall()
-                ]
-        except sqlite3.Error as error:
-            raise OSError("feedback_state_unavailable") from error
+        """Committed ledger paths for one binding key; native errors propagate."""
+        with closing(open_owned_read_connection(state)) as connection:
+            return [
+                row[0]
+                for row in connection.execute(
+                    "SELECT ledger FROM ledger_bindings WHERE evidence=? AND attempt=?",
+                    (evidence, attempt_key),
+                ).fetchall()
+            ]
 
     def observed_ledger_rows(
         self, state: Path, evidence: str, attempt_key: str
     ) -> list[tuple[str, str, str]]:
         """Observed (ledger, run, host attempt) rows for one binding key."""
-        try:
-            with closing(open_owned_read_connection(state)) as connection:
-                return [
-                    (row[0], row[1], row[2])
-                    for row in connection.execute(
-                        "SELECT ledger, run_id, host_attempt_id FROM observed_ledger_bindings "
-                        "WHERE evidence=? AND attempt=?",
-                        (evidence, attempt_key),
-                    ).fetchall()
-                ]
-        except sqlite3.Error as error:
-            raise OSError("feedback_state_unavailable") from error
+        with closing(open_owned_read_connection(state)) as connection:
+            return [
+                (row[0], row[1], row[2])
+                for row in connection.execute(
+                    "SELECT ledger, run_id, host_attempt_id FROM observed_ledger_bindings "
+                    "WHERE evidence=? AND attempt=?",
+                    (evidence, attempt_key),
+                ).fetchall()
+            ]
 
     # ------------------------------------------------------------------
     # Feedback state database: durable owner action receipts

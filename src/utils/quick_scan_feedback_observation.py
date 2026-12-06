@@ -70,6 +70,8 @@ class FeedbackLedgerQueries(Protocol):
 class FeedbackObservationRepo(FeedbackLedgerQueries, Protocol):
     """Narrow storage port for the emit path: projection plus inbox binding."""
 
+    def is_storage_error(self, error: BaseException) -> bool: ...
+
     def bind_ledger_rows(
         self,
         state: Path,
@@ -750,23 +752,28 @@ def emit_refresh_observation(
         if native or out:
             published = rows if out else native
             state = environment.get(ENV_STATE)
-            for registry in dict.fromkeys(
-                [directory / "bindings.sqlite", *([Path(state)] if state else [])]
-            ):
+
+            def bind_registry(registry: Path) -> bool:
+                """Return False only for storage/validation failures."""
                 try:
                     bind_feedback_ledger(registry, Path(ledger_path), published, repo=repo)
                 except (OSError, ValueError):
-                    _tracking_incomplete()
-                    if registry == directory / "bindings.sqlite" and directory != DEFAULT_INBOX:
-                        try:
-                            bind_feedback_ledger(
-                                DEFAULT_INBOX / "bindings.sqlite",
-                                Path(ledger_path),
-                                published,
-                                repo=repo,
-                            )
-                        except (OSError, ValueError):
-                            _tracking_incomplete()
+                    return False
+                except Exception as error:
+                    if repo.is_storage_error(error):
+                        return False
+                    raise
+                return True
+
+            for registry in dict.fromkeys(
+                [directory / "bindings.sqlite", *([Path(state)] if state else [])]
+            ):
+                if bind_registry(registry):
+                    continue
+                _tracking_incomplete()
+                if registry == directory / "bindings.sqlite" and directory != DEFAULT_INBOX:
+                    if not bind_registry(DEFAULT_INBOX / "bindings.sqlite"):
+                        _tracking_incomplete()
             try:
                 for row in native:
                     publish_native(directory, row)

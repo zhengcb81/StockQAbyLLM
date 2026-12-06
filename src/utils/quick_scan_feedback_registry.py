@@ -27,6 +27,8 @@ _OBSERVATION_OPTIONAL = (
 class FeedbackBindingWriter(Protocol):
     """Narrow storage port that commits evidence-to-ledger binding rows."""
 
+    def is_storage_error(self, error: BaseException) -> bool: ...
+
     def bind_ledger_rows(
         self,
         state: Path,
@@ -109,6 +111,10 @@ def feedback_ledger(
             )
     except OSError:
         return None
+    except Exception as error:
+        if repo.is_storage_error(error):
+            return None
+        raise
     if len(rows) == 1:
         return Path(rows[0][0])
     return None

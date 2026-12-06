@@ -18,6 +18,7 @@ import ast
 import hashlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from contextlib import nullcontext
@@ -209,6 +210,9 @@ class MemoryBindingRepo:
         self.bound = []
         self.paths = {}
         self.observed = {}
+
+    def is_storage_error(self, error):
+        return isinstance(error, sqlite3.Error)
 
     def bind_ledger_rows(self, state, ledger_location, bindings, observed):
         self.bound.append((state, ledger_location, list(bindings), list(observed)))
@@ -404,6 +408,74 @@ def test_b02_bind_and_lookup_business_filtering_on_memory_ports(tmp_path):
     )
     # A mismatched observed origin never resolves a ledger.
     assert feedback_ledger(state, "qa:W1/g3", "A1", origin=("run-1", "outer-2"), repo=repo) is None
+
+
+class _FailingBindingRepo(MemoryBindingRepo):
+    """Structural fake that reproduces a native SQLite write failure."""
+
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+
+    def bind_ledger_rows(self, state, ledger_location, bindings, observed):
+        raise self.error
+
+
+class _FailingBindingReadRepo(MemoryBindingRepo):
+    """Structural fake that reproduces a native SQLite read failure."""
+
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+
+    def ledger_binding_paths(self, state, evidence, attempt_key):
+        raise self.error
+
+
+def test_b02_bind_feedback_ledger_preserves_native_sqlite_error_type(tmp_path):
+    error = sqlite3.OperationalError("database is locked")
+    repo = _FailingBindingRepo(error)
+    observation = {
+        "evidence_ref": "qa:W1/g3",
+        "details_ref": "qa-attempt/1/A1",
+        "run_id": "run-1",
+        "attempt_id": "outer-1",
+    }
+    with pytest.raises(sqlite3.OperationalError) as caught:
+        bind_feedback_ledger(
+            tmp_path / "state.sqlite", tmp_path / "ledger.sqlite", [observation], repo=repo
+        )
+    assert caught.value is error
+
+
+def test_b02_feedback_ledger_swallows_only_classified_storage_errors(tmp_path):
+    state = tmp_path / "state.sqlite"
+    state.write_bytes(b"")
+    storage_error = sqlite3.OperationalError("database is locked")
+    assert (
+        feedback_ledger(
+            state,
+            "qa:W1/g3",
+            "A1",
+            repo=_FailingBindingReadRepo(storage_error),
+        )
+        is None
+    )
+    programming_error = RuntimeError("unexpected programming failure")
+    with pytest.raises(RuntimeError) as caught:
+        feedback_ledger(
+            state,
+            "qa:W1/g3",
+            "A1",
+            repo=_FailingBindingReadRepo(programming_error),
+        )
+    assert caught.value is programming_error
+
+
+def test_b02_real_repository_classifies_only_native_sqlite_errors():
+    repo = feedback_repository()
+    assert repo.is_storage_error(sqlite3.OperationalError("database is locked"))
+    assert not repo.is_storage_error(ValueError("not a storage failure"))
 
 
 def _owner_report_request(payload, key):

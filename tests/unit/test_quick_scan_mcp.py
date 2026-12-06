@@ -935,9 +935,7 @@ def test_mcp_priced_control_rejection_can_use_next_search_route_without_repeatin
     assert totals["requests"] == 2 and totals["spent_micros"] == 6000
 
 
-def test_mcp_final_search_cannot_beadmit_search_routeted_without_three_actual_controls(
-    tmp_path, monkeypatch
-):
+def test_mcp_final_search_cannot_be_admitted_without_three_actual_controls(tmp_path, monkeypatch):
     args, request, session, _ = _mcp_fixture(tmp_path, monkeypatch)
     with pytest.raises(BudgetAdmissionError, match="mcp_parent_not_ready"):
         args["store"].begin_external_search(args["work_item_id"], args["lease"], **request)
