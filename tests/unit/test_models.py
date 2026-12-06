@@ -9,7 +9,6 @@ from datetime import datetime
 
 import pytest
 
-from src.core.exceptions import ValidationError
 from src.core.models import Answer, QABatchResult, QAResult, Question, SearchResult
 
 

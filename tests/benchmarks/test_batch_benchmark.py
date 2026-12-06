@@ -1,10 +1,7 @@
 """Batch processing performance benchmarks."""
 
-from unittest.mock import Mock
-
 import pytest
 
-from src.config.config_manager import ConfigManager
 from src.interfaces.batch_strategy import ChunkedStrategy, SerialStrategy
 
 

@@ -2,7 +2,6 @@
 
 import copy
 import hashlib
-import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor

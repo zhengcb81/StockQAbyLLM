@@ -25,7 +25,7 @@ if os.environ.get("IQS_C06_RUN_INTEGRATION") != "1":
         allow_module_level=True,
     )
 
-from stockwiki.identity_snapshot import build_identity_snapshot, resolve_listing_binding
+from stockwiki.identity_snapshot import resolve_listing_binding
 from stockwiki.quick_scan_analysis import (
     AnalysisSubjectStore,
     perimeter_sha256,
@@ -36,7 +36,6 @@ from stockwiki.quick_scan_routes import QuickScanRouteStore
 from stockwiki.quick_scan_subject_authority import IqsSubjectContract
 from stockwiki.quick_scan_subject_dispatch import SubjectBoundObservationStore
 
-from src.utils import quick_scan_observation_context as context_api
 from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_c06_authority import load_c06_authority
 from src.utils.quick_scan_question_manifest import load_question_manifest
@@ -102,7 +101,7 @@ def owner_identity_request(identity, entity):
             "incorporation_country": entity["incorporation_country"],
             "canonical_name": entity["canonical_name"],
             "security_ids": [s["security_id"] for s in securities],
-            "listing_ids": [l["listing_id"] for l in listings],
+            "listing_ids": [listing["listing_id"] for listing in listings],
             "security_attributes": {
                 s["security_id"]: {
                     k: s.get(k)
@@ -141,7 +140,7 @@ def invoke(command, tmp_path, label, *, timeout=80, **env_extra):
     return json.loads(result.stdout)
 
 
-@pytest.fixture
+@pytest.fixture(name="actual")
 def actual(tmp_path, request):
     parameters = getattr(request, "param", "1.1.0")
     if isinstance(parameters, dict):
@@ -451,7 +450,7 @@ def test_actual_public_authority_owner_registration_client_checkpoint_and_import
         posted = session.post.call_args.kwargs["json"]
         assert result.execution_metadata["request_payload_sha256"] == canonical_sha256(posted)
     attempt = store.list_attempts(item["work_item_id"])[0]
-    saved = store.save_answer_checkpoint(
+    store.save_answer_checkpoint(
         item["work_item_id"],
         lease,
         attempt["attempt_id"],

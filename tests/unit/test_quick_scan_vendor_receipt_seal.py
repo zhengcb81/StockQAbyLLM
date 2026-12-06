@@ -1,7 +1,5 @@
 """Synthetic durable-record assembly, not vendor/owner/financial gold."""
 
-import copy
-
 import pytest
 
 from src.utils import quick_scan_observation_context as api
@@ -10,7 +8,7 @@ from tests.helpers.vendor_context import read_vendor_context
 from tests.unit.test_quick_scan_observation_context import content
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="module", name="exported")
 def exported():
     return read_vendor_context()
 

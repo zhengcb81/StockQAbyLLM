@@ -2,11 +2,12 @@
 
 import json
 import sqlite3
+import sys
 from pathlib import Path
 
 from src.utils.logger import (
     ObservedArgumentParser,
-    native_cli_exit,
+    cli_bootstrap,
     observed_command,
     record_execution_failure,
 )
@@ -41,7 +42,7 @@ def main(argv=None):
             if len(raw) > 1024 * 1024:
                 raise ValueError("execution_inspection_input_too_large")
             result = inspect_executions(args.ledger, request)
-        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        sys.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False) + "\n")
         return 0
     except (
         ValueError,
@@ -60,7 +61,7 @@ def main(argv=None):
                 if isinstance(error, ExternalSearchReceiptLookupUnavailable)
                 else "external_search_receipt_lookup_invalid"
             )
-            print(
+            sys.stdout.write(
                 json.dumps(
                     {
                         "protocol": EXTERNAL_SEARCH_LOOKUP_RESPONSE,
@@ -70,6 +71,7 @@ def main(argv=None):
                         "database_writes": 0,
                     }
                 )
+                + "\n"
             )
             return 2
         message = str(error)
@@ -78,7 +80,7 @@ def main(argv=None):
             if message.startswith("execution_inspection_") and "\n" not in message
             else "execution_inspection_rejected"
         )
-        print(
+        sys.stdout.write(
             json.dumps(
                 dict(
                     protocol="stockqa.execution_inspection/1.0.0",
@@ -90,9 +92,10 @@ def main(argv=None):
                     screening_audited=False,
                 )
             )
+            + "\n"
         )
         return 2
 
 
 if __name__ == "__main__":
-    raise SystemExit(native_cli_exit(main))
+    raise SystemExit(cli_bootstrap(main))

@@ -21,14 +21,10 @@ from src.utils.quick_scan_work_transport import (
     QuickScanWorkPersistenceError,
     bind_quick_scan_work,
 )
-from tests.unit.test_llm_research_client import (
-    TOOLS,
-    budget,
-    client,
-    deny_network,
-    response,
-    transport,
-)
+from tests.unit.test_llm_research_client import TOOLS, budget, client
+from tests.unit.test_llm_research_client import deny_network as deny_network
+from tests.unit.test_llm_research_client import response
+from tests.unit.test_llm_research_client import transport as transport
 from tests.unit.test_quick_scan_question_pack_store import _members
 
 
@@ -131,7 +127,7 @@ def test_registered_continuation_cannot_become_a_retry_bypass(tmp_path, transpor
         with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind(
             store, member["work_item_id"], member["lease"], sid, intent_sha256="1" * 64
         ):
-            first = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+            ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
                 user_context="one"
             )
         attempt = store.list_attempts(member["work_item_id"])[0]

@@ -18,8 +18,8 @@ from tests.unit.test_quick_scan_question_pack_transport import (
     _begin,
     _bindings,
     _response,
-    pack,
 )
+from tests.unit.test_quick_scan_question_pack_transport import pack as pack
 from tests.unit.test_quick_scan_work_store import (
     _answer_for,
     _created,
@@ -216,7 +216,6 @@ def test_committed_send_or_response_is_never_released(pack, monkeypatch, outcome
 def test_one_changed_or_failed_member_prevents_partial_release(pack, monkeypatch, changed):
     store, members, clock = pack
     observed = {}
-    original_get = store.get_question_pack
     original_release = store.release_unsent
 
     def interfere(pack_id, _mark, _kwargs):

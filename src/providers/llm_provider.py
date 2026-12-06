@@ -647,6 +647,14 @@ class LLMProvider(BaseLLMProvider):
                     max_output_tokens=max_output_tokens,
                 )
             except Exception as error:
+                log_caught_failure(
+                    logger,
+                    error,
+                    40,
+                    "独立题包请求失败 provider=%s（%s）",
+                    self.provider_name,
+                    type(error).__name__,
+                )
                 return reply(
                     {
                         "provider": self.provider_name,

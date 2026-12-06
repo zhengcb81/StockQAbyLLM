@@ -9,7 +9,8 @@ from src.providers.llm_client import LLMClient
 from src.utils.quick_scan_research_output import public_final_output
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from tests.unit.test_llm_client import _b01_thinking_response
-from tests.unit.test_quick_scan_question_pack_transport import _bindings, pack
+from tests.unit.test_quick_scan_question_pack_transport import _bindings
+from tests.unit.test_quick_scan_question_pack_transport import pack as pack
 
 
 @pytest.mark.parametrize("research", [False, True])

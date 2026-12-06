@@ -8,13 +8,7 @@ import copy
 
 import pytest
 
-freshness = pytest.importorskip(
-    "stockwiki.quick_scan_freshness", reason="requires StockWiki integration source"
-)
-
 from src.utils.quick_scan_work_store import QuickScanWorkStore
-
-build_gap_plan = freshness.build_gap_plan
 from tests.unit.test_q10_delivery import (
     JR2_CONSUMER,
     JR2_SOURCE,
@@ -22,6 +16,11 @@ from tests.unit.test_q10_delivery import (
     _lifecycle,
     _q,
 )
+
+freshness = pytest.importorskip(
+    "stockwiki.quick_scan_freshness", reason="requires StockWiki integration source"
+)
+build_gap_plan = freshness.build_gap_plan
 
 
 def _fields(item, generation=None):

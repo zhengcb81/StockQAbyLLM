@@ -54,7 +54,10 @@ def test_commit_clock_after_owner_authorization_controls_durable_time_and_cooldo
         assert store.path.read_bytes() == before
     else:
         result = execute()
-        stamp = lambda x: datetime.fromisoformat(x.replace("Z", "+00:00")).timestamp()
+
+        def stamp(value):
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
         assert stamp(result["decided_at"]) == started + clock_delta
         if kind == "retry":
             assert stamp(result["next_retry_at"]) == started + clock_delta + 90

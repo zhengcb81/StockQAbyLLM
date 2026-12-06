@@ -12,7 +12,6 @@ import subprocess
 import time
 from contextlib import closing
 from datetime import datetime, timezone
-from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -55,7 +54,10 @@ def _inputs(tmp_path, monkeypatch, *, hybrid=False, question_count=1):
     }
     identity_path = tmp_path / "identity-synthetic.json"
     identity_path.write_text(json.dumps(identity), encoding="utf-8")
-    digest = lambda data: hashlib.sha256(data).hexdigest()
+
+    def digest(data):
+        return hashlib.sha256(data).hexdigest()
+
     manifest = {
         "schema_version": "1.0.0",
         "template_version": "synthetic/1",

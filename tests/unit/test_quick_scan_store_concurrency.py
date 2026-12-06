@@ -66,16 +66,25 @@ def test_expired_lease_during_write_wait_cannot_advance_attempt(tmp_path, operat
     wid = item["work_item_id"]
     lease = store.claim(wid, lease_seconds=60)
     if operation == "prepare":
-        action = lambda: _prepared(store, wid, lease)
+
+        def action():
+            return _prepared(store, wid, lease)
+
     else:
         attempt = _prepared(store, wid, lease)
         if operation == "send":
-            action = lambda: store.mark_send_intent(wid, lease, attempt["attempt_id"])
+
+            def action():
+                return store.mark_send_intent(wid, lease, attempt["attempt_id"])
+
         else:
             store.mark_send_intent(wid, lease, attempt["attempt_id"])
-            action = lambda: store.record_attempt_outcome(
-                wid, lease, attempt["attempt_id"], outcome="unknown"
-            )
+
+            def action():
+                return store.record_attempt_outcome(
+                    wid, lease, attempt["attempt_id"], outcome="unknown"
+                )
+
     before = immutable(store)
     old_item = store.get_item(wid)
     result = _wait_for_writer(
@@ -96,22 +105,28 @@ def test_expired_settled_pack_cannot_save_checkpoint_or_context_after_wait(tmp_p
     old_item = store.get_item(wid)
     before = immutable(store)
     if operation == "freeze":
-        action = lambda: store.freeze_observation_context_before_send(wid, member["lease"], context)
+
+        def action():
+            return store.freeze_observation_context_before_send(wid, member["lease"], context)
+
     else:
-        action = lambda: store.save_answer_checkpoint(
-            wid,
-            member["lease"],
-            pack["members"][0]["attempt_id"],
-            answer={
-                "entity_id": old_item["entity_id"],
-                "question_id": old_item["question_id"],
-                "status": "scored",
-                "score": 6,
-                "description": "Synthetic checkpoint",
-            },
-            execution_receipt=receipt,
-            observation_context=context,
-        )
+
+        def action():
+            return store.save_answer_checkpoint(
+                wid,
+                member["lease"],
+                pack["members"][0]["attempt_id"],
+                answer={
+                    "entity_id": old_item["entity_id"],
+                    "question_id": old_item["question_id"],
+                    "status": "scored",
+                    "score": 6,
+                    "description": "Synthetic checkpoint",
+                },
+                execution_receipt=receipt,
+                observation_context=context,
+            )
+
     result = _wait_for_writer(
         store, action, lambda: clock.__setitem__(0, old_item["lease_expires_at"] + 1)
     )

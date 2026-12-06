@@ -4,7 +4,6 @@ No production identity/financial golden, network or paid request is involved.
 """
 
 import copy
-from contextlib import closing
 
 import pytest
 

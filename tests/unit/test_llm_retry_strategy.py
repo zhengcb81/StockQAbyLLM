@@ -2,8 +2,6 @@
 # -*- coding: utf-8 -*-
 """测试 LLM 重试策略。"""
 
-import pytest
-
 from src.providers.llm_retry_strategy import LLMRetryStrategy
 
 

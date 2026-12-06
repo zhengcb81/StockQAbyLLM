@@ -6,7 +6,6 @@ Unlike the earlier lifecycle-only F2 case, each receipt originates at HTTP.
 
 import importlib.util
 import json
-import os
 import sqlite3
 import sys
 from pathlib import Path

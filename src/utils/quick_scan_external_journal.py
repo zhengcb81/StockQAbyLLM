@@ -7,8 +7,6 @@ answer attempt. All HTTP sends require a persisted one-use dispatch boundary.
 
 from __future__ import annotations
 
-import hashlib
-import re
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
 
@@ -23,7 +21,6 @@ from src.config.quick_scan_external_values import (
 from src.config.quick_scan_external_values import (
     validate_external_plan,
     validate_external_receipt,
-    validate_external_text,
 )
 from src.config.quick_scan_search_policy import EXTERNAL_ENDPOINTS as ENDPOINTS
 from src.core.quick_scan_external_match import (

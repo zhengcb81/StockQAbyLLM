@@ -12,6 +12,14 @@ import pytest
 import requests
 from urllib3.response import HTTPResponse
 
+from src.providers.llm_client import (
+    AsyncLLMClient,
+    LLMClient,
+    LLMTransportAttemptError,
+    SearchCapabilityUnavailable,
+)
+from src.utils.http_client import SyncHTTPClient
+
 
 def _q10_response(model):
     response = Mock(status_code=200)
@@ -339,15 +347,6 @@ def test_q10_async_model_mutation_after_begin_cannot_change_frozen_http_request(
     response = store.get_attempt_response(attempt["attempt_id"])
     assert response["model_requested"] == requested
     assert response["model_resolved"] == requested
-
-
-from src.providers.llm_client import (
-    AsyncLLMClient,
-    LLMClient,
-    LLMTransportAttemptError,
-    SearchCapabilityUnavailable,
-)
-from src.utils.http_client import SyncHTTPClient
 
 
 class TestLLMClient:

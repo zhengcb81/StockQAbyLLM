@@ -19,10 +19,13 @@ from src.interfaces.quick_scan_work_values import (
     budget_policy_projection as _budget_policy_projection,
 )
 from src.storage.refresh_owner_wire import read_owner_response
+from src.utils.logger import get_package_logger
 
-from .quick_scan_owner_process_env import consent_subprocess_env
+from .quick_scan_owner_process_env import consent_subprocess_env, run_owner_subprocess
 from .quick_scan_owner_refresh import OwnerRefreshClient, OwnerRefreshRejected
 from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
+
+_logger = get_package_logger(__name__)
 
 MAX_BYTES = 8 * 1024 * 1024
 WIRE_FIELDS = {
@@ -132,19 +135,19 @@ class RefreshConsentClient:
         return copy.deepcopy(result)
 
     def _run_read(self, command, *, cwd, python_path, operation, input_bytes=None):
-        try:
-            completed = subprocess.run(  # nosec B603
-                command,
-                cwd=cwd,
-                env=self.subprocess_env(python_path),
-                input=input_bytes,
-                capture_output=True,
-                timeout=80,
-                check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise OwnerRefreshRejected(f"refresh_consent_{operation}_unavailable") from error
+        completed = run_owner_subprocess(
+            command,
+            cwd=cwd,
+            env=self.subprocess_env(python_path),
+            timeout=80,
+            failure_code=f"refresh_consent_{operation}_rejected",
+            logger=_logger,
+            input_bytes=input_bytes,
+            max_stdout_bytes=MAX_BYTES,
+            unavailable_exc=OwnerRefreshRejected,
+            unavailable_code=f"refresh_consent_{operation}_unavailable",
+            runner=subprocess.run,
+        )
         if completed.returncode != 0 or len(completed.stdout) > MAX_BYTES:
             raise OwnerRefreshRejected(f"refresh_consent_{operation}_rejected")
         return read_owner_response(completed.stdout)

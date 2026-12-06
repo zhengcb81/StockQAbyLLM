@@ -1,0 +1,25 @@
+{
+  "card": "P3-R01",
+  "repo": "StockQAbyLLM",
+  "branch": "codex/p3-r01-qa-20261205",
+  "base_sha": "061860ab47a4f3f6dafec76c94c2f713bc45eb52",
+  "source_sha": "1c0fc565165f750bfd37d66d320ba1b2e277d6aa",
+  "spec_version": "2.0.0",
+  "spec_manifest_sha256": "84568690e8b5d966dd87a63127b642cabe58a31f9bcb45a2680b698a9cd032e4",
+  "metrics": {
+    "scanned_files": 216,
+    "internal_import_edges": 912,
+    "cycle_node_count": 0,
+    "cycle_edge_count": 0,
+    "baseline_slack": 0,
+    "at11_count": 0,
+    "at13_count": 0,
+    "at14_count": 0,
+    "mypy_files": 216,
+    "machine_entries": 12,
+    "redaction_vectors": "32/32 + 4/4 benign + ReDoS <11.2ms",
+    "rollover_scenarios": "R01-R05 (real quick_scan_feedback_owner CLI rc=0/2) + Win32 0 visible console windows"
+  },
+  "review_verdict": "ACCEPTED",
+  "review_receipt": "docs/plans/s6-p3-01-stockqa/review/p3-r01/review_receipt.json"
+}

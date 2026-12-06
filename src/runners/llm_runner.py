@@ -14,12 +14,11 @@ import math
 import re
 import sys
 import time
-import uuid
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from sqlite3 import Error as SQLiteError
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
 
 from src.interfaces.model_resolution import (
     model_resolution_allowed,
@@ -41,7 +40,6 @@ from src.cli.batch_processor import (
     validate_and_repair_existing_file,
 )
 from src.config.config_manager import ConfigManager
-from src.config.config_provider import ConfigProvider
 from src.config.json_config_manager import JSONConfigManager
 from src.config.llm_config import LLMConfig
 from src.core.exceptions import ProcessingError, ProjectFileNotFoundError
@@ -76,7 +74,9 @@ from src.runners.company_recovery_evidence import (
     read_original_execution_evidence,
     recover_original_shared_company_answers,
     select_original_questions,
-    shared_recovery_report_state,
+)
+from src.runners.company_recovery_evidence import (
+    shared_recovery_report_state as shared_recovery_report_state,
 )
 from src.runners.company_run_io import (
     CompanyResultContext,
@@ -98,6 +98,7 @@ from src.utils import quick_scan_refresh_execution
 from src.utils.llm_integration import OrderedSearchProviderCascade
 from src.utils.logger import (
     ObservedArgumentParser,
+    current_execution_references,
     get_logger,
     log_caught_failure,
     observed_command,
@@ -115,7 +116,7 @@ from src.utils.quick_scan_owner_refresh_api import (
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
 from src.utils.quick_scan_refresh_admission import locate_execution_inputs, safe_read
 from src.utils.quick_scan_result_proof import result_proof_port_for_store
-from src.utils.quick_scan_work_store import QuickScanWorkStore, WorkConflictError
+from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import bind_quick_scan_budget
 
 if TYPE_CHECKING:
@@ -1827,7 +1828,15 @@ def cancel_pending_work(store: QuickScanWorkStore, work_item_ids: List[str]) -> 
     for work_item_id in work_item_ids:
         try:
             outcomes[work_item_id] = store.cancel_pending(work_item_id)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
+            log_caught_failure(
+                logger,
+                exc,
+                logging.WARNING,
+                "取消挂起工作项失败 work_item_id=%s (%s)",
+                work_item_id,
+                type(exc).__name__,
+            )
             outcomes[work_item_id] = f"refused:{type(exc).__name__}"
     return outcomes
 
@@ -2646,6 +2655,7 @@ class LLMRunner:
             manifest = inputs.manifest
             c06_authority = inputs.authority
             identity_snapshot_sha256 = inputs.identity_snapshot_sha256
+            exec_refs = current_execution_references()
             evidence = read_original_execution_evidence(
                 request,
                 shared_document=shared_document,
@@ -2658,6 +2668,10 @@ class LLMRunner:
                     if native_work_selection is not None
                     else quick_scan_refresh_execution.prepare_runtime_execution
                 ),
+                logger=self.logger,
+                references=exec_refs,
+                run_id=exec_refs.get("run_id"),
+                attempt_id=exec_refs.get("attempt_id"),
             )
             if evidence.readonly_recovery and evidence.approved_session is not None:
                 return publish_recovery_report(
@@ -2712,9 +2726,10 @@ class LLMRunner:
                     build_shared_external_budget_policy,
                 )
 
-                external_budget_policy = lambda policy: build_shared_external_budget_policy(
-                    policy, search_document
-                )
+                def _build_external_budget_policy(policy: Any) -> Any:
+                    return build_shared_external_budget_policy(policy, search_document)
+
+                external_budget_policy = _build_external_budget_policy
 
             recovery_routes = None
             if request.shared_company_recovery_only:
@@ -2722,9 +2737,12 @@ class LLMRunner:
                     registered_recovery_routes,
                 )
 
-                recovery_routes = lambda policy: registered_recovery_routes(
-                    evidence.approved_session, policy, store=evidence.recovery_store
-                )
+                def _resolve_recovery_routes(policy: Any) -> Any:
+                    return registered_recovery_routes(
+                        evidence.approved_session, policy, store=evidence.recovery_store
+                    )
+
+                recovery_routes = _resolve_recovery_routes
 
             provider_plan = build_company_provider_plan(
                 CompanyProviderOptions(
@@ -2843,6 +2861,7 @@ class LLMRunner:
         output,
     ) -> int:
         """Delegate the saved-result branch to its original-evidence capability."""
+        exec_refs = current_execution_references()
         return recover_original_shared_company_answers(
             session,
             shared_config,
@@ -2854,6 +2873,10 @@ class LLMRunner:
             company=company,
             entity_id=entity_id,
             output=output,
+            logger=self.logger,
+            references=exec_refs,
+            run_id=exec_refs.get("run_id"),
+            attempt_id=exec_refs.get("attempt_id"),
         )
 
     def _run_batch_mode(

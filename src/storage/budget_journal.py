@@ -1,7 +1,6 @@
 """Q09 budget and capacity records within an existing ledger transaction."""
 
 import json
-import logging
 import sqlite3
 from dataclasses import dataclass
 from typing import Callable, Optional, Protocol
@@ -20,8 +19,9 @@ from src.storage.uncertain_budget_repo import (
     bind_dispatch_task,
     normalize_independent_task,
 )
+from src.utils.logger import get_package_logger
 
-logger = logging.getLogger(__name__)
+logger = get_package_logger(__name__)
 
 
 class OwnerExposureCheck(Protocol):

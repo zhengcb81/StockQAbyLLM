@@ -13,7 +13,6 @@ from pathlib import Path
 from src.interfaces.owner_continuation_values import (
     ATTEMPT_FIELDS,
     NO_EXTERNAL_SEARCH_POLICY,
-    canonical,
     digest,
 )
 from src.interfaces.owner_continuation_values import parse_exposure_utc as _utc

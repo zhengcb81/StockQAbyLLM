@@ -369,7 +369,7 @@ def test_actual_llm_client_generates_and_preserves_execution_uuid_before_registr
 def test_persisted_subject_receipt_is_sql_immutable(tmp_path):
     store, item, lease, clock = work(tmp_path, context=v2())
     with bindings(store, item, lease, receipt):
-        handle = begin()
+        begin()
     with sqlite3.connect(store.path) as con:
         for sql in (
             "DELETE FROM quick_scan_subject_send_receipt",

@@ -3,12 +3,10 @@
 import copy
 import json
 import os
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from src.core.models import Question
 from src.providers.llm_client import LLMClient
 from src.providers.llm_research_client import ResearchChatSession
 from src.runners.llm_runner import QuickScanWorkLifecycle
@@ -20,7 +18,7 @@ from src.utils.quick_scan_refresh_admission import RefreshAdmissionService
 from src.utils.quick_scan_refresh_execution import prepare_execution
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from tests.composition.test_c06_refresh_admission import setup_admission
-from tests.composition.test_c06_subject_public_e2e import actual
+from tests.composition.test_c06_subject_public_e2e import actual as actual
 from tests.unit.test_quick_scan_budget import _policy
 
 
@@ -56,7 +54,6 @@ def _setup(actual, tmp_path, *, compact=False):
     store = session.service.store
     qid = prepared["q"]["id"]
     context = session.native.observation_context
-    contract = context["questions"][qid]["subject_binding"]["question_contract"]
     ref = context["questions"][qid]["subject_binding"]["subject_ref"]
     task_view = SimpleNamespace(
         raw={

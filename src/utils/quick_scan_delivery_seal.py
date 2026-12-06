@@ -16,9 +16,11 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from src.interfaces.quick_scan_work_values import LeaseFencedError, WorkConflictError
-from src.interfaces.quick_scan_work_values import send_intent_iso
-from src.interfaces.quick_scan_work_values import send_intent_iso as _send_intent_iso
+from src.interfaces.quick_scan_work_values import (
+    LeaseFencedError,
+    WorkConflictError,
+    send_intent_iso,
+)
 from src.storage.research_delivery_authority import require_saved_publication_authority
 from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_c06_adapter import (
@@ -46,6 +48,7 @@ from src.utils.quick_scan_delivery_package import (
 )
 
 logger = get_logger(__name__)
+_send_intent_iso = send_intent_iso
 
 BLOCK_AUTHORITY = "c06_authority_unavailable"
 HISTORICAL_READONLY = "historical_package_readonly"

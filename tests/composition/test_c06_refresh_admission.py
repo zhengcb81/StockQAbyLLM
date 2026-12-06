@@ -25,7 +25,9 @@ from stockwiki.quick_scan_refresh_records import (
 
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_store import QuickScanWorkStore
-from tests.composition.test_c06_subject_public_e2e import OWN, actual, invoke, utc
+from tests.composition.test_c06_subject_public_e2e import OWN
+from tests.composition.test_c06_subject_public_e2e import actual as actual
+from tests.composition.test_c06_subject_public_e2e import invoke, utc
 from tests.unit.test_quick_scan_budget import _policy
 
 
@@ -77,10 +79,7 @@ def setup_admission(
         for row in selected
     ]
     metadata = authority["observation_context"]["questions"][q["id"]]
-    ref, field = (
-        metadata["subject_binding"]["subject_ref"],
-        metadata["metadata"]["field_id"],
-    )
+    ref = metadata["subject_binding"]["subject_ref"]
     setup_admission_membership(routes.identity, ref["entity_id"])
     policy = policy or _policy(model="fixture-model")
     ledger = QuickScanWorkStore(ledger_path or tmp_path / "executor.sqlite")

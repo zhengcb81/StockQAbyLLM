@@ -1,0 +1,36 @@
+{
+  "schema": "s6-ci-contract/1",
+  "workflow_files": [
+    ".github/workflows/ci.yml"
+  ],
+  "local_release_entries": [
+    "tools/stockqa_release_tests.py"
+  ],
+  "pyproject": "pyproject.toml",
+  "source_roots": [
+    "src",
+    "main.py",
+    "main_with_llm.py",
+    "scripts"
+  ],
+  "mypy_targets": [
+    "src",
+    "main.py",
+    "main_with_llm.py",
+    "scripts"
+  ],
+  "required_zero_rules": [
+    "AT-11",
+    "AT-13",
+    "AT-14"
+  ],
+  "require_dual_platform": true,
+  "required_platforms": [
+    "linux",
+    "windows"
+  ],
+  "require_redaction_suite": true,
+  "redaction_suite_path": "tests/contract/test_redaction_compliance.py",
+  "require_rollover_suite": true,
+  "rollover_suite_path": "tests/contract/test_rollover_durability.py"
+}

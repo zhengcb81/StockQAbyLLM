@@ -71,7 +71,7 @@ def response(
     }
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture(autouse=True, name="deny_network")
 def deny_network(monkeypatch):
     import socket
 
@@ -83,7 +83,7 @@ def deny_network(monkeypatch):
     )
 
 
-@pytest.fixture
+@pytest.fixture(name="transport")
 def transport(monkeypatch):
     from src.providers import llm_research_client as mod
 

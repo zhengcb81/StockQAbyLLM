@@ -1,7 +1,6 @@
 """Explicit private saved-native proof; no owner fabrication or network."""
 
 import copy
-import hashlib
 import json
 import os
 import sqlite3
@@ -17,7 +16,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_same_registered_native_scope_projects_repeatably_without_caller_intent():
-    from iqs_agent_runtime_lab.receiptmap import canonical_json, project_batch_response
+    from iqs_agent_runtime_lab.receiptmap import project_batch_response
     from iqs_company_agent_lab.answers import parse_answers_payload
     from iqs_company_agent_lab.task import task_from_bundle
 

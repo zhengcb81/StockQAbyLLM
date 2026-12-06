@@ -189,7 +189,7 @@ def test_ordered_known_failure_reuses_original_live_lease_and_rejects_same_rank(
     store = prepared[0]
     store.configure_quick_scan_budget(route_policy())
     first = invoke(prepared)[0]
-    a = send_failure(store, first)
+    send_failure(store, first)
     resumed = invoke(prepared)[0]
     assert resumed["lease"] == first["lease"]
     with pytest.raises(WorkConflictError, match="ordered"):
@@ -469,7 +469,7 @@ def test_registered_paid_recovery_keeps_each_original_model_in_approved_order():
         registered_recovery_routes(session, {}, store=store)
 
 
-@pytest.fixture
+@pytest.fixture(name="coordinator_ports")
 def coordinator_ports(tmp_path, monkeypatch):
     # Explicit control-flow ports. This is not an owner authentication positive;
     # original native authority/SDK is separately exercised by the isolated E2E.

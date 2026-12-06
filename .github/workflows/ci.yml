@@ -133,12 +133,18 @@ jobs:
           cache-dependency-path: requirements-lock.txt
       - name: Install dependencies
         run: python -m pip install -e ".[dev]"
-      - name: Static checks and executable smoke
+      - name: Static checks, lint, bytecode compile, mypy, and smoke
         run: |
+          python -B -m ruff check src main.py main_with_llm.py scripts tests
+          python -B -m compileall -q src main.py main_with_llm.py scripts
+          python -B -m mypy src main.py main_with_llm.py scripts
           python -B scripts/checks.py --static-only
           python -B scripts/checks.py --only smoke
-      - name: Reference checker behavior
-        run: python -B -m unittest discover -s tools/anti_trick_gate_spec/tests
+      - name: Anti-trick gate spec v2.0.0 manifest, static scan, and CI contract
+        run: |
+          python -B -m tools.anti_trick_gate_spec verify-manifest --spec-dir tools/anti_trick_gate_spec --expected-version 2.0.0
+          python -B -m tools.anti_trick_gate_spec scan --root . --pyproject pyproject.toml --source src --source main.py --source main_with_llm.py --source scripts --storage src/storage --storage src/utils/quick_scan_work_store.py --machine-entry src/cli/entrypoints.py --machine-entry src/utils/quick_scan_continuation_bank_cli.py --machine-entry src/utils/quick_scan_delivery_control_cli.py --machine-entry src/utils/quick_scan_delivery_scope_cli.py --machine-entry src/utils/quick_scan_execution_inspect_cli.py --machine-entry src/utils/quick_scan_feedback_owner.py --machine-entry src/utils/quick_scan_ledger_doctor.py --machine-entry src/utils/quick_scan_model_policy_cli.py --machine-entry src/utils/quick_scan_refresh_admission_cli.py --machine-entry src/utils/quick_scan_refresh_inspect_cli.py --machine-entry src/utils/quick_scan_work_decision_apply_cli.py --machine-entry src/utils/quick_scan_work_decision_inspect_cli.py --log-sink warn_feedback_unavailable --log-sink log_caught_failure --log-sink record_execution_failure --bootstrap-fn cli_bootstrap --bootstrap-fn run_public_command --bootstrap-fn observed_command --root-logger src --baseline tests/contract/ratchet_baseline.json --strict --no-slack --zero-rule AT-11 --zero-rule AT-13 --zero-rule AT-14
+          python -B -m tools.anti_trick_gate_spec ci-contract --root . --config ci_contract.json
       - name: Collect and run the entire standalone offline suite
         shell: bash
         run: python -B -m tools.stockqa_release_tests --revision "$S6_REVISION" --evidence-dir "$RUNNER_TEMP/stockqa-s6"
@@ -195,5 +201,35 @@ jobs:
     name: Release verified ${{ needs.release_check.outputs.key }}
     needs: [release_check, offline]
     runs-on: ubuntu-latest
+    env:
+      S6_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.S6_REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: stockqa-offline-Linux
+          path: ${{ runner.temp }}/evidence/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: stockqa-offline-Windows
+          path: ${{ runner.temp }}/evidence/windows
+      - name: Verify dual-platform AT-12 coverage
+        shell: bash
+        run: |
+          python -B -m tools.anti_trick_gate_spec coverage \
+            --revision "$S6_REVISION" \
+            --repo-root . \
+            --policy tests/contract/test_policy.json \
+            --platform linux \
+            --platform windows \
+            "$RUNNER_TEMP/evidence/linux/inventory.json" \
+            "$RUNNER_TEMP/evidence/linux/execution.json" \
+            "$RUNNER_TEMP/evidence/windows/inventory.json" \
+            "$RUNNER_TEMP/evidence/windows/execution.json"
       - run: echo 'All required release jobs succeeded.'

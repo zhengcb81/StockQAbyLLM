@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -26,6 +27,7 @@ from src.storage.work_checkpoint_query import read_verified_checkpoint
 from src.storage.work_schema_base import SCHEMA_VERSION
 from src.storage.work_schema_program import verify_work_ledger_layout
 from src.utils import quick_scan_external_journal
+from src.utils.logger import get_package_logger, log_caught_failure
 from src.utils.quick_scan_external_continuation import (
     validate_tables as validate_continuation_tables,
 )
@@ -38,6 +40,8 @@ from src.utils.quick_scan_result_outbox import (
     delivery_key,
     validate_exchange_package,
 )
+
+_logger = get_package_logger(__name__)
 
 
 def verify_work_ledger_records(
@@ -222,6 +226,14 @@ def audit_work_ledger_isolated(
     try:
         verify_work_ledger_layout(connection, schema_version=version)
     except Exception as error:
+        log_caught_failure(
+            _logger,
+            error,
+            logging.WARNING,
+            "台账结构校验异常 user_version=%s (%s)",
+            version,
+            type(error).__name__,
+        )
         record_issue("sqlite_master", f"user_version={version}", error)
         return {
             "ok": False,
@@ -243,6 +255,14 @@ def audit_work_ledger_isolated(
         try:
             validator(connection)
         except Exception as error:
+            log_caught_failure(
+                _logger,
+                error,
+                logging.WARNING,
+                "台账表级校验异常 table=%s (%s)",
+                table,
+                type(error).__name__,
+            )
             record_issue(table, "*", error)
 
     def check_rows(table: str, sql: str, key_fn, validator) -> None:
@@ -250,6 +270,14 @@ def audit_work_ledger_isolated(
             try:
                 validator(row)
             except Exception as error:
+                log_caught_failure(
+                    _logger,
+                    error,
+                    logging.WARNING,
+                    "台账行级校验异常 table=%s (%s)",
+                    table,
+                    type(error).__name__,
+                )
                 record_issue(table, str(key_fn(row)), error)
 
     if version >= 22:

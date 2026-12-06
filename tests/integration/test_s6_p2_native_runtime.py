@@ -42,6 +42,7 @@ def invoke(root, command, *, body=None, reference=None, projection=None):
         PYTHONPATH=str(ROOT),
         PYTHONDONTWRITEBYTECODE="1",
         PYTHONUTF8="1",
+        STOCKQA_LOG_DIR=str(root / "logs"),
         RESEARCH_FEEDBACK_DIR=str(root / "inbox"),
         RESEARCH_FEEDBACK_RUN_ID="s6-stockqa-original-run",
         RESEARCH_FEEDBACK_ATTEMPT_ID="original-attempt",

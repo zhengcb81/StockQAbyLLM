@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Mapping
 from contextlib import suppress
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -15,13 +16,14 @@ from src.storage.atomic_output import atomic_write_bytes
 from src.utils._execution_file_lock import owner_file_lock
 
 OWNER = "stockqa"
-DEFAULT_INBOX = Path(__file__).resolve().parents[2] / "logs" / ".feedback" / "observations"
-DEFAULT_LOG_DIR = Path("logs")
+_DEPLOY_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_INBOX = _DEPLOY_ROOT / "logs" / ".feedback" / "observations"
+DEFAULT_LOG_DIR = _DEPLOY_ROOT / "logs"
 RECEIPT_MESSAGE = "execution_failure_receipt"
 PHASE_MESSAGE = "execution_phase"
 _ID = re.compile(r"[A-Za-z0-9_.:/@-]{1,200}")
 _EVIDENCE = re.compile(r"stockqa-invocation/1/([0-9a-f]{32})")
-_LOG_NAME = re.compile(r"stock_qa_\d{8}\.log(?:\.1)?")
+_LOG_NAME = re.compile(r"stock_qa_\d{8}\.log(?:\.\d+)?")
 
 
 _CREDENTIAL_VALUE = r"""(?:"[^"\r\n]*"?|'[^'\r\n]*'?|[^\s,;"'&]+)"""
@@ -32,32 +34,65 @@ _AUTH_HEADER = r"""(?im)(\b(?:proxy[-_])?authorization["']?[ \t]*[:=][ \t]*)"""
 # original spacing and escaped representation.
 _AUTH_NEWLINE = r"(?:\r?\n|(?:\\r)?\\n)"
 _AUTH_INDENT = r"(?:[ \t]|\\t)"
+_AUTH_FOLD_SEP = rf"(?:{_AUTH_NEWLINE}{_AUTH_INDENT}+)"
+_AUTH_SCHEME = r"(?:bearer|basic|token|digest|apikey|api-key)"
 _AUTH_END = rf"""(?=[ \t]*(?:\r?$|{_AUTH_NEWLINE}|["']))"""
 _AUTH_FOLD = rf"(?:[ \t]*{_AUTH_NEWLINE}{_AUTH_INDENT}+{FOLDED_AUTH_VALUE.pattern}{_AUTH_END})"
 _REDACTION_PATTERNS = (
     (
         re.compile(
-            _AUTH_HEADER + rf"(?:bearer|basic)[ \t]+{FOLDED_AUTH_VALUE.pattern}" + rf"{_AUTH_FOLD}+"
+            _AUTH_HEADER + rf"{_AUTH_SCHEME}[ \t]+{FOLDED_AUTH_VALUE.pattern}" + rf"{_AUTH_FOLD}+"
         ),
         r"\1***",
     ),
     (
         re.compile(
             _AUTH_HEADER
-            + rf"(?:(?:bearer|basic)[ \t]*{_AUTH_NEWLINE}{_AUTH_INDENT}*{FOLDED_AUTH_VALUE.pattern}"
+            + rf"{_AUTH_FOLD_SEP}{_AUTH_SCHEME}[ \t]+{FOLDED_AUTH_VALUE.pattern}"
             + rf"{_AUTH_END}{_AUTH_FOLD}*"
-            + rf"|(?:(?:bearer|basic)[ \t]+)?{_CREDENTIAL_VALUE})"
         ),
+        r"\1***",
+    ),
+    (
+        re.compile(
+            _AUTH_HEADER
+            + rf"(?:{_AUTH_SCHEME}[ \t]*{_AUTH_NEWLINE}{_AUTH_INDENT}*{FOLDED_AUTH_VALUE.pattern}"
+            + rf"{_AUTH_END}{_AUTH_FOLD}*"
+            + rf"|(?:{_AUTH_SCHEME}[ \t]+)?{_CREDENTIAL_VALUE})"
+        ),
+        r"\1***",
+    ),
+    (
+        re.compile(r"""(?im)(\b(?:set-)?cookie["']?[ \t]*[:=][ \t]*)[^\r\n"']+"""),
         r"\1***",
     ),
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{6,}"), "sk-***"),
     (re.compile(r"(?<![\w])(?:gh[pousr]_|AIza|tvly-)[A-Za-z0-9_-]{6,}"), "***"),
-    (re.compile(r"(?i)\b(?:bearer|basic)[ \t:=]+[A-Za-z0-9._~+/\-=]{6,}"), "***"),
-    (re.compile(r"(?i)(https?://)[^/@\s\"'<>]+@"), r"\1***@"),
     (
         re.compile(
-            r"""(?i)(\b(?:api[_-]?key|(?:access[_-]?|refresh[_-]?)?token|"""
-            r"""(?:client[_-]?)?secret|password)["']?[ \t]*[=:][ \t]*)""" + _CREDENTIAL_VALUE
+            rf"(?i)\bbearer(?:[ \t:=]+|[ \t]*{_AUTH_NEWLINE}{_AUTH_INDENT}+)"
+            r"[A-Za-z0-9._~+/\-=]{6,}"
+        ),
+        "***",
+    ),
+    (
+        re.compile(
+            rf"(?i)\bbasic(?:[ \t:=]+|[ \t]*{_AUTH_NEWLINE}{_AUTH_INDENT}+)"
+            r"(?=[A-Za-z0-9._~+/\-=]*[0-9+/=_\-]|[A-Za-z0-9._~+/\-=]{16,})"
+            r"[A-Za-z0-9._~+/\-=]{6,}"
+        ),
+        "***",
+    ),
+    (
+        re.compile(r"""(?i)((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}://)[^/@\s"'<>]+@"""),
+        r"\1***@",
+    ),
+    (
+        re.compile(
+            r"""(?i)(\b(?:[A-Za-z0-9_-]*?[_-])?(?:api[_-]?key|"""
+            r"""(?:access[_-]?|refresh[_-]?|auth[_-]?)?token|"""
+            r"""(?:client[_-]?|api[_-]?)?secret|password|passwd)\b"""
+            r"""["']?[ \t]*[=:][ \t]*)""" + _CREDENTIAL_VALUE
         ),
         r"\1***",
     ),
@@ -140,6 +175,27 @@ def _bytes(value):
     )
 
 
+def resolve_log_dir(
+    log_dir: Path | str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> Path:
+    """Resolve an explicit log root, STOCKQA_LOG_DIR env override, or deployment dir."""
+    if log_dir is not None:
+        return Path(log_dir)
+    source = os.environ if env is None else env
+    configured = source.get("STOCKQA_LOG_DIR")
+    if configured:
+        return Path(configured)
+    return DEFAULT_LOG_DIR
+
+
+def resolve_fallback_log_dir(env: Mapping[str, str] | None = None) -> Path | None:
+    """Resolve optional secondary diagnostic log dir for dual-readonly failover."""
+    source = os.environ if env is None else env
+    configured = source.get("STOCKQA_FALLBACK_LOG_DIR")
+    return Path(configured) if configured else None
+
+
 def inbox(env):
     return Path(env.get("RESEARCH_FEEDBACK_DIR") or DEFAULT_INBOX)
 
@@ -210,6 +266,8 @@ def write_observations(path, rows):
                 # Preserve old partial bytes without swallowing the next complete record.
                 stream.write(b"\n")
         stream.write("".join(payload).encode("utf8"))
+        stream.flush()
+        os.fsync(stream.fileno())
 
 
 def _public_id(value):
@@ -443,9 +501,14 @@ def read_execution(observation, env, *, observation_dir: Path | None = None, log
     if token is None:
         return None
     directories = observation_read_dirs(env, observation_dir=observation_dir)
+    log_candidates = (
+        ()
+        if observation_dir is not None and log_dir is None
+        else _log_receipts(resolve_log_dir(log_dir, env), evidence)
+    )
     for candidates in (
         _native_receipts(directories, token[1]),
-        _log_receipts(log_dir or DEFAULT_LOG_DIR, evidence),
+        log_candidates,
     ):
         for receipt in candidates:
             native = receipt["observation"]
@@ -477,7 +540,7 @@ def runtime_history(run_id, attempt_id, env, *, observation_dir=None, log_dir=No
     if not _public_id(run_id) or not _public_id(attempt_id):
         raise ValueError("invalid runtime identity")
     directories = observation_read_dirs(env, observation_dir=observation_dir)
-    log_dir = log_dir or DEFAULT_LOG_DIR
+    log_dir = resolve_log_dir(log_dir, env)
     failures: dict[str, dict] = {}
     # An original secret-shaped ID and its safe reference must address both
     # original and newly published records, including a historical log-only copy.

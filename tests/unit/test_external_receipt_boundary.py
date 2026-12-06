@@ -1,9 +1,15 @@
 """Regression for a paid response reaching the actual durable receipt validator."""
 
+import json
 import unittest
+from decimal import Decimal
+from unittest.mock import Mock
+
+import pytest
 
 from src.config.quick_scan_external_values import validate_external_receipt as _receipt
 from src.providers import external_search_parsers as parser
+from tests.unit.test_external_search_provider import _permit, _provider, _response
 
 
 class ReceiptBoundary(unittest.TestCase):
@@ -88,15 +94,6 @@ class ReceiptBoundary(unittest.TestCase):
         )
         self.assertEqual(value["entries"], [])
         self.assertEqual(value["provider_result_count"], 2)
-
-
-import json
-from decimal import Decimal
-from unittest.mock import Mock
-
-import pytest
-
-from tests.unit.test_external_search_provider import _permit, _provider, _response
 
 
 @pytest.mark.parametrize("all_unsafe", [False, True])

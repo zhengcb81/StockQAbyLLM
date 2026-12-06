@@ -9,6 +9,7 @@ Q05（LLM-08）内容边界：所有处理器经过 :class:`ContentBoundaryForma
 """
 
 import argparse
+import errno
 import hashlib
 import json
 import logging
@@ -40,6 +41,8 @@ from src.utils.execution_feedback import (
     execution_references,
     public_coordinate,
     redact_diagnostic_content,
+    resolve_fallback_log_dir,
+    resolve_log_dir,
     warn_feedback_unavailable,
 )
 
@@ -227,7 +230,7 @@ def record_execution_failure(
         else:
             diagnostic = build_failure_diagnostic(error, stage=stage, references=references)
     except Exception:
-        _tracking_incomplete()
+        warn_feedback_unavailable("execution failure tracking incomplete")
         diagnostic = {
             "error_type": type(error).__name__,
             "root_type": type(error).__name__,
@@ -249,7 +252,7 @@ def record_execution_failure(
                 extra={"_stockqa_structural_failure": True},
             )
         except Exception:
-            _tracking_incomplete()
+            warn_feedback_unavailable("execution failure tracking incomplete")
     try:
         if context and explains_invocation:
             context["has_failure"] = True
@@ -258,7 +261,7 @@ def record_execution_failure(
             diagnostic, context=feedback_context, fallback=_log_failure_receipt
         )
     except Exception:
-        _tracking_incomplete()
+        warn_feedback_unavailable("execution failure tracking incomplete")
     return diagnostic
 
 
@@ -274,7 +277,7 @@ def log_caught_failure(logger, error, level, message, *args):
         safe = sanitize_log_text(message % safe_args if safe_args else message)
         logger.log(level, "%s", safe, stacklevel=2)
     except Exception:
-        _tracking_incomplete()
+        warn_feedback_unavailable("execution failure tracking incomplete")
 
 
 def _log_failure_receipt(receipt):
@@ -302,7 +305,7 @@ def record_execution_phase(stage, *, references=None, exit_code=None):
         )
         _log_execution_record(PHASE_MESSAGE, phase, logging.INFO)
     except Exception:
-        _tracking_incomplete()
+        warn_feedback_unavailable("execution failure tracking incomplete")
 
 
 def observe_arguments(parser, argv=None):
@@ -345,7 +348,7 @@ def observe_arguments(parser, argv=None):
         context["options"] = shapes
         _begin_cli()
     except Exception:
-        _tracking_incomplete()
+        warn_feedback_unavailable("execution failure tracking incomplete")
 
 
 def _begin_cli(*, include_control=False, failed=False):
@@ -438,6 +441,17 @@ def native_cli_exit(command):
         return 1
 
 
+def cli_bootstrap(
+    command: Any, *, entry_file: str | None = None, feedback_control: bool = False
+) -> int:
+    """Unified pre-import diagnostic bootstrap for published commands and __main__ entrypoints."""
+    return int(
+        native_cli_exit(
+            observed_command(command, feedback_control=feedback_control, entry_file=entry_file)
+        )
+    )
+
+
 # 日志目录
 LOG_DIR = DEFAULT_LOG_DIR
 _DAILY_LOG_MAX_BYTES = 2 * 1024 * 1024
@@ -518,7 +532,28 @@ def log_native_refusal(logger, code, returncode, stderr):
         )
         logger.error("%s exit_code=%d stderr=%s", code, returncode, tail)
     except Exception:
-        _tracking_incomplete()
+        warn_feedback_unavailable("execution failure tracking incomplete")
+
+
+PACKAGE_ROOT_LOGGER_NAME = "src"
+
+
+def _effective_log_dir() -> Path:
+    if LOG_DIR != DEFAULT_LOG_DIR:
+        return Path(LOG_DIR)
+    return resolve_log_dir()
+
+
+def _daily_log_filename() -> str:
+    return f"stock_qa_{datetime.now().strftime('%Y%m%d')}.log"
+
+
+def _is_transient_rollover_error(error: OSError) -> bool:
+    """Distinguish transient sharing/lock contention from permanent filesystem errors."""
+    winerr = getattr(error, "winerror", None)
+    if sys.platform == "win32":
+        return winerr in (5, 32, 33) or error.errno in (errno.EACCES, errno.EAGAIN)
+    return error.errno in (errno.EAGAIN, errno.EACCES, errno.EBUSY)
 
 
 class ContentBoundaryFormatter(logging.Formatter):
@@ -531,44 +566,262 @@ class ContentBoundaryFormatter(logging.Formatter):
         )
 
 
+class DurableRotatingSink:
+    """Cross-process locked rotating writer with os.fsync, deferred rollover, and recovery."""
+
+    def __init__(
+        self,
+        path: Path | None = None,
+        *,
+        max_bytes: int = _DAILY_LOG_MAX_BYTES,
+        backup_count: int = 5,
+        line_sep: str = "\n",
+        lock_timeout: float = 10.0,
+    ) -> None:
+        self._fixed_path = Path(path).absolute() if path is not None else None
+        self._max_bytes = max(1, int(max_bytes))
+        self._backup_count = max(1, int(backup_count))
+        self._line_sep = line_sep
+        self._line_sep_bytes = line_sep.encode("ascii")
+        self._lock_timeout = max(2.0, float(lock_timeout))
+        self._warned_permanent: set[tuple[str, str, int | None]] = set()
+
+    @staticmethod
+    def _archive_path(active: Path, index: int) -> Path:
+        return active.with_name(f"{active.name}.{index}")
+
+    @staticmethod
+    def _staging_path(active: Path) -> Path:
+        return active.with_name(f"{active.name}.rotating")
+
+    @staticmethod
+    def _lock_path(active: Path) -> Path:
+        return active.with_name(f"{active.name}.lock")
+
+    def _candidate_paths(self) -> list[Path]:
+        if self._fixed_path is not None:
+            return [self._fixed_path]
+        filename = _daily_log_filename()
+        primary = _effective_log_dir().absolute() / filename
+        candidates = [primary]
+        fallback_dir = resolve_fallback_log_dir()
+        if fallback_dir is not None:
+            fallback = fallback_dir.absolute() / filename
+            if fallback != primary:
+                candidates.append(fallback)
+        return candidates
+
+    def _warn_permanent_once(self, target: Path, error: OSError) -> None:
+        key = (str(target.parent), type(error).__name__, error.errno)
+        if key not in self._warned_permanent:
+            self._warned_permanent.add(key)
+            warn_feedback_unavailable("logging tracking incomplete")
+
+    def _shift_archives(self, active: Path, staging: Path) -> None:
+        for idx in range(self._backup_count - 1, 0, -1):
+            src = self._archive_path(active, idx)
+            dst = self._archive_path(active, idx + 1)
+            if src.exists():
+                os.replace(str(src), str(dst))
+        os.replace(str(staging), str(self._archive_path(active, 1)))
+
+    def _maybe_rotate(self, active: Path, incoming_bytes: int) -> None:
+        staging = self._staging_path(active)
+        if staging.exists():
+            try:
+                self._shift_archives(active, staging)
+            except OSError as error:
+                if _is_transient_rollover_error(error):
+                    return
+                raise
+        try:
+            current = active.lstat()
+        except FileNotFoundError:
+            return
+        if not (
+            stat.S_ISREG(current.st_mode)
+            and current.st_size > 0
+            and current.st_size + incoming_bytes > self._max_bytes
+        ):
+            return
+        try:
+            os.replace(str(active), str(staging))
+        except OSError as error:
+            if _is_transient_rollover_error(error):
+                # Reader holds a Windows shared read lock: keep both files and append.
+                return
+            raise
+        try:
+            self._shift_archives(active, staging)
+        except OSError as error:
+            if _is_transient_rollover_error(error):
+                with suppress(OSError):
+                    if not active.exists() and staging.exists():
+                        os.replace(str(staging), str(active))
+                return
+            raise
+
+    def _append_to_path(self, active: Path, body: bytes) -> None:
+        active.parent.mkdir(parents=True, exist_ok=True)
+        with owner_file_lock(self._lock_path(active), timeout=self._lock_timeout):
+            self._maybe_rotate(active, len(body))
+            with active.open("a+b") as sink:
+                if sink.seek(0, os.SEEK_END):
+                    sink.seek(-1, os.SEEK_END)
+                    if sink.read(1) != b"\n":
+                        sink.write(self._line_sep_bytes)
+                sink.write(body)
+                sink.flush()
+                os.fsync(sink.fileno())
+
+    def probe(self) -> bool:
+        """Verify at least one candidate log path is writable; create empty file if absent."""
+        last_error: tuple[Path, OSError] | None = None
+        for active in self._candidate_paths():
+            try:
+                active.parent.mkdir(parents=True, exist_ok=True)
+                with owner_file_lock(self._lock_path(active), timeout=self._lock_timeout):
+                    with active.open("ab"):
+                        pass
+                self._warned_permanent.clear()
+                return True
+            except (OSError, ValueError) as error:
+                if isinstance(error, OSError):
+                    last_error = (active, error)
+                else:
+                    last_error = (active, OSError(str(error)))
+        if last_error is not None:
+            self._warn_permanent_once(last_error[0], last_error[1])
+        return False
+
+    def write_text(self, text: str) -> bool:
+        body = (text + "\n").replace("\n", self._line_sep).encode("utf-8")
+        last_error: tuple[Path, OSError] | None = None
+        for active in self._candidate_paths():
+            try:
+                self._append_to_path(active, body)
+                self._warned_permanent.clear()
+                return True
+            except OSError as error:
+                last_error = (active, error)
+        if last_error is not None:
+            self._warn_permanent_once(last_error[0], last_error[1])
+        return False
+
+    def write_json_record(self, payload: dict[str, Any]) -> bool:
+        """Redact and durably append one JSONL object with fsync and safe rotation."""
+        raw = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        safe = redact_diagnostic_content(raw)
+        return self.write_text(safe)
+
+
 class _DailyFileHandler(logging.Handler):
-    """Keep the active log and one recent segment for each existing log date."""
+    """Keep the active daily log and rotated segments with fsync and deferred rollover."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(
+        self,
+        path: Path | None = None,
+        *,
+        max_bytes: int = _DAILY_LOG_MAX_BYTES,
+        backup_count: int = 5,
+        probe: bool = True,
+    ) -> None:
         super().__init__()
-        self._active = path.absolute()
-        self._archive = self._active.with_suffix(".log.1")
-        self._lock = self._active.with_suffix(".log.lock")
-        # Detect an unavailable sink at setup so get_logger keeps its console fallback.
-        with owner_file_lock(self._lock), self._active.open("ab"):
-            pass
-
-    def _rotate(self, incoming_bytes: int) -> None:
-        # An external reader or an unavailable archive can prevent the
-        # atomic replace. Keep both files, append if possible, and retry.
-        with suppress(OSError):
-            current = self._active.lstat()
-            if (
-                stat.S_ISREG(current.st_mode)
-                and current.st_size
-                and current.st_size + incoming_bytes > _DAILY_LOG_MAX_BYTES
-            ):
-                self._active.replace(self._archive)
+        self._sink = DurableRotatingSink(
+            path=path,
+            max_bytes=max_bytes,
+            backup_count=backup_count,
+            line_sep=os.linesep,
+        )
+        if probe and not self._sink.probe():
+            raise OSError("daily log sink unavailable")
 
     def emit(self, record: logging.LogRecord) -> None:
+        if record.__dict__.get("_stockqa_no_file"):
+            return
         try:
-            body = (self.format(record) + "\n").replace("\n", os.linesep).encode("utf-8")
-            with owner_file_lock(self._lock):
-                self._rotate(len(body))
-                with self._active.open("a+b") as sink:
-                    if sink.seek(0, os.SEEK_END):
-                        sink.seek(-1, os.SEEK_END)
-                        if sink.read(1) != b"\n":
-                            sink.write(os.linesep.encode("ascii"))
-                    sink.write(body)
+            rendered = self.format(record)
+            self._sink.write_text(rendered)
         except Exception:
             # Logging's default error handler can echo the original, unredacted record.
             warn_feedback_unavailable("logging tracking incomplete")
+
+
+class _DynamicStderrHandler(logging.Handler):
+    """Emit redacted logs to the active sys.stderr without caching a stale stream."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.__dict__.get("_stockqa_structural_failure") or record.__dict__.get(
+            "_stockqa_no_console"
+        ):
+            return
+        stream = sys.stderr
+        if stream is None:
+            return
+        try:
+            rendered = self.format(record)
+            stream.write(rendered + "\n")
+            stream.flush()
+        except Exception:
+            warn_feedback_unavailable("logging tracking incomplete")
+
+
+class _MarkRecordFilter(logging.Filter):
+    """Annotate child records without detaching propagation from the package root logger."""
+
+    def __init__(self, *, no_console: bool = False, no_file: bool = False) -> None:
+        super().__init__()
+        self._no_console = no_console
+        self._no_file = no_file
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if self._no_console:
+            record._stockqa_no_console = True
+        if self._no_file:
+            record._stockqa_no_file = True
+        return True
+
+
+def _build_formatters() -> tuple[ContentBoundaryFormatter, ContentBoundaryFormatter]:
+    file_formatter = ContentBoundaryFormatter(
+        fmt="%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+    console_formatter = ContentBoundaryFormatter(
+        fmt="%(levelname)s - %(message)s", datefmt="%H:%M:%S"
+    )
+    return file_formatter, console_formatter
+
+
+def configure_package_root_logger() -> logging.Logger:
+    """Bind the unified 'src' package root logger without blocking propagation or doing import I/O."""
+    root = logging.getLogger(PACKAGE_ROOT_LOGGER_NAME)
+    if any(getattr(h, "_stockqa_package_root", False) for h in root.handlers):
+        return root
+    root.setLevel(logging.DEBUG)
+    file_formatter, console_formatter = _build_formatters()
+
+    file_handler = _DailyFileHandler(path=None, probe=False)
+    file_handler.setLevel(logging.DEBUG)
+    file_handler.setFormatter(file_formatter)
+    setattr(file_handler, "_stockqa_package_root", True)
+    root.addHandler(file_handler)
+
+    console_handler = _DynamicStderrHandler()
+    console_handler.setLevel(logging.DEBUG)
+    console_handler.setFormatter(console_formatter)
+    setattr(console_handler, "_stockqa_package_root", True)
+    root.addHandler(console_handler)
+    return root
+
+
+def get_package_logger(name: str, *, level: int = logging.INFO) -> logging.Logger:
+    """Return a module logger bridged through the unified package root logger."""
+    configure_package_root_logger()
+    logger = logging.getLogger(name)
+    if logger.level == logging.NOTSET:
+        logger.setLevel(level)
+    return logger
 
 
 def get_logger(
@@ -595,52 +848,43 @@ def get_logger(
         >>> logger.info("处理开始")
         >>> logger.error("处理失败")
     """
-    # 如果启用详细模式，设置为 DEBUG 级别
     if verbose:
         level = logging.DEBUG
 
-    # 创建或获取日志记录器
+    configure_package_root_logger()
     logger = logging.getLogger(name)
 
-    # 如果已经配置过，直接返回
+    if name == PACKAGE_ROOT_LOGGER_NAME or name.startswith(PACKAGE_ROOT_LOGGER_NAME + "."):
+        if name != PACKAGE_ROOT_LOGGER_NAME:
+            logger.setLevel(level)
+            if not log_to_console or not log_to_file:
+                logger.addFilter(
+                    _MarkRecordFilter(
+                        no_console=not log_to_console,
+                        no_file=not log_to_file,
+                    )
+                )
+        return logger
+
     if logger.handlers:
         return logger
 
     logger.setLevel(level)
-    logger.propagate = False  # 不传播到父日志记录器
+    file_formatter, console_formatter = _build_formatters()
 
-    # 定义日志格式（Q05：文件与控制台均经过内容边界 formatter）
-    file_formatter = ContentBoundaryFormatter(
-        fmt="%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-    )
-
-    console_formatter = ContentBoundaryFormatter(
-        fmt="%(levelname)s - %(message)s", datefmt="%H:%M:%S"
-    )
-
-    # 添加文件处理器
     file_unavailable = False
     if log_to_file:
         try:
-            LOG_DIR.mkdir(parents=True, exist_ok=True)
-            log_file = LOG_DIR / f"stock_qa_{datetime.now().strftime('%Y%m%d')}.log"
-            file_handler = _DailyFileHandler(log_file)
+            file_handler = _DailyFileHandler(path=None, probe=True)
             file_handler.setLevel(level)
             file_handler.setFormatter(file_formatter)
             logger.addHandler(file_handler)
         except (OSError, ValueError):
             file_unavailable = True
-            warn_feedback_unavailable("logging tracking incomplete")
 
-    # 添加控制台处理器
-    console_stream = sys.stderr
-    if (log_to_console or file_unavailable) and console_stream is not None:
-        console_handler = logging.StreamHandler(console_stream)
+    if log_to_console or file_unavailable:
+        console_handler = _DynamicStderrHandler()
         console_handler.setLevel(level)
-        console_handler.addFilter(
-            lambda record: not record.__dict__.get("_stockqa_structural_failure")
-        )
         console_handler.setFormatter(console_formatter)
         logger.addHandler(console_handler)
 
@@ -668,3 +912,6 @@ def close_logger(logger: logging.Logger) -> None:
     for handler in logger.handlers[:]:
         handler.close()
         logger.removeHandler(handler)
+
+
+configure_package_root_logger()

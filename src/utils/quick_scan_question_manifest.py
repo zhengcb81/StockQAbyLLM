@@ -371,9 +371,7 @@ def plan_manifest_dispatch(
         if generation != base_generation:
             generation_by_question[question_id] = generation
         if work_item_id is not None:
-            bound_row = next(
-                row for row in rows_by_id[question_id] if row["work_item_id"] == work_item_id
-            )
+            next(row for row in rows_by_id[question_id] if row["work_item_id"] == work_item_id)
             routing_fingerprint_by_question[question_id] = store.get_item(work_item_id)[
                 "routing_fingerprint"
             ]

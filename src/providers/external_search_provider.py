@@ -11,7 +11,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import logging
 import os
 import re
 import time
@@ -19,7 +18,6 @@ from typing import Any
 
 from src.config.quick_scan_search_policy import (
     EXECUTION_POLICY_IDS,
-    EXECUTION_POLICY_SCHEMA_ID,
     EXTERNAL_ENDPOINTS,
     SearchPolicy,
     admit_search_route,
@@ -41,6 +39,7 @@ from src.providers.external_search_parsers import (
     unwrap_json_text,
 )
 from src.utils.http_client import http_client_manager
+from src.utils.logger import get_package_logger
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import QuickScanSendAttempt
 
@@ -68,7 +67,7 @@ class ExternalSearchTransportError(RuntimeError):
         super().__init__("external retrieval transport failed")
 
 
-_LOGGER = logging.getLogger(__name__)
+_LOGGER = get_package_logger(__name__)
 # Brave Web Search wire capabilities, not plan admission rules.
 # https://api-dashboard.search.brave.com/openapi.json (SearchCountry / SearchLanguage)
 _BRAVE_COUNTRIES = frozenset(

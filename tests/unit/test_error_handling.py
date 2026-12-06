@@ -3,8 +3,6 @@
 该模块测试各种错误场景和边界情况。
 """
 
-from pathlib import Path
-
 import pytest
 
 from src.config.config_manager import ConfigManager
@@ -13,7 +11,6 @@ from src.core.exceptions import (
     EmptyConfigError,
     ProcessingError,
     ProjectFileNotFoundError,
-    ValidationError,
 )
 from src.core.models import Question
 from src.services.answer_generator import AnswerGenerator

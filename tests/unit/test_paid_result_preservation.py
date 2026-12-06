@@ -6,6 +6,8 @@ from src.utils.quick_scan_refresh_admission import (
     AdmissionRejected,
     RefreshAdmissionService,
 )
+from tests.unit.test_shared_company_entry import configured as configured
+from tests.unit.test_shared_company_routes import coordinator_ports as coordinator_ports
 
 
 @pytest.mark.parametrize("changed_field", ["budget_raw", "config_raw"])
@@ -75,9 +77,6 @@ def test_received_scope_preserves_paid_member_while_other_registered_work_is_una
     service.store.list_attempts = lambda wid: []
     with pytest.raises(AdmissionRejected, match="original_response_required"):
         service._assert_received_response_scope(record)
-
-
-from tests.unit.test_shared_company_routes import coordinator_ports
 
 
 def test_paid_partial_publication_keeps_original_task_scope_and_reports_remaining(
@@ -241,9 +240,6 @@ def test_old_exposure_control_is_not_reauthorized_when_preserving_original_task(
     projection.recovery_only = False
     with pytest.raises(ValueError, match="expired today"):
         service._validate_task()
-
-
-from tests.unit.test_shared_company_entry import configured
 
 
 def test_paid_shared_config_ignores_today_boards_limits_and_unrelated_fields(configured):
@@ -426,7 +422,6 @@ def test_unknown_only_recovery_binds_original_route_without_execution_routes(
     """A recovery route is identity for inspection, not a sendable route."""
     from types import MappingProxyType, SimpleNamespace
 
-    from src.core.models import Question
     from src.providers.llm_client import LLMClient
     from src.utils import quick_scan_owner_research as owner_research
     from src.utils.quick_scan_result_outbox import canonical_sha256

@@ -1,6 +1,5 @@
 """Synthetic provider contract tests; not real identity, financial gold or live API evidence."""
 
-import hashlib
 import json
 from dataclasses import FrozenInstanceError
 from unittest.mock import Mock

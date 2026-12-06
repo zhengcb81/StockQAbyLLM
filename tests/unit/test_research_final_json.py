@@ -6,14 +6,10 @@ from src.providers.llm_research_client import (
     ResearchChatSession,
     ResearchResponseValidationError,
 )
-from tests.unit.test_llm_research_client import (
-    TOOLS,
-    budget,
-    client,
-    deny_network,
-    response,
-    transport,
-)
+from tests.unit.test_llm_research_client import TOOLS, budget, client
+from tests.unit.test_llm_research_client import deny_network as deny_network
+from tests.unit.test_llm_research_client import response
+from tests.unit.test_llm_research_client import transport as transport
 
 
 def test_explicit_final_json_omits_function_controls_but_keeps_metering(tmp_path, transport):

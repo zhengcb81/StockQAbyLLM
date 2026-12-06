@@ -28,8 +28,8 @@ from tests.unit.test_quick_scan_question_pack_transport import (
     SYSTEM,
     _bindings,
     _response,
-    pack,
 )
+from tests.unit.test_quick_scan_question_pack_transport import pack as pack
 
 
 def body(qid, *, scored=False):

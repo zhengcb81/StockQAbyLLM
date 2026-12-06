@@ -3,7 +3,6 @@
 No claim of real owner consent; source namespace and all actual ledgers readonly.
 """
 
-import copy
 import hashlib
 import json
 import os

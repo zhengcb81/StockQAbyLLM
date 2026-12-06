@@ -10,7 +10,7 @@ import pytest
 from src.utils.quick_scan_shared_company import _bound_board, read_shared_company_config
 
 
-@pytest.fixture
+@pytest.fixture(name="configured")
 def configured(tmp_path):
     config = {"schema_version": "1.0.0", "state_root": str(tmp_path / "state")}
     for key in ("iqs_root", "company_agent_root", "runtime_bridge_root"):
@@ -540,10 +540,13 @@ def test_partial_export_is_not_published_and_resumes_original_checkpoint(
         session_output_tokens_including_reasoning=48000,
         company_wall_seconds=900,
     )
-    canonical = lambda v: json.dumps(v, sort_keys=True, separators=(",", ":"))
-    digest = lambda v: hashlib.sha256(
-        v if isinstance(v, bytes) else canonical(v).encode()
-    ).hexdigest()
+
+    def canonical(v):
+        return json.dumps(v, sort_keys=True, separators=(",", ":"))
+
+    def digest(v):
+        return hashlib.sha256(v if isinstance(v, bytes) else canonical(v).encode()).hexdigest()
+
     monkeypatch.setitem(
         sys.modules,
         "iqs_company_agent_lab.canonical",

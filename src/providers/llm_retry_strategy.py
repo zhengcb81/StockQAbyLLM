@@ -6,8 +6,7 @@
 """
 
 import random
-import time
-from typing import Any, Callable, Tuple, TypeVar, cast
+from typing import TypeVar
 
 from src.config.settings import DEFAULT_RETRY_DELAY
 from src.utils.logger import get_logger

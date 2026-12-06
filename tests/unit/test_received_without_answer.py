@@ -1,8 +1,5 @@
 """Actual isolated SQLite: logical failure never rewrites physical success."""
 
-import copy
-from pathlib import Path
-
 import pytest
 
 from src.providers.llm_client import LLMClient

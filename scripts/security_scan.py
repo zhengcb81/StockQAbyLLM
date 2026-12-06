@@ -5,6 +5,22 @@ import subprocess
 import sys
 from importlib.util import find_spec
 from pathlib import Path
+from typing import Any
+
+try:
+    from src.utils.logger import cli_bootstrap
+except ModuleNotFoundError:
+
+    def cli_bootstrap(
+        command: Any, *, entry_file: str | None = None, feedback_control: bool = False
+    ) -> int:
+        _ = (entry_file, feedback_control)
+        try:
+            return int(command())
+        except Exception as error:
+            if sys.stderr is not None:
+                sys.stderr.write(f"StockQA command failed ({type(error).__name__})\n")
+            return 1
 
 
 def run_pip_audit(strict: bool = False, *, dry_run: bool = False, path: Path | None = None) -> int:
@@ -28,7 +44,7 @@ def run_pip_audit(strict: bool = False, *, dry_run: bool = False, path: Path | N
     return result.returncode
 
 
-def main() -> int:
+def _run_cli() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--strict", action="store_true", help="Fail on incomplete dependency collection."
@@ -43,5 +59,9 @@ def main() -> int:
     return run_pip_audit(strict=args.strict, dry_run=args.dry_run, path=args.path)
 
 
+def main() -> int:
+    return cli_bootstrap(_run_cli, entry_file="security_scan.py")
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

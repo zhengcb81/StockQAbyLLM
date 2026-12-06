@@ -30,12 +30,11 @@ from src.storage.sqlite_direct_recovery import (
 )
 
 from .logger import record_execution_failure
-from .quick_scan_delivery_seal import get_matching_sealed_delivery, seal_result_delivery
+from .quick_scan_delivery_seal import seal_result_delivery
 from .quick_scan_native_execution import prepare_original_execution
 from .quick_scan_owner_refresh import public_observation_reference
 from .quick_scan_refresh_admission import (
     AdmissionRejected,
-    RefreshAdmissionService,
     match_question,
 )
 from .quick_scan_refresh_batch import SPEC_FIELDS

@@ -1,7 +1,5 @@
 """Actual request-body controls over synthetic native work; no HTTP."""
 
-import copy
-
 import pytest
 
 from src.utils.quick_scan_work_transport import (

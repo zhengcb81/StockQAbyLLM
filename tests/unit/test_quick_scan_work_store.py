@@ -2876,7 +2876,7 @@ def test_jr2_target_direct_insert_must_match_current_head_atomically(tmp_path, f
     store, item, checkpoint, _ = _checkpointed_work_item(tmp_path)
     wid = item["work_item_id"]
     package = _c06_package_for_checkpoint(checkpoint)
-    ready = store.prepare_result_delivery(wid, package)
+    store.prepare_result_delivery(wid, package)
     target = {
         "component": "StockWiki",
         "namespace": "quick_scan",

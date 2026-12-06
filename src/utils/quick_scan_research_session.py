@@ -11,8 +11,8 @@ import contextvars
 from contextlib import contextmanager
 
 from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
-from src.storage.research_session_repo import encode_registration as _encode
 from src.storage.research_session_repo import (
+    encode_registration,
     guard_native_turn,
     read_session_attempt,
     read_task_attempt,
@@ -20,14 +20,17 @@ from src.storage.research_session_repo import (
 from src.storage.research_session_repo import record_native_turn as attach_turn
 from src.storage.research_session_repo import (
     register_native_session,
+    registration_sha256,
 )
-from src.storage.research_session_repo import registration_sha256 as _sha
 from src.storage.research_session_repo import reject_session as _fail
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine
 from src.storage.work_schema_program import validate_read_only_layout
 from src.storage.work_schema_research import (
     DDL_RESEARCH_SESSION as DDL_RESEARCH_SESSION,
 )
+
+_encode = encode_registration
+_sha = registration_sha256
 
 _ACTIVE: contextvars.ContextVar[tuple | None] = contextvars.ContextVar(
     "native_research_session", default=None

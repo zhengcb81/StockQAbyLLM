@@ -70,7 +70,7 @@ def _v2_context():
     return context
 
 
-@pytest.fixture
+@pytest.fixture(name="pack")
 def pack(tmp_path):
     clock = [1800000000.0]
     store = QuickScanWorkStore(tmp_path / "pack.sqlite", clock=lambda: clock[0])
@@ -160,7 +160,10 @@ def _bindings(pack, *, registrar=None, with_budget=True):
             )
         )
     if registrar is None:
-        registrar = lambda request: _owner_receipt(request, clock[0])
+
+        def registrar(request):
+            return _owner_receipt(request, clock[0])
+
     stack.enter_context(transport.bind_subject_dispatch_registrar(registrar))
     return stack
 

@@ -21,13 +21,10 @@ from src.utils.quick_scan_work_transport import (
 )
 from tests.unit.test_c06_subject_send import receipt as subject_receipt
 from tests.unit.test_c06_subject_send import v2
-from tests.unit.test_llm_research_client import (
-    TOOLS,
-    client,
-    deny_network,
-    response,
-    transport,
-)
+from tests.unit.test_llm_research_client import TOOLS, client
+from tests.unit.test_llm_research_client import deny_network as deny_network
+from tests.unit.test_llm_research_client import response
+from tests.unit.test_llm_research_client import transport as transport
 from tests.unit.test_quick_scan_budget import _policy
 from tests.unit.test_quick_scan_known_outcome import authority, immutable
 from tests.unit.test_w15_owner_refresh import _binding
@@ -57,11 +54,12 @@ def single(
     policy = _policy(model="mimo-v2.6-pro", max_cost=5, max_requests=6, max_cost_per_attempt=0.5)
     policy["routes"] = [policy["routes"][0]]
     policy["routes"][0].update(id="research", provider_config_ref="mimo")
-    resolver = lambda r: (
-        dict(actual_cost=0.001, pricing_ref="fixture-price-v1", source_ref="fixture-only")
-        if cost
-        else None
-    )
+
+    def resolver(r):
+        if not cost:
+            return None
+        return dict(actual_cost=0.001, pricing_ref="fixture-price-v1", source_ref="fixture-only")
+
     with bind_quick_scan_budget(store, policy, cost_resolver=resolver):
         owner = _binding(
             protocol="stockqa.owner_refresh_binding/2.0.0",
@@ -367,7 +365,7 @@ def test_native_singleton_caller_rehash_cannot_replace_original_read_proof(
 def test_rehashed_singleton_intent_cannot_replace_original_receipt_anchor(
     tmp_path, transport, monkeypatch, field
 ):
-    from src.utils.quick_scan_research_intent import _encode, _hash
+    from src.utils.quick_scan_research_intent import _hash
 
     store, clock, item, args, policy, _ = single(tmp_path, transport, monkeypatch)
     clock[0] += 121

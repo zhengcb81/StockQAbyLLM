@@ -178,17 +178,26 @@ def module_plan(base, explicit):
     changes = [p for p in diff(base) if not description(p)]
     if not changes:
         return []
+    policy = json.loads(Path(".github/scripts/module-tests.json").read_text(encoding="utf-8"))
+    roots = tuple(r.rstrip("/") + "/" for r in policy["roots"])
     if any(workflow_file(p) for p in changes):
         explicit = [*explicit, ".github/scripts/test_policy.py"]
         changes = [p for p in changes if not workflow_file(p) and p != "AGENTS.md"]
         if all(test_file(p) for p in changes):
-            nodes = [node for path in changes for node in changed_test_nodes(base, path)]
+            standalone_changes = [
+                p for p in changes if p.startswith(roots) or p == ".github/scripts/test_policy.py"
+            ]
+            nodes = [node for path in standalone_changes for node in changed_test_nodes(base, path)]
             return select([], tracked, [*explicit, *nodes])
-    policy = json.loads(Path(".github/scripts/module-tests.json").read_text(encoding="utf-8"))
-    roots = tuple(r.rstrip("/") + "/" for r in policy["roots"])
     auto = {p for p in tracked if p.startswith(roots)}
-    # Explicit consumer tests (and tests changed by the PR) may have their own root.
-    auto.update(p for p in changes if p in tracked and test_file(p))
+    # Keep auto-selected changed tests within standalone roots; external roots require S6-Tests:.
+    auto.update(
+        p
+        for p in changes
+        if p in tracked
+        and test_file(p)
+        and (p.startswith(roots) or p == ".github/scripts/test_policy.py")
+    )
     auto.update(n.split("::")[0] for n in explicit if n.split("::")[0] in tracked)
     picked = select(changes, auto, explicit)
     if not picked:

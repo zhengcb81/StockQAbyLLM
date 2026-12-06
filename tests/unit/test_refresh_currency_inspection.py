@@ -3,7 +3,6 @@
 import pytest
 
 from src.utils.quick_scan_refresh_inspect import inspect_refresh
-from src.utils.quick_scan_work_store import QuickScanWorkStore
 from tests.unit.test_quick_scan_budget import _policy
 from tests.unit.test_quick_scan_refresh_inspect import setup
 

@@ -4,7 +4,6 @@ import copy
 import json
 import logging
 import time
-from contextlib import nullcontext
 from unittest.mock import Mock
 
 import pytest
@@ -18,7 +17,7 @@ from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_owner_refresh import OwnerRefreshSession, routing_fingerprints
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from tests.unit.test_c06_question_pack_objects import body
-from tests.unit.test_qa_question_pack import Provider, engine, q, result
+from tests.unit.test_qa_question_pack import engine, q, result
 from tests.unit.test_quick_scan_question_pack_transport import (
     MANIFEST,
     QIDS,

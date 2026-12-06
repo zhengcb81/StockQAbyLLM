@@ -9,7 +9,7 @@ from pathlib import Path
 from src.utils._quick_scan_owner_io import deny_network, read_request
 from src.utils.logger import (
     ObservedArgumentParser,
-    native_cli_exit,
+    cli_bootstrap,
     observed_command,
     record_execution_failure,
 )
@@ -92,9 +92,11 @@ def main(argv: list[str] | None = None) -> int:
         reason = "settings_changed" if str(error) == "settings_changed" else "owner_policy_rejected"
         response = {"protocol": RESPONSE_PROTOCOL, "error_code": reason}
         code = 2
-    print(json.dumps({**response, "API_requests": 0, "network_calls": 0}, allow_nan=False))
+    sys.stdout.write(
+        json.dumps({**response, "API_requests": 0, "network_calls": 0}, allow_nan=False) + "\n"
+    )
     return code
 
 
 if __name__ == "__main__":
-    raise SystemExit(native_cli_exit(main))
+    raise SystemExit(cli_bootstrap(main))

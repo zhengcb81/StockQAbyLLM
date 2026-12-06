@@ -18,7 +18,7 @@ can only make the projection newer; ``evidence_ref`` always points at the
 native work item so a reviewer can re-read the same question.
 """
 
-import json
+import logging
 import os
 import sqlite3
 from pathlib import Path
@@ -30,6 +30,9 @@ from src.utils.execution_feedback import (
     warn_feedback_unavailable,
 )
 from src.utils.execution_feedback import write_observations as write_observations
+from src.utils.logger import get_package_logger, log_caught_failure
+
+_logger = get_package_logger(__name__)
 
 SCHEMA_VERSION = "feedback-observation/1"
 OWNER = "stockqa"
@@ -276,7 +279,10 @@ def _fb_response(connection, view, latest):
         return None, False, False
     try:
         return view.response_record(connection, row)["receipt"], True, True
-    except Exception:  # a corrupt receipt is an unknown outcome, not a no-answer
+    except Exception as error:  # a corrupt receipt is an unknown outcome, not a no-answer
+        log_caught_failure(
+            _logger, error, logging.WARNING, "响应回执不可读（%s）", type(error).__name__
+        )
         return None, True, False
 
 
@@ -315,7 +321,10 @@ def _fb_checkpoint(connection, view, work_item_id):
         return "not_usable"
     try:
         view.checkpoint_record(connection, row)
-    except Exception:  # corruption stays visible as a non-usable checkpoint
+    except Exception as error:  # corruption stays visible as a non-usable checkpoint
+        log_caught_failure(
+            _logger, error, logging.WARNING, "检查点记录损坏（%s）", type(error).__name__
+        )
         return "invalid"
     return "valid"
 
@@ -323,7 +332,10 @@ def _fb_checkpoint(connection, view, work_item_id):
 def _fb_delivery_state(view, work_item_id):
     try:
         row = view.get_result_delivery(work_item_id)
-    except Exception:  # the outbox projection is evidence, never a hard stop
+    except Exception as error:  # the outbox projection is evidence, never a hard stop
+        log_caught_failure(
+            _logger, error, logging.WARNING, "交付外发投影不可读（%s）", type(error).__name__
+        )
         return "unreadable"
     return None if row is None else row["state"]
 
@@ -580,7 +592,10 @@ def _fb_visible_output(view, latest, *, available):
         return "not_applicable"
     try:
         row = view.get_research_visible_output(latest["attempt_id"])
-    except Exception:  # a corrupt or ambiguous projection stays unreadable
+    except Exception as error:  # a corrupt or ambiguous projection stays unreadable
+        log_caught_failure(
+            _logger, error, logging.WARNING, "研究可见输出投影不可读（%s）", type(error).__name__
+        )
         return "unreadable"
     return "absent" if row is None else "present"
 
@@ -736,5 +751,5 @@ def emit_refresh_observation(result, request, ledger_path, *, environ=None):
             return native
         return rows
     except Exception:  # diagnostics are optional; the native contract is not
-        _tracking_incomplete()
+        warn_feedback_unavailable("feedback tracking incomplete")
         return []

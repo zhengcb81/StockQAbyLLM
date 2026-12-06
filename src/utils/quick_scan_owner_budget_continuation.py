@@ -638,7 +638,7 @@ def assert_payload(store, work_ids, payload, *, provider, protocol):
     ]
     if len(cells) != 1 or cells[0] not in control["cells"]:
         raise ValueError("owner_exposure_actual_payload_cell_mismatch")
-    cell, owner_policy = cells[0], snapshot.proof["owner_policy"]
+    owner_policy = snapshot.proof["owner_policy"]
     if (
         not isinstance(provider, str)
         or not provider.strip()

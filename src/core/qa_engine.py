@@ -459,6 +459,13 @@ class QAEngine:
                     try:
                         self.work_item_lifecycle.after_question_failed(lifecycle_handle, e)
                     except Exception as secondary:
+                        log_caught_failure(
+                            logger,
+                            secondary,
+                            logging.WARNING,
+                            "工作项失败收尾异常: %s",
+                            type(secondary).__name__,
+                        )
                         finalization = {
                             "work_state_finalization_failed": True,
                             "finalization_diagnostic": _failure_diagnostic(
@@ -673,6 +680,13 @@ class QAEngine:
                 if not isinstance(response, pack_result_type):
                     raise ValueError("invalid question-pack provider result contract")
             except Exception as error:
+                log_caught_failure(
+                    logger,
+                    error,
+                    logging.ERROR,
+                    "独立题包处理失败: %s",
+                    type(error).__name__,
+                )
                 for q in chunk:
                     processed += 1
                     res = QAResult(
@@ -895,6 +909,13 @@ class QAEngine:
                 if stage is not None and not isinstance(stage, str):
                     raise ValueError("invalid question-pack provider status contract")
             except Exception as error:
+                log_caught_failure(
+                    logger,
+                    error,
+                    logging.ERROR,
+                    "受管题包调用失败: %s",
+                    type(error).__name__,
+                )
                 for index, question, handle in members:
                     failed(index, question, handle, error)
                 return
@@ -964,6 +985,13 @@ class QAEngine:
                     if answer.metadata.get("search_status") == "unverified":
                         stopped_reason = stopped_reason or "search_unverified"
                 except Exception as error:
+                    log_caught_failure(
+                        logger,
+                        error,
+                        logging.ERROR,
+                        "题包成员结果落盘失败: %s",
+                        type(error).__name__,
+                    )
                     safe_member_failure = False
                     failed(
                         index,
@@ -989,6 +1017,13 @@ class QAEngine:
                     if prove_terminal(handles, member_failures) is not True:
                         raise ValueError("question_pack_terminal_proof_not_positive")
                 except Exception as proof_error:
+                    log_caught_failure(
+                        logger,
+                        proof_error,
+                        logging.WARNING,
+                        "题包终态证明校验失败: %s",
+                        type(proof_error).__name__,
+                    )
                     # A failed durable proof cannot authorize a later paid pack.
                     # Keep all future questions undispatched until the owner can
                     # reconcile this original physical response.
@@ -1040,7 +1075,14 @@ class QAEngine:
                     if stopped_reason is None and callable(skip_terminal):
                         try:
                             skipped_terminal = skip_terminal(question, handle) is True
-                        except Exception:
+                        except Exception as skip_error:
+                            log_caught_failure(
+                                logger,
+                                skip_error,
+                                logging.WARNING,
+                                "历史FAILED工作跳过校验失败: %s",
+                                type(skip_error).__name__,
+                            )
                             skipped_terminal = False
                     if not skipped_terminal:
                         stopped_reason = stopped_reason or "work_claim_refused"
@@ -1075,6 +1117,13 @@ class QAEngine:
                 if len(pending) == question_pack_size or key[2] == "security":
                     flush()
             except Exception as error:
+                log_caught_failure(
+                    logger,
+                    error,
+                    logging.ERROR,
+                    "题包准入失败: %s",
+                    type(error).__name__,
+                )
                 flush()
                 stopped_reason = stopped_reason or type(error).__name__
                 output[index] = QAResult(

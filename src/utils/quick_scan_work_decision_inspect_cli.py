@@ -2,13 +2,17 @@
 
 import json
 import sqlite3
+import sys
 from pathlib import Path
 
 from src.interfaces.quick_scan_work_values import WorkConflictError
 from src.storage.work_ledger_queries import ReadOnlyWorkView
 from src.utils.logger import (
     ObservedArgumentParser,
-    native_cli_exit,
+    cli_bootstrap,
+)
+from src.utils.logger import native_cli_exit as native_cli_exit
+from src.utils.logger import (
     observed_command,
     record_execution_failure,
 )
@@ -52,7 +56,7 @@ def main(argv=None):
                 raise ValueError("owner_control_projection_request_invalid")
             view = ReadOnlyWorkView(args.ledger)
             rows = view.owner_refresh_projection(**query, include_owner_decisions=True)
-            print(
+            sys.stdout.write(
                 json.dumps(
                     dict(
                         protocol="stockqa.owner_control_projection/1.0.0",
@@ -65,6 +69,7 @@ def main(argv=None):
                     ensure_ascii=False,
                     allow_nan=False,
                 )
+                + "\n"
             )
             return 0
         function = inspect_work_decision if args.request else derive_work_decision
@@ -81,7 +86,7 @@ def main(argv=None):
         result = function(
             args.ledger, read(args.request or args.intent), policy=read(args.policy), **options
         )
-        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        sys.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False) + "\n")
         return 0
     except (
         ValueError,
@@ -95,7 +100,7 @@ def main(argv=None):
         WorkConflictError,
     ) as error:
         record_execution_failure(None, error, stage="owner.local.work_decision_inspect")
-        print(
+        sys.stdout.write(
             json.dumps(
                 dict(
                     protocol="stockqa.work_decision_inspection/1.0.0",
@@ -105,9 +110,10 @@ def main(argv=None):
                     database_writes=0,
                 )
             )
+            + "\n"
         )
         return 2
 
 
 if __name__ == "__main__":
-    raise SystemExit(native_cli_exit(main))
+    raise SystemExit(cli_bootstrap(main))

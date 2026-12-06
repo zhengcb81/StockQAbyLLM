@@ -52,11 +52,18 @@ from src.interfaces.transport_outcome import (
 from src.storage.uncertain_budget_repo import (
     normalize_independent_task,
 )
-from src.utils.logger import record_execution_phase
+from src.utils.logger import (
+    get_package_logger,
+    log_caught_failure,
+    record_execution_phase,
+)
 from src.utils.quick_scan_external_read import build_external_question_context
 from src.utils.quick_scan_refresh_authority_scope import (
     bound_refresh_owner,
     current_refresh_owner,
+)
+from src.utils.quick_scan_research_intent import (
+    api_research_intent_bind_native_send as bind_native_send,
 )
 from src.utils.quick_scan_research_session import (
     api_research_session_active_id as active_id,
@@ -71,6 +78,8 @@ from src.utils.quick_scan_work_store import (
     QuickScanWorkStore,
     SendPermit,
 )
+
+_logger = get_package_logger(__name__)
 
 
 class QuickScanWorkUncertainError(UncertainTransportOutcome):
@@ -849,7 +858,8 @@ def _resolved_cost(
     pricing_ref = cost_policy.get("pricing_ref")
     try:
         measurement = binding.cost_resolver(sanitize_transport_receipt(receipt))
-    except Exception:
+    except Exception as error:
+        log_caught_failure(_logger, error, 30, "费用解析器异常（%s）", type(error).__name__)
         return None, None
     if measurement is None:
         return None, None
@@ -1284,9 +1294,12 @@ def _release_unsent_binding(binding):
     try:
         binding.store.release_unsent_group(members)
         return True, "released_unsent"
-    except Exception:
+    except Exception as error:
         # Native release rejects sent/received/unknown work and stale leases.
         # A later member's rejection also rolls back every preceding release.
+        log_caught_failure(
+            _logger, error, 30, "未发送工作组释放校验失败（%s）", type(error).__name__
+        )
         return False, "release_check_failed"
 
 
@@ -1377,7 +1390,10 @@ def _admission_failure_diagnostic(error, binding):
             "permit",
         }:
             stage = "validation"
-    except Exception:
+    except Exception as stage_error:
+        log_caught_failure(
+            _logger, stage_error, 30, "准入失败诊断阶段读取异常（%s）", type(stage_error).__name__
+        )
         stage = "validation"
     return _question_pack_failure_diagnostic(error, stage, released, release_reason)
 
@@ -1536,11 +1552,6 @@ def _prompt_contains_external_context(prompt: str, system_prompt: str, external:
         )
     except (ValueError, TypeError):
         return False
-
-
-from .quick_scan_research_intent import (
-    api_research_intent_bind_native_send as bind_native_send,
-)
 
 
 def _active_intent_scope() -> NativeIntentScope | None:

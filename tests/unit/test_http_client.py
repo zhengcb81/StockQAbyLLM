@@ -4,7 +4,7 @@
 
 import asyncio
 import io
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 import pytest
@@ -83,7 +83,7 @@ class TestSyncHTTPClient:
 
     def test_close_session(self):
         """测试关闭 session。"""
-        session = SyncHTTPClient.get_session()
+        SyncHTTPClient.get_session()
         assert SyncHTTPClient._session is not None
 
         SyncHTTPClient.close_session()
@@ -154,7 +154,7 @@ class TestAsyncHTTPClient:
     @pytest.mark.asyncio
     async def test_close_client(self):
         """测试关闭 client。"""
-        client = await AsyncHTTPClient.get_client()
+        await AsyncHTTPClient.get_client()
         assert AsyncHTTPClient._client is not None
 
         await AsyncHTTPClient.close_client()

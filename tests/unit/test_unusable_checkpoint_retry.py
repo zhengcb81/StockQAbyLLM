@@ -6,7 +6,6 @@ from contextlib import closing
 import pytest
 
 from src.storage.work_item_repo import read_work_item
-from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_decision_inspect import (
     derive_work_decision,
     inspect_work_decision,

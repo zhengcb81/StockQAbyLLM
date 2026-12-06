@@ -677,10 +677,12 @@ class Driver:
         timeout: int = CHILD_TIMEOUT,
     ) -> dict:
         started = time.monotonic()
+        child_env = dict(env)
+        child_env.setdefault("STOCKQA_LOG_DIR", str(Path(cwd) / "logs"))
         completed = subprocess.run(
             argv,
             cwd=str(cwd),
-            env=env,
+            env=child_env,
             input=stdin_text.encode("utf-8") if stdin_text is not None else None,
             capture_output=True,
             timeout=timeout,
@@ -2028,7 +2030,7 @@ def case_ledger_doctor(driver, entry, root, cwd, owned, shared):
     )
     driver.check(entry, "exit_zero", record["exit_code"] == 0, f"exit={record['exit_code']}")
     if record["exit_code"] == 0:
-        reply = json.loads(record["stdout"].strip().splitlines()[-1])
+        reply = json.loads(record["stdout"].strip())
         driver.check(
             entry,
             "ledger_healthy",

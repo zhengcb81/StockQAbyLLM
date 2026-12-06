@@ -72,17 +72,27 @@ def _feedback_test_directory(tmp_path_factory):
     return tmp_path_factory.mktemp("stockqa-observations")
 
 
+@pytest.fixture(scope="session")
+def _log_test_directory(tmp_path_factory):
+    return tmp_path_factory.mktemp("stockqa-logs")
+
+
 @pytest.fixture(autouse=True)
-def isolate_native_feedback(_feedback_test_directory, monkeypatch):
-    """Ordinary CLI tests publish only into their own disposable feedback inbox."""
+def isolate_native_feedback(_feedback_test_directory, _log_test_directory, monkeypatch):
+    """Ordinary CLI tests publish only into their own disposable feedback inbox and log root."""
+    import os
+
     from src.utils import execution_feedback
 
     monkeypatch.setattr(execution_feedback, "DEFAULT_INBOX", _feedback_test_directory)
     monkeypatch.setenv("RESEARCH_FEEDBACK_DIR", str(_feedback_test_directory))
+    if not os.environ.get("STOCKQA_LOG_DIR"):
+        monkeypatch.setenv("STOCKQA_LOG_DIR", str(_log_test_directory))
     for name in (
         "RESEARCH_FEEDBACK_OUT",
         "RESEARCH_FEEDBACK_RUN_ID",
         "RESEARCH_FEEDBACK_ATTEMPT_ID",
         "STOCKQA_FEEDBACK_STATE",
+        "STOCKQA_FALLBACK_LOG_DIR",
     ):
         monkeypatch.delenv(name, raising=False)

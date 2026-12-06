@@ -6,7 +6,7 @@
 from typing import Any, Dict, List, Optional
 from unittest.mock import Mock
 
-from src.core.models import Answer, QABatchResult, QAResult, Question, SearchResult
+from src.core.models import QABatchResult, QAResult, SearchResult
 from src.interfaces.search_provider import SearchProvider
 
 

@@ -2,9 +2,7 @@
 # -*- coding: utf-8 -*-
 """测试 BasicRunner 类。"""
 
-import sys
-from pathlib import Path
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 

@@ -15,7 +15,7 @@ from typing import Any
 from src.utils._quick_scan_owner_io import deny_network, read_request
 from src.utils.logger import (
     ObservedArgumentParser,
-    native_cli_exit,
+    cli_bootstrap,
     observed_command,
     record_execution_failure,
 )
@@ -89,11 +89,11 @@ def main(argv: list[str] | None = None) -> int:
             "network_calls": result.pop("network_calls"),
             "result": result,
         }
-        print(json.dumps(response, ensure_ascii=False, allow_nan=False))
+        sys.stdout.write(json.dumps(response, ensure_ascii=False, allow_nan=False) + "\n")
         return 0
     except (ValueError, TypeError, KeyError, OSError, RuntimeError, sqlite3.Error) as error:
         record_execution_failure(None, error, stage="owner.local.delivery_scope")
-        print(
+        sys.stdout.write(
             json.dumps(
                 {
                     "protocol": RESPONSE_PROTOCOL,
@@ -103,10 +103,11 @@ def main(argv: list[str] | None = None) -> int:
                     "network_calls": 0,
                 }
             )
+            + "\n"
         )
         return 2
 
 
 if __name__ == "__main__":
     sys.addaudithook(deny_network)
-    raise SystemExit(native_cli_exit(main))
+    raise SystemExit(cli_bootstrap(main))

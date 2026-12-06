@@ -37,6 +37,7 @@ class TestLLM08LogContentBoundary:
     def test_llm08_log_file_redacts_credentials_and_truncates_bodies(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         (tmp_path / "logs").mkdir()
+        monkeypatch.setenv("STOCKQA_LOG_DIR", str(tmp_path / "logs"))
         from src.utils.logger import get_logger
 
         logger = get_logger("q05.llm08.file", log_to_file=True, log_to_console=False)
@@ -56,6 +57,7 @@ class TestLLM08LogContentBoundary:
     def test_llm08_error_path_redacts_credentials_in_exception_text(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         (tmp_path / "logs").mkdir()
+        monkeypatch.setenv("STOCKQA_LOG_DIR", str(tmp_path / "logs"))
         from src.utils.logger import get_logger
 
         logger = get_logger("q05.llm08.error", log_to_file=True, log_to_console=False)
