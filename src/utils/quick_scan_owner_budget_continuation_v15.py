@@ -51,7 +51,7 @@ BLOCKING = ("response_unpriced", "failure_unpriced", "outcome_uncertain")
 MAX_EXPOSURES = 350
 
 
-def _read_view(connection, path):
+def api_owner_budget_continuation_v15_read_view(connection, path):
     # The original native/inspection transaction already owns this connection.
     # Borrow its read methods without creating a second connection or writer.
     return ReadOnlyWorkView.from_transaction(path, connection)
@@ -59,7 +59,7 @@ def _read_view(connection, path):
 
 def native_projection(connection, path, row):
 
-    view = _read_view(connection, path)
+    view = api_owner_budget_continuation_v15_read_view(connection, path)
     ref = row["budget_attempt_id"]
     packsend = read_original_pack_send(connection, ref)
     single = (
@@ -495,9 +495,9 @@ def _proven_new_comparison(connection, control, work):
     cell = control["cells"][0]
     qid = work["question_id"]
     binding = read_binding(connection, work["work_item_id"])
-    context = _read_view(connection, control["ledger_path"]).get_observation_context(
-        work["work_item_id"]
-    )
+    context = api_owner_budget_continuation_v15_read_view(
+        connection, control["ledger_path"]
+    ).get_observation_context(work["work_item_id"])
     if (
         binding is None
         or context is None
@@ -590,7 +590,6 @@ def assert_profile_task(cell, task):
 
 # Additive, versioned owner exports for cross-module consumers.
 MODULE_API_PROTOCOL = "stockqa.utils-quick_scan_owner_budget_continuation_v15-module/1.0.0"
-api_owner_budget_continuation_v15_read_view = _read_view
 MODULE_API_EXPORTS = frozenset(
     set(globals().get("MODULE_API_EXPORTS", ())) | {"api_owner_budget_continuation_v15_read_view"}
 )

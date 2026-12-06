@@ -977,7 +977,7 @@ def test_mcp_final_search_binding_cannot_be_rehashed_to_foreign_control_history(
 
 
 def test_mcp_search_only_pricing_does_not_hide_control_http_cost(tmp_path, monkeypatch):
-    from src.config.quick_scan_search_policy import _admit
+    from src.config.quick_scan_search_policy import admit_search_route
     from tests.unit.test_quick_scan_external_context import _execution_policy
 
     def invalid(document):
@@ -990,7 +990,7 @@ def test_mcp_search_only_pricing_does_not_hide_control_http_cost(tmp_path, monke
 
     policy = _execution_policy(tmp_path, monkeypatch, invalid)
     assert policy.admitted == ()
-    assert _admit(policy.routes[0], require_storage_rights=True) == (
+    assert admit_search_route(policy.routes[0], require_storage_rights=True) == (
         False,
         "mcp_control_pricing_required",
     )

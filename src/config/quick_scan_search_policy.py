@@ -367,7 +367,7 @@ def _reject_route(route: dict[str, Any], reason: str) -> dict[str, str]:
     return {"route_id": route["route_id"], "reason": reason}
 
 
-def _admit(
+def admit_search_route(
     route: dict[str, Any], *, require_storage_rights: bool = False, require_credentials: bool = True
 ) -> tuple[bool, str]:
     del require_storage_rights
@@ -702,7 +702,7 @@ def load_search_policy(path: str | Path, *, allow_cached_recovery: bool = False)
     admitted: list[str] = []
     rejections: list[dict[str, str]] = []
     for route in routes:
-        ok, reason = _admit(
+        ok, reason = admit_search_route(
             route,
             require_storage_rights=require_storage_rights,
             require_credentials=not (
@@ -746,7 +746,8 @@ def policy_receipt(
             raise ValueError("no executable external retrieval binding")
     # Static recovery eligibility is not permission to send without a key.
     enabled = external_dispatch_enabled and any(
-        route["route_id"] in policy.admitted and _admit(route, require_storage_rights=True)[0]
+        route["route_id"] in policy.admitted
+        and admit_search_route(route, require_storage_rights=True)[0]
         for route in policy.routes
     )
     return {
@@ -779,7 +780,6 @@ def policy_receipt(
 # Versioned cross-module contract. Consumers use these exports, never owner internals.
 MODULE_API_PROTOCOL = "stockqa.quick-scan-search-policy-module/1.0.0"
 MODULE_API_EXPORTS = frozenset(["admit_search_route"])
-admit_search_route = _admit
 
 __all__.append("admit_search_route")
 

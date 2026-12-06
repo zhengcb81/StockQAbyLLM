@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import pytest
 
+from src.storage.feedback_repo import feedback_repository
 from src.utils import execution_feedback
 from src.utils import logger as diagnostic_log
 from src.utils import quick_scan_feedback_observation as feedback
@@ -219,6 +220,7 @@ def test_optional_refresh_projection_failure_is_visible_and_safe(monkeypatch, ca
             {},
             tmp_path / "missing.sqlite",
             environ={feedback.ENV_OUT: str(tmp_path / "observations.jsonl")},
+            repo=feedback_repository(),
         )
         == []
     )

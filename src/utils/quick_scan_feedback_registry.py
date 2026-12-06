@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import re
-import sqlite3
-from contextlib import closing
 from pathlib import Path
+from typing import Protocol, Sequence
 
 from src.utils.execution_feedback import OWNER, public_coordinate
 from src.utils.quick_scan_result_outbox import strict_json_loads
@@ -25,6 +24,29 @@ _OBSERVATION_OPTIONAL = (
 )
 
 
+class FeedbackBindingWriter(Protocol):
+    """Narrow storage port that commits evidence-to-ledger binding rows."""
+
+    def is_storage_error(self, error: BaseException) -> bool: ...
+
+    def bind_ledger_rows(
+        self,
+        state: Path,
+        bindings: Sequence[tuple[str, str, str]],
+        observed: Sequence[tuple[str, str, str, str, str]],
+    ) -> None: ...
+
+
+class FeedbackBindingRepo(FeedbackBindingWriter, Protocol):
+    """Narrow storage port for feedback ledger binding rows."""
+
+    def ledger_binding_paths(self, state: Path, evidence: str, attempt_key: str) -> list[str]: ...
+
+    def observed_ledger_rows(
+        self, state: Path, evidence: str, attempt_key: str
+    ) -> list[tuple[str, str, str]]: ...
+
+
 def separate_feedback_state(state: Path, ledger: Path) -> None:
     if state.resolve() == ledger.resolve() or (
         state.exists() and ledger.exists() and state.samefile(ledger)
@@ -32,7 +54,9 @@ def separate_feedback_state(state: Path, ledger: Path) -> None:
         raise ValueError("feedback state must differ from work ledger")
 
 
-def bind_feedback_ledger(state: Path, ledger: Path, rows: list[dict]) -> None:
+def bind_feedback_ledger(
+    state: Path, ledger: Path, rows: list[dict], *, repo: FeedbackBindingWriter
+) -> None:
     location = str(ledger.resolve())
     bindings = {
         (row["evidence_ref"], row["details_ref"], location)
@@ -43,68 +67,53 @@ def bind_feedback_ledger(state: Path, ledger: Path, rows: list[dict]) -> None:
         return
     separate_feedback_state(state, ledger)
     state.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(state, timeout=5)) as con, con:
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS ledger_bindings (
-                evidence TEXT NOT NULL, attempt TEXT NOT NULL, ledger TEXT NOT NULL,
-                PRIMARY KEY (evidence, attempt, ledger)
-            )""")
-        con.executemany("INSERT OR IGNORE INTO ledger_bindings VALUES (?, ?, ?)", sorted(bindings))
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS observed_ledger_bindings (
-                evidence TEXT NOT NULL, attempt TEXT NOT NULL, ledger TEXT NOT NULL,
-                run_id TEXT NOT NULL, host_attempt_id TEXT NOT NULL,
-                PRIMARY KEY (evidence, attempt, ledger, run_id, host_attempt_id)
-            )""")
-        observed = {
-            (
-                row["evidence_ref"],
-                row["details_ref"],
-                location,
-                public_coordinate(row["run_id"]),
-                public_coordinate(row["attempt_id"]),
-            )
-            for row in rows
-            if row.get("details_ref")
-            and isinstance(row.get("run_id"), str)
-            and isinstance(row.get("attempt_id"), str)
-        }
-        con.executemany(
-            "INSERT OR IGNORE INTO observed_ledger_bindings VALUES (?, ?, ?, ?, ?)",
-            sorted(observed),
+    observed = {
+        (
+            row["evidence_ref"],
+            row["details_ref"],
+            location,
+            public_coordinate(row["run_id"]),
+            public_coordinate(row["attempt_id"]),
         )
+        for row in rows
+        if row.get("details_ref")
+        and isinstance(row.get("run_id"), str)
+        and isinstance(row.get("attempt_id"), str)
+    }
+    repo.bind_ledger_rows(state, sorted(bindings), sorted(observed))
 
 
 def feedback_ledger(
-    state: Path, evidence: str, attempt: str, *, origin: tuple[str, str] | None = None
+    state: Path,
+    evidence: str,
+    attempt: str,
+    *,
+    origin: tuple[str, str] | None = None,
+    repo: FeedbackBindingRepo,
 ) -> Path | None:
     if not state.is_file():
         return None
+    key = "qa-attempt/1/" + attempt
     try:
-        with closing(sqlite3.connect(state.resolve().as_uri() + "?mode=ro", uri=True)) as con:
-            key = (evidence, "qa-attempt/1/" + attempt)
-            if origin is None:
-                rows = con.execute(
-                    "SELECT ledger FROM ledger_bindings WHERE evidence=? AND attempt=?", key
-                ).fetchall()
-            else:
-                scoped = con.execute(
-                    "SELECT ledger, run_id, host_attempt_id FROM observed_ledger_bindings "
-                    "WHERE evidence=? AND attempt=?",
-                    key,
+        if origin is None:
+            rows = [(path,) for path in repo.ledger_binding_paths(state, evidence, key)]
+        else:
+            match = tuple(map(public_coordinate, origin))
+            rows = list(
+                dict.fromkeys(
+                    (path,)
+                    for path, run, host_attempt in repo.observed_ledger_rows(state, evidence, key)
+                    if isinstance(run, str)
+                    and isinstance(host_attempt, str)
+                    and (public_coordinate(run), public_coordinate(host_attempt)) == match
                 )
-                match = tuple(map(public_coordinate, origin))
-                rows = list(
-                    dict.fromkeys(
-                        (path,)
-                        for path, run, host_attempt in scoped
-                        if isinstance(run, str)
-                        and isinstance(host_attempt, str)
-                        and (public_coordinate(run), public_coordinate(host_attempt)) == match
-                    )
-                )
-    except (OSError, sqlite3.Error):
+            )
+    except OSError:
         return None
+    except Exception as error:
+        if repo.is_storage_error(error):
+            return None
+        raise
     if len(rows) == 1:
         return Path(rows[0][0])
     return None

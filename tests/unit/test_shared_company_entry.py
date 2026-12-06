@@ -2,7 +2,10 @@
 
 import copy
 import json
+import os
+import subprocess
 import sys
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -241,7 +244,6 @@ def test_modules_consumes_companions_through_public_facades_and_checks_engine_ro
         "iqs_company_agent_lab.api": _companion_facade("iqs.company-agent-public-api/2.3.0"),
         "iqs_agent_runtime_lab.api": _companion_facade("iqs.agent-runtime-public-api/1.4.0"),
     }
-    monkeypatch.setattr(module.sys, "path", [])
     monkeypatch.setattr(module.importlib, "import_module", lambda name: loaded[name])
 
     # The composition root needs no knowledge of companion file layout; the
@@ -274,7 +276,6 @@ def test_modules_reports_a_missing_companion_facade(tmp_path, monkeypatch):
             raise ModuleNotFoundError("companion facade not installed")
         return {"shared_company_engine": engine, "iqs_agent_runtime_lab.api": runtime_api}[name]
 
-    monkeypatch.setattr(module.sys, "path", [])
     monkeypatch.setattr(module.importlib, "import_module", import_module)
     with pytest.raises(
         ValueError, match="shared_company_dependency_unavailable:iqs_company_agent_lab"
@@ -298,7 +299,6 @@ def test_modules_rejects_incompatible_companion_public_protocols(tmp_path, monke
         "iqs_company_agent_lab.api": _companion_facade("iqs.company-agent-public-api/2.2.0"),
         "iqs_agent_runtime_lab.api": _companion_facade("iqs.agent-runtime-public-api/1.4.0"),
     }
-    monkeypatch.setattr(module.sys, "path", [])
     monkeypatch.setattr(module.importlib, "import_module", lambda name: loaded[name])
 
     # A companion may move its files freely; only its declared public
@@ -329,12 +329,107 @@ def test_modules_uses_explicit_import_roots_for_companions(tmp_path, monkeypatch
         "iqs_company_agent_lab.api": _companion_facade("iqs.company-agent-public-api/2.3.0"),
         "iqs_agent_runtime_lab.api": _companion_facade("iqs.agent-runtime-public-api/1.4.0"),
     }
-    monkeypatch.setattr(module.sys, "path", [])
     monkeypatch.setattr(module.importlib, "import_module", lambda name: loaded[name])
 
+    captured = {}
+
+    def capture_roots(roots):
+        captured.update(roots)
+        return nullcontext(roots)
+
+    monkeypatch.setattr(module, "companion_import_roots", capture_roots)
     module._modules(config)
-    assert str(tmp_path / "companion-installed") in module.sys.path
-    assert str(tmp_path / "runtime-installed") in module.sys.path
+    assert captured["iqs_scan"] == str(Path(config["iqs_root"]) / "scripts")
+    assert captured["iqs_company_agent_lab"] == str(tmp_path / "companion-installed")
+    assert captured["iqs_agent_runtime_lab"] == str(tmp_path / "runtime-installed")
+
+
+def test_modules_loads_real_companions_without_mutating_sys_path(tmp_path):
+    """Execute the real scoped finder against temporary companion packages.
+
+    Mirrors the real ``invest-quick-scan`` shim layout where
+    ``scripts/shared_company_engine.py`` imports from sibling package
+    ``scripts/iqs_scan/...`` and lazily loads submodules after ``_modules``
+    returns.
+    """
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    iqs_root = tmp_path / "iqs"
+    scripts = iqs_root / "scripts"
+    iqs_exec = scripts / "iqs_scan" / "execution"
+    iqs_exec.mkdir(parents=True)
+    (scripts / "iqs_scan" / "__init__.py").write_text("", encoding="utf8")
+    (iqs_exec / "__init__.py").write_text("", encoding="utf8")
+    (iqs_exec / "shared_company_engine.py").write_text(
+        "PROTOCOL = 'iqs.shared-company-engine/1.1.0'\n"
+        "def capabilities(): return {'protocol': PROTOCOL}\n",
+        encoding="utf8",
+    )
+    (iqs_exec / "lazy_helper.py").write_text(
+        "LAZY_VALUE = 'loaded-after-context'\n", encoding="utf8"
+    )
+    (scripts / "shared_company_engine.py").write_text(
+        "from iqs_scan.execution.shared_company_engine import PROTOCOL, capabilities\n"
+        "__all__ = ['PROTOCOL', 'capabilities']\n",
+        encoding="utf8",
+    )
+    for directory, package, protocol in (
+        ("agent", "iqs_company_agent_lab", "iqs.company-agent-public-api/2.3.0"),
+        ("runtime", "iqs_agent_runtime_lab", "iqs.agent-runtime-public-api/1.4.0"),
+    ):
+        package_dir = tmp_path / directory / package
+        package_dir.mkdir(parents=True)
+        (package_dir / "__init__.py").write_text("", encoding="utf8")
+        (package_dir / "api.py").write_text(
+            f"PUBLIC_API_PROTOCOL = {protocol!r}\n", encoding="utf8"
+        )
+    config = {
+        "iqs_root": str(iqs_root),
+        "company_agent_root": str(tmp_path / "agent"),
+        "runtime_bridge_root": str(tmp_path / "runtime"),
+    }
+    program = """
+import importlib
+import json
+import sys
+from pathlib import Path
+from src.utils import quick_scan_shared_company as module
+
+cfg = json.loads(sys.argv[1])
+before = list(sys.path)
+engine = module._modules(cfg)
+assert engine.capabilities()["protocol"] == "iqs.shared-company-engine/1.1.0"
+assert sys.path == before, (before, sys.path)
+lazy = importlib.import_module("iqs_scan.execution.lazy_helper")
+assert lazy.LAZY_VALUE == "loaded-after-context"
+assert Path(sys.modules["iqs_scan"].__file__).resolve().is_relative_to(
+    (Path(cfg["iqs_root"]) / "scripts").resolve()
+)
+# Shadowed iqs_scan outside the configured iqs_root must be rejected.
+sys.modules["iqs_scan"].__file__ = str(Path(cfg["iqs_root"]).parent / "shadow" / "__init__.py")
+try:
+    module._modules(cfg)
+except ValueError as err:
+    assert "shared_company_dependency_shadowed:iqs_scan" in str(err), err
+else:
+    raise SystemExit("expected shadowed iqs_scan rejection")
+print("real-scoped-finder-ok")
+"""
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(repo_root)
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", program, json.dumps(config)],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    assert "real-scoped-finder-ok" in result.stdout.decode()
 
 
 @pytest.mark.parametrize(

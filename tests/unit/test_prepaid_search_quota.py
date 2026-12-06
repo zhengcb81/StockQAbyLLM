@@ -269,9 +269,9 @@ def test_concurrent_account_group_reservations_cannot_overspend(tmp_path, monkey
             _done(args, r, name)
         requests.append(r)
     from src.storage.prepaid_quota_repo import reserve_tx
-    from src.utils.quick_scan_work_store import _budget_policy_projection
+    from src.utils.quick_scan_work_store import budget_policy_projection
 
-    normalized = _budget_policy_projection(req["policy"])
+    normalized = budget_policy_projection(req["policy"])
     context = {
         "budget": {
             "policy_id": normalized["policy_id"],

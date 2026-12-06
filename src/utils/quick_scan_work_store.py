@@ -29,7 +29,7 @@ from src.interfaces.model_resolution import (
     normalize_model_resolution,
 )
 from src.interfaces.owner_work_decision_authority import authorize_owner_work_decision
-from src.interfaces.quick_scan_work_values import ENTITY_ID as _ENTITY_ID
+from src.interfaces.quick_scan_work_values import ENTITY_ID as ENTITY_ID
 from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError as BudgetAdmissionError,
 )
@@ -44,31 +44,37 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.quick_scan_work_values import SendPermit as SendPermit
 from src.interfaces.quick_scan_work_values import WorkConflictError as WorkConflictError
 from src.interfaces.quick_scan_work_values import (
-    budget_policy_projection as _budget_policy_projection,
+    budget_policy_projection,
 )
 from src.interfaces.quick_scan_work_values import (
-    canonical_native_events as _canonical_native_events,
+    canonical_native_events as canonical_native_events,
 )
 from src.interfaces.quick_scan_work_values import (
-    canonical_source_urls as _canonical_source_urls,
+    canonical_source_urls as canonical_source_urls,
 )
-from src.interfaces.quick_scan_work_values import cost_to_micros as _cost_to_micros
+from src.interfaces.quick_scan_work_values import (
+    cost_to_micros,
+)
 from src.interfaces.quick_scan_work_values import (
     quick_scan_receipt_sha256 as quick_scan_receipt_sha256,
 )
 from src.interfaces.quick_scan_work_values import (
-    sanitize_transport_receipt as _sanitized_receipt,
+    sanitize_transport_receipt as sanitize_transport_receipt,
 )
 from src.interfaces.quick_scan_work_values import (
     unmapped_run_scan_pairs as unmapped_run_scan_pairs,
 )
 from src.interfaces.quick_scan_work_values import (
     validate_positive_number,
+    validate_safe_identifier,
+    validate_sha256,
 )
-from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
-from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
-from src.interfaces.quick_scan_work_values import validate_timestamp as _timestamp
-from src.interfaces.quick_scan_work_values import validate_transport_text as _safe_text
+from src.interfaces.quick_scan_work_values import (
+    validate_timestamp as validate_timestamp,
+)
+from src.interfaces.quick_scan_work_values import (
+    validate_transport_text,
+)
 from src.storage import research_output_repo
 from src.storage.answer_checkpoint_writer import (
     AnswerCheckpointWriter,
@@ -179,23 +185,23 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         self.__budget = BudgetLedgerRepository(
             self._transaction,
             self._connect,
-            self._now,
+            self.now,
             ReservationChecks(read_original_binding, reserve_projection, risk_hold_total),
         )
-        self.__mcp = McpStageRepository(self.path, self.__writer.existing_transaction, self._now)
+        self.__mcp = McpStageRepository(self.path, self.__writer.existing_transaction, self.now)
         self.__owner_decisions = NativeWorkDecisionRepository(
-            self.path, self._transaction, self._now
+            self.path, self._transaction, self.now
         )
-        self.__delivery_preparation = DeliveryPreparationRepository(self._transaction, self._now)
+        self.__delivery_preparation = DeliveryPreparationRepository(self._transaction, self.now)
         self.__delivery = DeliveryDispatchRepository(
-            self._transaction, self._now, self.__authorize_delivery
+            self._transaction, self.now, self.__authorize_delivery
         )
-        self.__work_items = WorkItemRepository(self._transaction, self._now, bind_owner_refresh)
+        self.__work_items = WorkItemRepository(self._transaction, self.now, bind_owner_refresh)
         self._transaction_state = threading.local()
         self.__checkpoint_writer = AnswerCheckpointWriter(
             self.__writer.existing_transaction,
-            self._now,
-            prepare_standard_inputs=self._prepare_standard_inputs,
+            self.now,
+            prepare_standard_inputs=self.prepare_standard_inputs,
             bind_context=_bind_checkpoint_context,
         )
 
@@ -211,7 +217,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         with self.__writer.transaction(self._connect) as connection:
             yield connection
 
-    def _now(self) -> float:
+    def now(self) -> float:
         return validate_positive_number(self.clock(), "clock", maximum=10**12)
 
     def read_provided_answer_sources(
@@ -612,10 +618,10 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         from .quick_scan_result_outbox import canonical_sha256
 
         if native_bindings is None:
-            _safe(confirmation_id, "confirmation_id")
-            _sha256(expected_input_sha256, "expected_input_sha256")
-        _safe(run_id, "run_id")
-        _safe(scan_id, "scan_id")
+            validate_safe_identifier(confirmation_id, "confirmation_id")
+            validate_sha256(expected_input_sha256, "expected_input_sha256")
+        validate_safe_identifier(run_id, "run_id")
+        validate_safe_identifier(scan_id, "scan_id")
         seconds = validate_positive_number(lease_seconds, "lease_seconds", maximum=86400)
         if (
             not isinstance(work_item_ids, (list, tuple))
@@ -625,7 +631,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         ):
             raise ValueError("refresh_batch_exact_work_ids_required")
         for work_id in work_item_ids:
-            _safe(work_id, "work_item_id")
+            validate_safe_identifier(work_id, "work_item_id")
         if dispatch_deadline is not None and (
             type(dispatch_deadline) not in (int, float)
             or not math.isfinite(dispatch_deadline)
@@ -672,7 +678,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                         is not None
                     ):
                         raise WorkConflictError("refresh_batch_work_not_pending")
-                    if row["lease_expires_at"] <= self._now():
+                    if row["lease_expires_at"] <= self.now():
                         # Original expiry logic fences the old worker. Unknown
                         # sends are excluded above and remain unreplayable.
                         self.recover_expired(work_id)
@@ -695,7 +701,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 pending.append(row)
             if dispatch_deadline is not None and time.monotonic() >= dispatch_deadline:
                 raise WorkConflictError("refresh_batch_dispatch_deadline_reached")
-            now = self._now()
+            now = self.now()
             result = []
             for row in pending:
                 added = connection.execute(
@@ -743,12 +749,12 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             ("provider", provider),
             ("model_requested", model_requested),
         ):
-            _safe(value, label)
+            validate_safe_identifier(value, label)
         if not isinstance(request_cache_key, str) or not _REQUEST_KEY.fullmatch(request_cache_key):
             raise ValueError("invalid request_cache_key")
-        _sha256(prompt_sha256, "prompt_sha256")
+        validate_sha256(prompt_sha256, "prompt_sha256")
         with self._transaction() as connection:
-            now = self._now()
+            now = self.now()
             item = read_work_item(connection, work_item_id)
             assert_work_lease(item, lease, now)
             previous = connection.execute(
@@ -953,14 +959,14 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         company_request_scope=None,
     ) -> SendPermit:
         """Commit intent with synchronous=FULL before returning permission to POST."""
-        _safe(attempt_id, "attempt_id")
+        validate_safe_identifier(attempt_id, "attempt_id")
         if (budget_policy is None) != (budget_route is None):
             raise ValueError("budget policy and route must be supplied together")
         normalized_policy = (
-            None if budget_policy is None else _budget_policy_projection(budget_policy)
+            None if budget_policy is None else budget_policy_projection(budget_policy)
         )
         with self._transaction() as connection:
-            now = self._now()
+            now = self.now()
             from src.utils.quick_scan_question_pack_journal import (
                 api_question_pack_journal_guard_individual as guard_individual,
             )
@@ -968,7 +974,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             guard_individual(connection, self, attempt_id)
             item = read_work_item(connection, work_item_id)
             assert_work_lease(item, lease, now)
-            guard_owner_refresh_send(connection, dict(item), now=self._now())
+            guard_owner_refresh_send(connection, dict(item), now=self.now())
             guard_subject_send(connection, dict(item), attempt_id)
             if normalized_policy is not None:
                 if budget_route is None:
@@ -1038,22 +1044,24 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         ):
             raise ValueError("invalid http_status_code")
         if receipt_sha256 is not None:
-            _sha256(receipt_sha256, "receipt_sha256")
+            validate_sha256(receipt_sha256, "receipt_sha256")
         if failure_category is not None:
-            _safe(failure_category, "failure_category")
+            validate_safe_identifier(failure_category, "failure_category")
         if provider_error_code is not None:
-            _safe(provider_error_code, "provider_error_code")
+            validate_safe_identifier(provider_error_code, "provider_error_code")
         if request_id is not None:
-            _safe(request_id, "request_id")
+            validate_safe_identifier(request_id, "request_id")
         actual_cost_micros = (
             None
             if actual_cost is None
-            else _cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
+            else cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
         )
         if actual_cost_micros is not None and cost_source_ref is None:
             raise ValueError("exact actual cost requires a source reference")
         if cost_source_ref is not None:
-            cost_source_ref = _safe_text(cost_source_ref, "cost_source_ref", maximum=300)
+            cost_source_ref = validate_transport_text(
+                cost_source_ref, "cost_source_ref", maximum=300
+            )
         confirmed_auth_refusal = (
             http_status_code in {401, 403}
             and receipt_sha256 is not None
@@ -1096,7 +1104,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         ):
             raise ValueError("response requires successful HTTP status and receipt hash")
         with self._transaction() as connection:
-            now = self._now()
+            now = self.now()
             from src.utils.quick_scan_question_pack_journal import (
                 api_question_pack_journal_guard_individual as guard_individual,
             )
@@ -1254,7 +1262,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 return "failed"
             # Capture time after acquiring the SQLite write lock; waiting
             # for another writer cannot extend an expired lease.
-            now = self._now()
+            now = self.now()
             assert_work_lease(item, lease, now)
             connection.execute(
                 "UPDATE work_item SET status='failed',lease_token=NULL,lease_expires_at=NULL,"
@@ -1314,7 +1322,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         refusal can permit releasing a fresh lease but cannot turn sent history
         into a never-sent task. No caller-provided status is trusted here.
         """
-        _safe(work_item_id, "work_item_id")
+        validate_safe_identifier(work_item_id, "work_item_id")
         if not self.path.is_file():
             return False
         with closing(
@@ -1374,9 +1382,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         unsent lease. The same transaction fences the old worker before it can
         obtain a send permit; neither the work identity nor its epoch is reset.
         """
-        _safe(work_item_id, "work_item_id")
+        validate_safe_identifier(work_item_id, "work_item_id")
         with self._transaction() as connection:
-            now = self._now()
+            now = self.now()
             item = read_work_item(connection, work_item_id)
             assert_work_lease(item, lease, now)
             if self._unsent_release_blocked(connection, item):
@@ -1442,7 +1450,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         execution_receipt: Optional[dict] = None,
     ) -> None:
         """Keep a late receipt and close its budget transport slot atomically."""
-        _sha256(receipt_sha256, "receipt_sha256")
+        validate_sha256(receipt_sha256, "receipt_sha256")
         if budget_outcome is None and any(
             value is not None for value in (http_status_code, actual_cost, cost_source_ref)
         ):
@@ -1450,12 +1458,12 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         actual_cost_micros = (
             None
             if actual_cost is None
-            else _cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
+            else cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
         )
         if actual_cost_micros is not None and not cost_source_ref:
             raise ValueError("exact actual cost requires a source reference")
         with self._transaction() as connection:
-            now = self._now()
+            now = self.now()
             item = read_work_item(connection, work_item_id)
             attempt = connection.execute(
                 "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=? "
@@ -1546,8 +1554,8 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         transaction as the compact checkpoint, so a sealed package can never
         be built from a body that was not checked.
         """
-        _safe(work_item_id, "work_item_id")
-        _safe(attempt_id, "attempt_id")
+        validate_safe_identifier(work_item_id, "work_item_id")
+        validate_safe_identifier(attempt_id, "attempt_id")
         recovery = None
         if _recovery_session is not None:
             if observation_context is None or standard_answer is None:
@@ -1603,8 +1611,8 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         lease_epoch, receipt_sha256, and generation fencing without needing external
         `.final.json` capture files or governance files.
         """
-        _safe(work_item_id, "work_item_id")
-        _safe(attempt_id, "attempt_id")
+        validate_safe_identifier(work_item_id, "work_item_id")
+        validate_safe_identifier(attempt_id, "attempt_id")
         if self.get_attempt_response(attempt_id) is None:
             raise WorkConflictError("sqlite_persisted_attempt_response_required")
         recovery = CheckpointRecovery(
@@ -1625,7 +1633,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         )
 
     @staticmethod
-    def _store_side_tables(
+    def store_side_tables(
         connection: sqlite3.Connection,
         *,
         work_item_id: str,
@@ -1648,10 +1656,10 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
             bind_context=_bind_checkpoint_context,
         )
 
-    _record_frozen_run_refs = staticmethod(record_frozen_run_refs)
+    record_frozen_run_refs = staticmethod(record_frozen_run_refs)
 
     @staticmethod
-    def _prepare_standard_inputs(
+    def prepare_standard_inputs(
         *,
         question_id: str,
         normalized_answer: dict,
@@ -1715,7 +1723,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         different context (or a different body) to the same task is a conflict,
         and a checkpoint that does not match the supplied body is refused.
         """
-        _safe(work_item_id, "work_item_id")
+        validate_safe_identifier(work_item_id, "work_item_id")
         if not isinstance(observation_context, dict) or not isinstance(standard_answer, dict):
             raise ValueError("standard inputs must be documents")
         with self._transaction() as connection:
@@ -1730,7 +1738,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 raise WorkConflictError("standard inputs require an existing answer checkpoint")
             checkpoint = self.checkpoint_record(connection, row, validate_status=True)
             payload = checkpoint["payload"]
-            side_tables = self._prepare_standard_inputs(
+            side_tables = self.prepare_standard_inputs(
                 question_id=item["question_id"],
                 normalized_answer=payload["answer"],
                 source_urls=list(
@@ -1745,11 +1753,11 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 observation_context=observation_context,
                 standard_answer=standard_answer,
             )
-            self._store_side_tables(
+            self.store_side_tables(
                 connection,
                 work_item_id=work_item_id,
                 item=dict(item),
-                now=self._now(),
+                now=self.now(),
                 **side_tables,
             )
             return {
@@ -1769,7 +1777,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         if document["schema"] != CONTEXT_SCHEMA:
             raise ValueError("subject_dispatch_context2_required")
         with self._transaction() as connection:
-            now = self._now()
+            now = self.now()
             item = read_work_item(connection, work_item_id)
             assert_work_lease(item, lease, now)
             existing = connection.execute(
@@ -1785,7 +1793,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 is not None
             ):
                 raise WorkConflictError("subject context must be frozen before any attempt")
-            self._store_side_tables(
+            self.store_side_tables(
                 connection,
                 work_item_id=work_item_id,
                 item=dict(item),
@@ -1815,7 +1823,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
                 attempt_id,
                 receipt,
                 expected_request=expected_request,
-                now=self._now(),
+                now=self.now(),
             )
 
     def mark_result_delivery_blocked(self, work_item_id: str, reason_code: str) -> dict:
@@ -1856,7 +1864,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
     def __authorize_delivery(
         self, connection: sqlite3.Connection, work_item_id: str, authority: object
     ) -> None:
-        require_checkpoint_publisher(connection, work_item_id, authority, clock=self._now)
+        require_checkpoint_publisher(connection, work_item_id, authority, clock=self.now)
 
     def begin_result_delivery(
         self, work_item_id: str, *, publisher_authority: object = None
@@ -2125,7 +2133,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         with self._transaction() as connection:
             yield connection
 
-    now = _now
     record_event = staticmethod(append_work_event)
 
     @staticmethod
@@ -2134,9 +2141,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         assert_work_lease(row, lease, now)
 
     external_checkpoint_projection = staticmethod(read_external_checkpoint_projection)
-    store_side_tables = _store_side_tables
-    record_frozen_run_refs = _record_frozen_run_refs
-    prepare_standard_inputs = _prepare_standard_inputs
     delivery_row = staticmethod(read_delivery_row)
     result_delivery_record = staticmethod(read_delivery_record)
 
@@ -2279,12 +2283,3 @@ MODULE_API_EXPORTS = frozenset(
         "validate_transport_text",
     }
 )
-ENTITY_ID = _ENTITY_ID
-canonical_native_events = _canonical_native_events
-cost_to_micros = _cost_to_micros
-sanitize_transport_receipt = _sanitized_receipt
-validate_transport_text = _safe_text
-budget_policy_projection = _budget_policy_projection
-canonical_source_urls = _canonical_source_urls
-validate_safe_identifier = _safe
-validate_timestamp = _timestamp

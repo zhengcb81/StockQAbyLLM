@@ -310,7 +310,7 @@ def test_actual_llm_client_generates_and_preserves_execution_uuid_before_registr
     from tests.unit.test_quick_scan_work_transport import _http_response
 
     store, item, lease, clock = work(tmp_path, context=v2())
-    monkeypatch.setattr(llm_client, "_utc_now", lambda: "2027-01-15T08:00:00Z")
+    monkeypatch.setattr(llm_client, "utc_now", lambda: "2027-01-15T08:00:00Z")
     requests = []
 
     def register(request):
@@ -394,7 +394,7 @@ def test_actual_bound_client_keeps_terminal_failure_and_known_configuration(
     from tests.unit.test_quick_scan_work_transport import _http_response
 
     store, item, lease, clock = work(tmp_path, context=v2())
-    monkeypatch.setattr(llm_client, "_utc_now", lambda: "2027-01-15T08:00:00Z")
+    monkeypatch.setattr(llm_client, "utc_now", lambda: "2027-01-15T08:00:00Z")
     registered = []
 
     def register(request):

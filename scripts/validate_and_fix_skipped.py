@@ -5,11 +5,7 @@
 该脚本专门用于处理那些所有问题都已存在，但可能有多余问题的输出文件。
 """
 
-import sys
 from pathlib import Path
-
-# 添加 src 到 Python 路径
-sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 from src.config.json_config_manager import JSONConfigManager
 from src.core.qa_engine import QAEngine

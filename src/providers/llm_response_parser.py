@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 from src.core.models import REUSABLE_ANSWER_STATUSES
 from src.interfaces.json_fields import DuplicateJSONKeyError as _DuplicateJSONKeyError
 from src.interfaces.json_fields import (
-    reject_duplicate_json_keys as _reject_duplicate_json_keys,
+    reject_duplicate_json_keys as reject_duplicate_json_keys,
 )
 from src.interfaces.visible_answer_json import (
     FINAL_PRIVATE_FIELDS as FINAL_PRIVATE_FIELDS,
@@ -57,7 +57,7 @@ def _nested_answer_conflicts_with_outer(
     if not (candidate_text.startswith("{") and candidate_text.endswith("}")):
         return False
     try:
-        candidate = json.loads(candidate_text, object_pairs_hook=_reject_duplicate_json_keys)
+        candidate = json.loads(candidate_text, object_pairs_hook=reject_duplicate_json_keys)
     except _DuplicateJSONKeyError:
         return True
     except json.JSONDecodeError:
@@ -408,7 +408,7 @@ class LLMResponseParser:
                     try:
                         candidate = json.loads(
                             member.get("description", ""),
-                            object_pairs_hook=_reject_duplicate_json_keys,
+                            object_pairs_hook=reject_duplicate_json_keys,
                             parse_constant=reject_constant,
                             parse_float=finite_float,
                         )
@@ -493,7 +493,7 @@ class LLMResponseParser:
                 return None
             try:
                 llm_response = json.loads(
-                    candidates[0], object_pairs_hook=_reject_duplicate_json_keys
+                    candidates[0], object_pairs_hook=reject_duplicate_json_keys
                 )
             except _DuplicateJSONKeyError as source_error:
                 log_caught_failure(
@@ -525,7 +525,7 @@ class LLMResponseParser:
     ) -> Optional[ParsedLLMAnswer]:
         """尝试直接解析 JSON。"""
         try:
-            llm_response = json.loads(content, object_pairs_hook=_reject_duplicate_json_keys)
+            llm_response = json.loads(content, object_pairs_hook=reject_duplicate_json_keys)
             return self._validate_and_extract(
                 llm_response,
                 content,
@@ -547,7 +547,7 @@ class LLMResponseParser:
         """从普通文本提取完整外层 JSON 对象以保持旧CLI兼容。"""
         for json_str in _iter_top_level_json_objects(content):
             try:
-                llm_response = json.loads(json_str, object_pairs_hook=_reject_duplicate_json_keys)
+                llm_response = json.loads(json_str, object_pairs_hook=reject_duplicate_json_keys)
             except _DuplicateJSONKeyError as source_error:
                 log_caught_failure(
                     logger, source_error, 30, "提取候选包含重复JSON字段；停止兼容提取"
@@ -682,4 +682,3 @@ class LLMResponseParser:
 # Versioned cross-module contract. Consumers use these exports, never owner internals.
 MODULE_API_PROTOCOL = "stockqa.llm-response-parser-module/1.0.0"
 MODULE_API_EXPORTS = frozenset(["reject_duplicate_json_keys"])
-reject_duplicate_json_keys = _reject_duplicate_json_keys

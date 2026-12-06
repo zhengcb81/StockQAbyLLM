@@ -289,7 +289,7 @@ def synthetic_cell(original, monkeypatch, *, risk_hold=0, qid="Q"):
     items = [{k: row[k] for k in journal.ITEM_FIELDS}]
     with store._transaction() as db:
         value = journal.inputs(action, [bound_spec], "R", "S")
-        journal.publish(db, value, items, registered_at=store._now())
+        journal.publish(db, value, items, registered_at=store.now())
         continuation.register_cells(
             db,
             proof,
@@ -297,7 +297,7 @@ def synthetic_cell(original, monkeypatch, *, risk_hold=0, qid="Q"):
             [bound_spec],
             {"subject": {"manifest": {"questions": [question]}}},
             ledger_path=store.path,
-            now=store._now(),
+            now=store.now(),
         )
     from src.utils.quick_scan_owner_refresh_api import adapt_owner_refresh
     from tests.unit.owner_refresh_port_test_support import (
@@ -562,7 +562,7 @@ def test_unsupported_carrier_is_rejected_before_quote_or_any_new_send(
         ] = "fixed_pack"
     with pytest.raises(ValueError, match="supported_carrier_required|provider_scope_mismatch"):
         continuation.accepted_control(
-            owner_policy, prepared[4].proof["request"], original[0].path, now=original[0]._now()
+            owner_policy, prepared[4].proof["request"], original[0].path, now=original[0].now()
         )
     with closing(original[0]._connect()) as db:
         assert db.execute("SELECT COUNT(*) FROM quick_scan_budget_attempt").fetchone()[0] == 2

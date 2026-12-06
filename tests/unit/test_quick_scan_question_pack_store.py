@@ -17,7 +17,7 @@ from src.utils.quick_scan_work_store import (
     LeaseFencedError,
     QuickScanWorkStore,
     WorkConflictError,
-    _sanitized_receipt,
+    sanitize_transport_receipt,
 )
 
 
@@ -509,11 +509,13 @@ def test_question_pack_schema16_fixture_migration_preserves_original_and_old_row
 
 @pytest.mark.parametrize("value", [None, 5, True, "E" * 64, "e" * 63, "e" * 65])
 def test_question_pack_receipt_payload_hash_only_retains_exact_lowercase_sha256(value):
-    assert "request_payload_sha256" not in _sanitized_receipt({"request_payload_sha256": value})
+    assert "request_payload_sha256" not in sanitize_transport_receipt(
+        {"request_payload_sha256": value}
+    )
 
 
 def test_question_pack_receipt_payload_hash_survives_sanitization():
-    assert _sanitized_receipt({"request_payload_sha256": "e" * 64}) == {
+    assert sanitize_transport_receipt({"request_payload_sha256": "e" * 64}) == {
         "request_payload_sha256": "e" * 64
     }
 

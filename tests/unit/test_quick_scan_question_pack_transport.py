@@ -18,7 +18,10 @@ import pytest
 from src.interfaces.model_resolution import model_resolution_sha256
 from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_result_outbox import canonical_sha256
-from src.utils.quick_scan_work_store import QuickScanWorkStore, _sanitized_receipt
+from src.utils.quick_scan_work_store import (
+    QuickScanWorkStore,
+    sanitize_transport_receipt,
+)
 from tests.unit.owner_refresh_port_test_support import approved_owner_refresh_port
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures"
@@ -238,7 +241,7 @@ def _success(handle):
     handle.record_response(http_status_code=200, request_id="req-fixture", receipt=value)
     value["work_transport"] = {
         "work_attempt_id": handle.attempt_id,
-        "final_receipt": _sanitized_receipt(value),
+        "final_receipt": sanitize_transport_receipt(value),
     }
     return value
 
@@ -548,7 +551,7 @@ def test_wrong_original_receipt_retains_sanitized_exception_evidence_not_fake_se
         )
         with pytest.raises(transport.QuickScanWorkPersistenceError) as failed:
             handle.record_response(http_status_code=200, request_id="req-fixture", receipt=value)
-        assert failed.value.attempt_receipt == _sanitized_receipt(value)
+        assert failed.value.attempt_receipt == sanitize_transport_receipt(value)
     status = store.get_quick_scan_budget_status("pack-transport")
     assert status["requests"] == 1 and status["spent_micros"] == 0
     assert status["reserved_micros"] == 1000000
@@ -578,7 +581,7 @@ def test_original_native_search_events_are_bound_and_store_only_short_metadata(p
         handle.record_response(http_status_code=200, request_id="req-fixture", receipt=value)
         value["work_transport"] = {
             "work_attempt_id": handle.attempt_id,
-            "final_receipt": _sanitized_receipt(value),
+            "final_receipt": sanitize_transport_receipt(value),
         }
         projected = transport.project_question_pack_transport(value)
         persisted = store.get_question_pack(projected["pack_id"])

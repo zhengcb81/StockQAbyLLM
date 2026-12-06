@@ -21,7 +21,7 @@ from src.providers.llm_provider import LLMProvider
 from src.providers.llm_response_parser import LLMResponseParser
 from src.services.answer_generator import AnswerGenerator
 from src.utils import quick_scan_work_transport as transport
-from src.utils.quick_scan_work_store import _sanitized_receipt
+from src.utils.quick_scan_work_store import sanitize_transport_receipt
 from tests.unit.test_quick_scan_question_pack_transport import (
     HTTP_ID,
     QIDS,
@@ -183,7 +183,7 @@ def provider_for(tmp_path, answers, *, source_urls=None):
         handle.record_response(http_status_code=200, request_id="req-fixture", receipt=receipt)
         receipt["work_transport"] = {
             "work_attempt_id": handle.attempt_id,
-            "final_receipt": _sanitized_receipt(receipt),
+            "final_receipt": sanitize_transport_receipt(receipt),
         }
         return LLMSearchResponse(
             json.dumps({"answers": answers}),

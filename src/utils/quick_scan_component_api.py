@@ -3,7 +3,40 @@
 from __future__ import annotations
 
 import inspect
+import sys
+from contextlib import contextmanager
 from importlib import import_module
+from importlib.abc import MetaPathFinder
+from importlib.machinery import PathFinder
+
+
+class _RootScopedFinder(MetaPathFinder):
+    """Resolve exact top-level package names from explicit roots only."""
+
+    def __init__(self, roots: dict[str, str]) -> None:
+        self.__roots = roots
+
+    def find_spec(self, fullname, path=None, target=None):
+        root = self.__roots.get(fullname)
+        if root is None:
+            return None
+        return PathFinder.find_spec(fullname, [root], target=target)
+
+
+@contextmanager
+def companion_import_roots(roots):
+    """Import configured companion packages from explicit roots.
+
+    The finder is installed for the enclosed imports only and removed
+    afterwards; neither ``sys.path`` nor any other interpreter state is
+    modified beyond the modules cached by the imports themselves.
+    """
+    finder = _RootScopedFinder(dict(roots))
+    sys.meta_path.insert(0, finder)
+    try:
+        yield finder
+    finally:
+        sys.meta_path.remove(finder)
 
 
 def supports_public_api(value, family, minimum_version):

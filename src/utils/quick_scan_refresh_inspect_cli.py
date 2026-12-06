@@ -5,6 +5,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from src.storage.feedback_repo import feedback_repository
 from src.storage.refresh_admission_inputs import read_inspection_json as read
 from src.utils.logger import (
     ObservedArgumentParser,
@@ -46,7 +47,7 @@ def main(argv=None):
         )
         # Optional per-question settlement sidecar. It never raises, never
         # touches the ledger and never changes the envelope printed below.
-        emit_refresh_observation(result, request, args.ledger)
+        emit_refresh_observation(result, request, args.ledger, repo=feedback_repository())
         sys.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False) + "\n")
         return 0
     except (

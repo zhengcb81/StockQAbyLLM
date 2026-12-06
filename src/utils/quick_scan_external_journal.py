@@ -299,7 +299,7 @@ def validate_fetch_parent(store: "QuickScanWorkStore", record: dict) -> dict:
     return cast(dict, entries[0])
 
 
-def _check_external_dispatch(connection: SQLiteReadConnection, context: dict) -> None:
+def assert_scope_resolved(connection: SQLiteReadConnection, context: dict) -> None:
     for row in connection.execute(
         "SELECT * FROM quick_scan_external_operation WHERE work_item_id=?",
         (context["work_item_id"],),
@@ -352,7 +352,7 @@ def lookup(
         build_context=lambda connection: build_external_request_context(
             store, connection, work_item_id, lease, normalized=normalized, **request
         ),
-        verify_scope=_check_external_dispatch,
+        verify_scope=assert_scope_resolved,
         decode=read_record,
     )
 
@@ -401,7 +401,7 @@ def begin(
                 return {**record, "send_required": True, "resumed_unsent_intent": True}
             assert_external_operation_reusable(record, now)
             return {**record, "send_required": False}
-        _check_external_dispatch(connection, context)
+        assert_scope_resolved(connection, context)
         ensure_policy(connection, normalized, now=now)
         current = current_budget_route(connection, normalized, route_id)
         context["budget"].update(
@@ -863,4 +863,3 @@ MODULE_API_EXPORTS = frozenset(
         "validate_tables",
     ]
 )
-assert_scope_resolved = _check_external_dispatch

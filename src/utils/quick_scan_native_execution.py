@@ -353,7 +353,7 @@ def prepare_original_execution(
         )
     subject, roles, originals, task = located
     paths = {path.name: path for path in roles.values()}
-    bundle = service._bundle(subject, originals=originals)
+    bundle = service.bundle(subject, originals=originals)
     if input_paths:
         for name, supplied in input_paths.items():
             if (

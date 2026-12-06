@@ -148,7 +148,7 @@ def _infer_gateway_protocol(path: str, configured_provider: Optional[str]) -> st
     return "chat_completions"
 
 
-def _search_endpoint(
+def resolve_search_endpoint(
     base_url: str,
     model: str,
     configured_provider: Optional[str] = None,
@@ -254,7 +254,7 @@ def _search_endpoint(
     return endpoint, provider, resolved_protocol
 
 
-def _response_request_id(response: Any) -> Optional[str]:
+def response_request_id(response: Any) -> Optional[str]:
     headers = getattr(response, "headers", None)
     if headers is None:
         return None
@@ -262,13 +262,13 @@ def _response_request_id(response: Any) -> Optional[str]:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
-def _response_status_code(response: Any) -> Optional[int]:
+def response_status_code(response: Any) -> Optional[int]:
     status_code = getattr(response, "status_code", None)
     return status_code if type(status_code) is int else None
 
 
 def _require_successful_search_status(response: Any) -> None:
-    status_code = _response_status_code(response)
+    status_code = response_status_code(response)
     if status_code is None or not 200 <= status_code < 300:
         raise SearchHTTPStatusError("search API response did not return HTTP 2xx")
 
@@ -472,7 +472,7 @@ def _parse_search_response(
                         merged_sources.setdefault(entry["url"], entry)
                     active_search_call["sources"] = list(merged_sources.values())
 
-    request_id = _response_request_id(response)
+    request_id = response_request_id(response)
     response_status = payload.get("status") if isinstance(payload.get("status"), str) else None
     if not search_calls:
         observed_search_calls = 0
@@ -653,7 +653,7 @@ def _parse_anthropic_search_response(
         elif block_type == "text" and search_completed and isinstance(block.get("text"), str):
             answer_parts.append(block["text"])
 
-    request_id = _response_request_id(response)
+    request_id = response_request_id(response)
     source_urls = tuple(dict.fromkeys(url for call in calls for url in call["source_urls"]))
     content, reasoning_content = _split_reasoning_and_answer("\n".join(answer_parts).strip())
     base_resp_present = "base_resp" in payload
@@ -765,7 +765,7 @@ def _parse_mimo_search_response(
         and item.get("type") == "url_citation"
     ]
     source_urls = tuple(_extract_source_urls(citation_annotations))
-    request_id = _response_request_id(response)
+    request_id = response_request_id(response)
     model_allowed = model_resolution_allowed(
         provider,
         protocol,
@@ -970,7 +970,7 @@ def _parse_external_answer_response(
     )
 
 
-def _canonical_http_json(response: Any) -> Tuple[Any, str, str]:
+def canonical_http_json(response: Any) -> Tuple[Any, str, str]:
     """Hash canonical JSON, not network bytes; real raw JSON is strictly decoded.
 
     Synthetic response doubles without text/content use an explicitly labelled
@@ -1182,7 +1182,7 @@ def _normalize_provider_usage(
     }
 
 
-def _utc_now() -> str:
+def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
@@ -1204,7 +1204,7 @@ def _with_attempt_receipt(
         metadata["local_request_id"] = attempt_id
     metadata.update(
         {
-            "http_status_code": _response_status_code(response),
+            "http_status_code": response_status_code(response),
             "requested_model": requested_model,
             "search_protocol": protocol,
             "response_sha256": response_sha256,
@@ -1212,7 +1212,7 @@ def _with_attempt_receipt(
             "model_resolution_sha256": model_resolution_sha256(model_resolution),
             "attempt_id": attempt_id,
             "started_at": started_at,
-            "completed_at": _utc_now(),
+            "completed_at": utc_now(),
             "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
         }
     )
@@ -1256,7 +1256,7 @@ def _with_attempt_receipt(
     )
 
 
-def _failed_attempt_receipt(
+def failed_attempt_receipt(
     response: Any,
     attempt_id: str,
     started_at: str,
@@ -1270,14 +1270,14 @@ def _failed_attempt_receipt(
 ) -> Dict[str, Any]:
     receipt: Dict[str, Any] = {
         "provider": provider,
-        "request_id": _response_request_id(response),
+        "request_id": response_request_id(response),
         "response_id": None,
         "actual_model": None,
         "search_status": "unverified",
         "response_status": None,
-        "http_status_code": _response_status_code(response),
+        "http_status_code": response_status_code(response),
         "started_at": started_at,
-        "completed_at": _utc_now(),
+        "completed_at": utc_now(),
         "attempt_id": attempt_id,
         "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
         "search_receipt_id": None,
@@ -1297,7 +1297,7 @@ def _failed_attempt_receipt(
             model_resolution_sha256=model_resolution_sha256(model_resolution),
         )
         try:
-            payload, response_sha256, response_json_basis = _canonical_http_json(response)
+            payload, response_sha256, response_json_basis = canonical_http_json(response)
             reported_model = payload.get("model") if isinstance(payload, dict) else None
             reported_id = payload.get("id") if isinstance(payload, dict) else None
             receipt.update(
@@ -1445,10 +1445,10 @@ def _search_request_headers(api_key: str, protocol: str) -> Dict[str, str]:
 
 # This is an application-side bound for an explicit experimental request, not
 # a claimed provider maximum. Callers must reserve the corresponding budget.
-_SEARCH_MAX_OUTPUT_TOKENS = 1_000_000
+SEARCH_MAX_OUTPUT_TOKENS = 1_000_000
 
 
-def _validate_search_generation_controls(
+def validate_search_generation_controls(
     thinking_enabled: Optional[bool], max_output_tokens: Optional[int]
 ) -> None:
     if thinking_enabled is not None and type(thinking_enabled) is not bool:
@@ -1489,7 +1489,7 @@ def _search_request_payload(
     capabilities: Any = None,
 ) -> Dict[str, Any]:
     """Build search/answer request payload according to protocol and declared capabilities."""
-    _validate_search_generation_controls(thinking_enabled, max_output_tokens)
+    validate_search_generation_controls(thinking_enabled, max_output_tokens)
     caps = _normalize_capabilities(capabilities)
     if thinking_enabled is not None and not (
         protocol in {"anthropic_messages", "mimo_chat_completions", "chat_completions"}
@@ -1618,7 +1618,7 @@ class LLMClient:
     @property
     def supports_web_search(self) -> bool:
         try:
-            _search_endpoint(
+            resolve_search_endpoint(
                 self.base_url,
                 self.model,
                 self.provider_name,
@@ -1633,7 +1633,7 @@ class LLMClient:
     def supports_search_json_mode(self) -> bool:
         """Official JSON syntax mode; not proof of schema validity or search execution."""
         try:
-            _, provider, protocol = _search_endpoint(
+            _, provider, protocol = resolve_search_endpoint(
                 self.base_url,
                 self.model,
                 self.provider_name,
@@ -1657,7 +1657,7 @@ class LLMClient:
         max_output_tokens: Optional[int] = None,
     ) -> str:
         """发送同步请求。"""
-        _validate_search_generation_controls(thinking_enabled, max_output_tokens)
+        validate_search_generation_controls(thinking_enabled, max_output_tokens)
         session = http_client_manager.get_sync_session()
 
         headers = {
@@ -1697,14 +1697,14 @@ class LLMClient:
         research_final_json: bool = False,
     ) -> LLMSearchResponse:
         """Call an allowlisted Responses web_search route and preserve its receipt."""
-        _validate_search_generation_controls(thinking_enabled, max_output_tokens)
+        validate_search_generation_controls(thinking_enabled, max_output_tokens)
         if type(research_final_json) is not bool:
             raise ValueError("research_final_json must be boolean")
         if type(json_mode) is not bool:
             raise ValueError("json_mode must be an explicit boolean")
         prompt, system_prompt, external_mode = render_external_request(prompt, system_prompt)
         requested_model = self.model
-        endpoint, provider, protocol = _search_endpoint(
+        endpoint, provider, protocol = resolve_search_endpoint(
             self.base_url,
             requested_model,
             self.provider_name,
@@ -1772,7 +1772,7 @@ class LLMClient:
             resolution = normalize_model_resolution(work_attempt.model_resolution)
         session = http_client_manager.get_sync_session()
         headers = _search_request_headers(self.api_key, protocol)
-        started_at = _utc_now()
+        started_at = utc_now()
         if work_attempt is not None:
             work_attempt.consume_for_post()
         response = None
@@ -1786,7 +1786,7 @@ class LLMClient:
             )
             response.raise_for_status()
             _require_successful_search_status(response)
-            response_payload, response_sha256, response_json_basis = _canonical_http_json(response)
+            response_payload, response_sha256, response_json_basis = canonical_http_json(response)
             parse_response = (
                 _parse_external_answer_response
                 if external_mode == "external_context_only"
@@ -1813,7 +1813,7 @@ class LLMClient:
                 ):
                     raise ValueError("research_native_final_incomplete_or_private")
         except Exception as error:
-            receipt = _failed_attempt_receipt(
+            receipt = failed_attempt_receipt(
                 response,
                 attempt_id,
                 started_at,
@@ -1856,7 +1856,7 @@ class LLMClient:
                 )
         if work_attempt is not None:
             work_attempt.record_response(
-                http_status_code=_response_status_code(response),
+                http_status_code=response_status_code(response),
                 request_id=result.request_id,
                 receipt=result.execution_metadata,
                 **({"research_visible_output": visible} if visible is not None else {}),
@@ -1899,7 +1899,7 @@ class AsyncLLMClient:
     @property
     def supports_web_search(self) -> bool:
         try:
-            _search_endpoint(
+            resolve_search_endpoint(
                 self.base_url,
                 self.model,
                 self.provider_name,
@@ -1957,12 +1957,12 @@ class AsyncLLMClient:
         json_mode: bool = False,
     ) -> LLMSearchResponse:
         """Async counterpart of the same allowlisted search adapter."""
-        _validate_search_generation_controls(thinking_enabled, max_output_tokens)
+        validate_search_generation_controls(thinking_enabled, max_output_tokens)
         if type(json_mode) is not bool:
             raise ValueError("json_mode must be an explicit boolean")
         prompt, system_prompt, external_mode = render_external_request(prompt, system_prompt)
         requested_model = self.model
-        endpoint, provider, protocol = _search_endpoint(
+        endpoint, provider, protocol = resolve_search_endpoint(
             self.base_url,
             requested_model,
             self.provider_name,
@@ -2030,7 +2030,7 @@ class AsyncLLMClient:
             resolution = normalize_model_resolution(work_attempt.model_resolution)
         client = await http_client_manager.get_async_client()
         headers = _search_request_headers(self.api_key, protocol)
-        started_at = _utc_now()
+        started_at = utc_now()
         if work_attempt is not None:
             work_attempt.consume_for_post()
         response = None
@@ -2044,7 +2044,7 @@ class AsyncLLMClient:
             )
             response.raise_for_status()
             _require_successful_search_status(response)
-            response_payload, response_sha256, response_json_basis = _canonical_http_json(response)
+            response_payload, response_sha256, response_json_basis = canonical_http_json(response)
             parse_response = (
                 _parse_external_answer_response
                 if external_mode == "external_context_only"
@@ -2060,7 +2060,7 @@ class AsyncLLMClient:
                 allow_custom_provider=bool(self.protocol or self.capabilities),
             )
         except Exception as error:
-            receipt = _failed_attempt_receipt(
+            receipt = failed_attempt_receipt(
                 response,
                 attempt_id,
                 started_at,
@@ -2102,7 +2102,7 @@ class AsyncLLMClient:
                     visible
                 )
             work_attempt.record_response(
-                http_status_code=_response_status_code(response),
+                http_status_code=response_status_code(response),
                 request_id=result.request_id,
                 receipt=result.execution_metadata,
                 research_visible_output=visible,
@@ -2122,7 +2122,8 @@ class AsyncLLMClient:
 # Versioned cross-module contract. Consumers use these exports, never owner internals.
 MODULE_API_PROTOCOL = "stockqa.llm-client-module/1.1.0"
 MODULE_API_EXPORTS = frozenset(
-    [
+    set(globals().get("MODULE_API_EXPORTS", ()))
+    | {
         "SEARCH_MAX_OUTPUT_TOKENS",
         "canonical_http_json",
         "failed_attempt_receipt",
@@ -2131,22 +2132,7 @@ MODULE_API_EXPORTS = frozenset(
         "response_status_code",
         "utc_now",
         "validate_search_generation_controls",
-    ]
+        "api_llm_client_validate_search_generation_controls",
+    }
 )
-SEARCH_MAX_OUTPUT_TOKENS = _SEARCH_MAX_OUTPUT_TOKENS
-canonical_http_json = _canonical_http_json
-failed_attempt_receipt = _failed_attempt_receipt
-response_request_id = _response_request_id
-response_status_code = _response_status_code
-resolve_search_endpoint = _search_endpoint
-utc_now = _utc_now
-validate_search_generation_controls = _validate_search_generation_controls
-
-
-# Additive, versioned owner exports for cross-module consumers.
-MODULE_API_PROTOCOL = "stockqa.llm-client-module/1.1.0"
-api_llm_client_validate_search_generation_controls = _validate_search_generation_controls
-MODULE_API_EXPORTS = frozenset(
-    set(globals().get("MODULE_API_EXPORTS", ()))
-    | {"api_llm_client_validate_search_generation_controls"}
-)
+api_llm_client_validate_search_generation_controls = validate_search_generation_controls

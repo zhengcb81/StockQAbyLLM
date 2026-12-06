@@ -254,7 +254,7 @@ def test_existing_saved_answer_directory_does_not_require_capture_to_still_be_en
 ):
     import json
 
-    from src.providers.llm_provider import _final_answer_diagnostic_policy
+    from src.providers.llm_provider import final_answer_diagnostic_policy
 
     directory = tmp_path / "final-answer-diagnostics"
     directory.mkdir()
@@ -262,6 +262,6 @@ def test_existing_saved_answer_directory_does_not_require_capture_to_still_be_en
         (tmp_path / "quick_scan_final_answer_diagnostics.json").write_text(
             json.dumps(dict(schema_version="1.0.0", enabled=False)), encoding="utf8"
         )
-    assert _final_answer_diagnostic_policy(tmp_path / "llm_apis.json") is None
-    saved = _final_answer_diagnostic_policy(tmp_path / "llm_apis.json", recovery_only=True)
+    assert final_answer_diagnostic_policy(tmp_path / "llm_apis.json") is None
+    saved = final_answer_diagnostic_policy(tmp_path / "llm_apis.json", recovery_only=True)
     assert saved["directory"] == directory and saved["max_final_answer_bytes"] == 32 * 1024 * 1024

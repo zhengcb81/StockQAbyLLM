@@ -32,7 +32,7 @@ def late_pack(tmp_path, monkeypatch, *, unknown=False, event_fault=None):
     )
     monkeypatch.setattr(
         llm_client,
-        "_utc_now",
+        "utc_now",
         lambda: datetime.fromtimestamp(clock[0], timezone.utc).isoformat().replace("+00:00", "Z"),
     )
     if event_fault:

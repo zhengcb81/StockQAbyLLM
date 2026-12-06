@@ -405,7 +405,7 @@ class IsolationTests(unittest.TestCase):
         )
 
     def amendment(self, new=None):
-        from src.utils.quick_scan_work_store import _budget_policy_projection
+        from src.utils.quick_scan_work_store import budget_policy_projection
 
         new = new or json.loads(json.dumps(self.policy))
         new["policy_version"] = "v2"
@@ -427,7 +427,7 @@ class IsolationTests(unittest.TestCase):
         kwargs = {
             "old_policy": self.policy,
             "new_policy": new,
-            "expected_policy_snapshot_sha256": _budget_policy_projection(self.policy)[
+            "expected_policy_snapshot_sha256": budget_policy_projection(self.policy)[
                 "policy_snapshot_sha256"
             ],
             "audit": {

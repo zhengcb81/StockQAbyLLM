@@ -5,7 +5,7 @@ import pytest
 
 from src.providers.llm_client import LLMTransportAttemptError
 from src.providers.llm_research_client import ResearchChatSession
-from src.utils.quick_scan_work_store import _sanitized_receipt
+from src.utils.quick_scan_work_store import sanitize_transport_receipt
 from src.utils.quick_scan_work_transport import (
     QuickScanSendAttempt,
     QuickScanWorkUncertainError,
@@ -65,14 +65,16 @@ def test_original_native_receipt_retains_code_without_output(
     "value", ["RAW_PROVIDER_CANARY", "research_incomplete_output CANARY", None, True, [], {}, 123]
 )
 def test_sanitizer_rejects_untrusted_diagnostic_values(value):
-    assert "research_validation_code" not in _sanitized_receipt({"research_validation_code": value})
+    assert "research_validation_code" not in sanitize_transport_receipt(
+        {"research_validation_code": value}
+    )
 
 
 def test_success_and_legacy_receipts_unchanged(tmp_path, transport):
     from src.utils.quick_scan_work_store import quick_scan_receipt_sha256
 
     receipt = {"attempt_id": "old", "http_status_code": 200}
-    assert _sanitized_receipt(receipt) == receipt
+    assert sanitize_transport_receipt(receipt) == receipt
     assert quick_scan_receipt_sha256(receipt) == quick_scan_receipt_sha256(
         {**receipt, "research_validation_code": "UNTRUSTED_CANARY"}
     )

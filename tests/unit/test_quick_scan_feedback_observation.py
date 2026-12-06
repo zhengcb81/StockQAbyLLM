@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from src.storage.feedback_repo import feedback_repository
 from src.utils.quick_scan_feedback_observation import (
     SCHEMA_VERSION,
     emit_refresh_observation,
@@ -81,7 +82,7 @@ def _unknown_send(tmp_path):
 def _observed(store, request, policy):
     result = inspect_refresh(store.path, request, policy=policy)
     view = ReadOnlyWorkView(store.path)
-    facts = project_question_receipts(view, result, request)
+    facts = project_question_receipts(view, result, request, repo=feedback_repository())
     rows = observe(result, facts)
     return result, facts, rows
 
@@ -534,7 +535,9 @@ def test_unhosted_inspection_keeps_original_ledger_and_paid_status(tmp_path, mon
     request = _request(store, item, policy)
     result = inspect_refresh(store.path, request, policy=policy)
     before = store.path.read_bytes()
-    rows = emit_refresh_observation(result, request, store.path, environ={})
+    rows = emit_refresh_observation(
+        result, request, store.path, environ={}, repo=feedback_repository()
+    )
     assert store.path.read_bytes() == before and result["API_requests"] == 0
     captured = [
         json.loads(marker.with_suffix(".jsonl").read_bytes())
@@ -544,7 +547,12 @@ def test_unhosted_inspection_keeps_original_ledger_and_paid_status(tmp_path, mon
     row = next(row for row in captured if row["actual"] == "send_uncertain")
     assert row["disposition"] == "expected" and row["attempt_id"] == attempt["attempt_id"]
     assert (
-        feedback_ledger(inbox / "bindings.sqlite", row["evidence_ref"], row["attempt_id"])
+        feedback_ledger(
+            inbox / "bindings.sqlite",
+            row["evidence_ref"],
+            row["attempt_id"],
+            repo=feedback_repository(),
+        )
         == store.path
     )
 
@@ -565,6 +573,7 @@ def test_emit_writes_jsonl_beside_the_public_result(tmp_path):
             "RESEARCH_FEEDBACK_RUN_ID": "run-fixture",
             "RESEARCH_FEEDBACK_ATTEMPT_ID": "attempt-first",
         },
+        repo=feedback_repository(),
     )
     assert rows and all(row["run_id"] == "run-fixture" for row in rows)
     assert all(row["attempt_id"] == "attempt-first" for row in rows)
@@ -586,7 +595,11 @@ def test_emit_write_failure_keeps_native_business_result(tmp_path):
     # must still be complete and the call must not raise.
     assert (
         emit_refresh_observation(
-            result, request, store.path, environ={"RESEARCH_FEEDBACK_OUT": str(blocked)}
+            result,
+            request,
+            store.path,
+            environ={"RESEARCH_FEEDBACK_OUT": str(blocked)},
+            repo=feedback_repository(),
         )
         == []
     )
@@ -603,7 +616,11 @@ def test_corrupt_ledger_observation_is_diagnostic_only(tmp_path):
     store.path.unlink()
     assert (
         emit_refresh_observation(
-            result, request, store.path, environ={"RESEARCH_FEEDBACK_OUT": str(out)}
+            result,
+            request,
+            store.path,
+            environ={"RESEARCH_FEEDBACK_OUT": str(out)},
+            repo=feedback_repository(),
         )
         == []
     )

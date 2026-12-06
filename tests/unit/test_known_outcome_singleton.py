@@ -365,7 +365,7 @@ def test_native_singleton_caller_rehash_cannot_replace_original_read_proof(
 def test_rehashed_singleton_intent_cannot_replace_original_receipt_anchor(
     tmp_path, transport, monkeypatch, field
 ):
-    from src.utils.quick_scan_research_intent import _hash
+    from src.utils.quick_scan_research_intent import hash_intent
 
     store, clock, item, args, policy, _ = single(tmp_path, transport, monkeypatch)
     clock[0] += 121
@@ -381,7 +381,7 @@ def test_rehashed_singleton_intent_cannot_replace_original_receipt_anchor(
         con.execute("DROP TRIGGER quick_scan_research_intent_no_update")
         con.execute(
             "UPDATE quick_scan_research_intent SET " + field + "=?,binding_sha256=?",
-            (binding[field], _hash(binding)),
+            (binding[field], hash_intent(binding)),
         )
     before = store.path.read_bytes()
     with pytest.raises((ValueError, RuntimeError), match="physical_receipt_mismatch"):
@@ -438,7 +438,7 @@ def test_provided_context_singleton_rejects_original_binding_corruption(
         elif fault == "provided-rehashed":
             import json
 
-            from src.utils.quick_scan_research_intent import _encode, _hash
+            from src.utils.quick_scan_research_intent import encode_intent, hash_intent
 
             connection.row_factory = sqlite3.Row
             row = connection.execute("SELECT * FROM quick_scan_research_intent").fetchone()
@@ -455,11 +455,11 @@ def test_provided_context_singleton_rejects_original_binding_corruption(
             }
             binding.update(
                 work_item_ids=json.loads(row["work_item_ids_json"]),
-                provided_context_sha256=_hash(context),
+                provided_context_sha256=hash_intent(context),
             )
             connection.execute(
                 "UPDATE quick_scan_research_intent SET provided_context_json=?,binding_sha256=?",
-                (_encode(context), _hash(binding)),
+                (encode_intent(context), hash_intent(binding)),
             )
         else:
             connection.execute(

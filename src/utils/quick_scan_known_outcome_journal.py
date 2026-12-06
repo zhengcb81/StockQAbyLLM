@@ -59,11 +59,11 @@ def get(store, work_item_id):
     return store.get_owner_retry_decision(work_item_id)
 
 
-def _physical(_store, con, item, attempt):
+def derive_physical_receipt(_store, con, item, attempt):
     return derive_original_physical_receipt(con, item, attempt)
 
 
-def _read(_store, con, row):
+def read_owner_work_decision(_store, con, row):
     return read_native_owner_work_decision(con, row)
 
 
@@ -89,12 +89,10 @@ def retry_request(store, con, work_item_id, **options):
 
 # Versioned cross-module contract. Consumers use only names listed here.
 MODULE_API_PROTOCOL = "stockqa.known-outcome-journal-module/1.3.0"
-derive_physical_receipt = _physical
-read_owner_work_decision = _read
-physical_attempt_projection = _physical
+physical_attempt_projection = derive_physical_receipt
 api_known_outcome_journal_authorize = authorize_owner_work_decision
-api_known_outcome_journal_physical = _physical
-api_known_outcome_journal_read = _read
+api_known_outcome_journal_physical = derive_physical_receipt
+api_known_outcome_journal_read = read_owner_work_decision
 validate_tables = validate_decision_records
 MODULE_API_EXPORTS = frozenset(
     {
