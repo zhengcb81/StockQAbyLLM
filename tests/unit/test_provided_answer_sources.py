@@ -35,7 +35,7 @@ def provided(tmp_path, monkeypatch):
     from src.providers import llm_client
     from src.utils.http_client import http_client_manager
 
-    monkeypatch.setattr(llm_client, "_utc_now", lambda: "2027-01-15T08:00:00Z")
+    monkeypatch.setattr(llm_client, "utc_now", lambda: "2027-01-15T08:00:00Z")
     store = QuickScanWorkStore(tmp_path / "sources.sqlite", clock=lambda: 1800000000.0)
     context = _v2_context()
     qid = "IQS_01"
@@ -279,9 +279,11 @@ def test_provided_summary_tampering_and_foreign_member_are_not_source_authority(
         ]
         data = json.loads(raw)
         data["records"][0]["source_url"] = "https://foreign.example.invalid/annual"
-        from src.utils.quick_scan_research_intent import _encode
+        from src.utils.quick_scan_research_intent import encode_intent
 
-        c.execute("UPDATE quick_scan_research_intent SET provided_context_json=?", (_encode(data),))
+        c.execute(
+            "UPDATE quick_scan_research_intent SET provided_context_json=?", (encode_intent(data),)
+        )
     with pytest.raises(ValueError, match="binding_corrupt"):
         project_quick_scan_answer_sources(execution, work_store=f.store, work_item_id=f.work_id)
     assert len(f.sent) == 1

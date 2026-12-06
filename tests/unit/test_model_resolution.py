@@ -238,17 +238,20 @@ def test_external_resolution_1_1_adds_scoped_deepseek_without_reinterpreting_old
     ],
 )
 def test_external_text_endpoint_rejects_untrusted_host_path_and_provider(url, provider):
-    from src.providers.llm_client import SearchCapabilityUnavailable, _search_endpoint
+    from src.providers.llm_client import (
+        SearchCapabilityUnavailable,
+        resolve_search_endpoint,
+    )
 
     with pytest.raises(SearchCapabilityUnavailable):
-        _search_endpoint(url, "deepseek-flash", provider, external_context_only=True)
+        resolve_search_endpoint(url, "deepseek-flash", provider, external_context_only=True)
 
 
 def test_deepseek_external_text_does_not_claim_native_search_capability():
     from src.providers.llm_client import (
         LLMClient,
         SearchCapabilityUnavailable,
-        _search_endpoint,
+        resolve_search_endpoint,
     )
 
     client = LLMClient(
@@ -259,7 +262,7 @@ def test_deepseek_external_text_does_not_claim_native_search_capability():
     )
     assert client.supports_web_search is False
     with pytest.raises(SearchCapabilityUnavailable):
-        _search_endpoint(client.base_url, client.model, client.provider_name)
-    assert _search_endpoint(
+        resolve_search_endpoint(client.base_url, client.model, client.provider_name)
+    assert resolve_search_endpoint(
         client.base_url, client.model, client.provider_name, external_context_only=True
     ) == ("https://api.deepseek.com/responses", "deepseek", "responses")

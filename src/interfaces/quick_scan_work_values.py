@@ -130,13 +130,13 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]{1,160}$")
 # Hyphens accepted per owner sign-off (2026-10-05 round-51): the W04
 # identity-export package issues ENT_<uuid> entity ids (e.g. the frozen
 # golden ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001).
-_ENTITY_ID = re.compile(r"^ENT_[A-Za-z0-9_-]+$")
+ENTITY_ID = re.compile(r"^ENT_[A-Za-z0-9_-]+$")
 
 
 # Original StockWiki G2b source bindings use both UUIDv4 and compact lowercase
 # 32-hex opaque IDs (including source-master hashes). Preserve those exact IDs
 # and legacy BND spelling; matching this lexical form never grants authority.
-_BINDING_ID = re.compile(
+BINDING_ID = re.compile(
     r"^(?:BND_[A-Za-z0-9_]+|BIND_(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-"
     r"[89ab][0-9a-f]{3}-[0-9a-f]{12}))$"
 )
@@ -202,7 +202,7 @@ def _sanitized_receipt(receipt: object) -> dict:
         value = receipt[key]
         if key == "source_urls":
             try:
-                result[key] = _canonical_source_urls(value)
+                result[key] = canonical_source_urls(value)
             except ValueError:
                 continue
         elif key in {
@@ -254,7 +254,7 @@ def _canonical_native_events(value: object) -> list[dict]:
                 )
         if "source_urls" in original:
             event["source_urls"] = (
-                _canonical_source_urls(original["source_urls"]) if original["source_urls"] else []
+                canonical_source_urls(original["source_urls"]) if original["source_urls"] else []
             )
         if "sources" in original:
             if not isinstance(original["sources"], list) or len(original["sources"]) > 20:
@@ -267,7 +267,7 @@ def _canonical_native_events(value: object) -> list[dict]:
                     "published_date",
                 }:
                     raise ValueError("invalid native source fields")
-                entry: dict[str, Any] = {"url": _canonical_source_urls([source["url"]])[0]}
+                entry: dict[str, Any] = {"url": canonical_source_urls([source["url"]])[0]}
                 for key, maximum in (("title", 500), ("published_date", 80)):
                     if key in source:
                         entry[key] = (
@@ -380,7 +380,7 @@ def cost_to_micros(value: object, label: str, *, allow_zero: bool = False) -> in
     return _cost_to_micros(value, label, allow_zero=allow_zero)
 
 
-def _budget_policy_projection(policy: object) -> dict:
+def budget_policy_projection(policy: object) -> dict:
     """Validate and canonicalize StockQA's secret-free Q09 policy projection."""
     if not isinstance(policy, dict) or policy.get("configured") is not True:
         raise ValueError("a configured quick-scan budget policy is required")
@@ -536,7 +536,7 @@ def _budget_policy_projection(policy: object) -> dict:
     }
 
 
-def _canonical_source_urls(value: object) -> list[str]:
+def canonical_source_urls(value: object) -> list[str]:
     if not isinstance(value, (list, tuple)) or not value or len(value) > 20:
         raise ValueError("verified search receipt requires source URLs")
     result = []
@@ -555,7 +555,7 @@ def _canonical_source_urls(value: object) -> list[str]:
             safe_query = [
                 (key, value)
                 for key, value in parse_qsl(parts.query, keep_blank_values=True)
-                if not _sensitive_query_parameter(key)
+                if not sensitive_query_parameter(key)
             ]
             canonical = urlunsplit(
                 (
@@ -575,7 +575,7 @@ def _canonical_source_urls(value: object) -> list[str]:
     return result
 
 
-def _sensitive_query_parameter(name: str) -> bool:
+def sensitive_query_parameter(name: str) -> bool:
     normalized = re.sub(r"[^a-z0-9]", "", name.lower())
     exact_names = {
         "key",
@@ -601,7 +601,7 @@ def _sensitive_query_parameter(name: str) -> bool:
     )
 
 
-def _timestamp(value: object, label: str) -> str:
+def validate_timestamp(value: object, label: str) -> str:
     timestamp = _safe_text(value, label, maximum=80)
     parsed_value = timestamp[:-1] + "+00:00" if timestamp.endswith("Z") else timestamp
     try:
@@ -613,19 +613,19 @@ def _timestamp(value: object, label: str) -> str:
     return timestamp
 
 
-def _safe(value: object, label: str) -> str:
+def validate_safe_identifier(value: object, label: str) -> str:
     if not isinstance(value, str) or not _SAFE_ID.fullmatch(value):
         raise ValueError(f"invalid {label}")
     return value
 
 
-def _sha256(value: object, label: str) -> str:
+def validate_sha256(value: object, label: str) -> str:
     if not isinstance(value, str) or not _HEX_SHA256.fullmatch(value):
         raise ValueError(f"invalid {label}")
     return value
 
 
-def _canonical_bindings(source_binding_ref: str, source_binding_refs: Sequence[str]) -> str:
+def canonical_bindings(source_binding_ref: str, source_binding_refs: Sequence[str]) -> str:
     """Freeze every entity binding; the singular ref is only the prompt anchor."""
     if (
         isinstance(source_binding_refs, (str, bytes))
@@ -635,7 +635,7 @@ def _canonical_bindings(source_binding_ref: str, source_binding_refs: Sequence[s
         raise ValueError("source_binding_refs must be a nonempty sequence")
     refs = []
     for ref in source_binding_refs:
-        if not isinstance(ref, str) or not _BINDING_ID.fullmatch(ref):
+        if not isinstance(ref, str) or not BINDING_ID.fullmatch(ref):
             raise ValueError("invalid source_binding_refs")
         refs.append(ref)
     if len(set(refs)) != len(refs) or source_binding_ref not in refs:
@@ -654,12 +654,12 @@ def validate_positive_number(value: object, label: str, *, maximum: float) -> fl
     return number
 
 
-ENTITY_ID = _ENTITY_ID
-BINDING_ID = _BINDING_ID
-budget_policy_projection = _budget_policy_projection
-canonical_bindings = _canonical_bindings
-canonical_source_urls = _canonical_source_urls
-validate_safe_identifier = _safe
-sensitive_query_parameter = _sensitive_query_parameter
-validate_sha256 = _sha256
-validate_timestamp = _timestamp
+ENTITY_ID = ENTITY_ID
+BINDING_ID = BINDING_ID
+budget_policy_projection = budget_policy_projection
+canonical_bindings = canonical_bindings
+canonical_source_urls = canonical_source_urls
+validate_safe_identifier = validate_safe_identifier
+sensitive_query_parameter = sensitive_query_parameter
+validate_sha256 = validate_sha256
+validate_timestamp = validate_timestamp

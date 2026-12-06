@@ -91,7 +91,7 @@ def test_real_pack_send_path_uses_mode_specific_generated_prompt(
     )
     monkeypatch.setattr(transport, "assert_question_pack_binding", Mock())
     monkeypatch.setattr(module, "external_answer_search_mode", lambda: None)
-    monkeypatch.setattr(module, "_final_answer_diagnostic_policy", lambda _: None)
+    monkeypatch.setattr(module, "final_answer_diagnostic_policy", lambda _: None)
     with standard_answer_transport(standard):
         expected = provider._build_prompt("", question_pack=questions)
         result = provider.search_question_pack(questions)

@@ -14,8 +14,7 @@ from typing import Callable
 
 from src.interfaces.research_intent_codec import NativeIntentScope
 from src.interfaces.research_intent_codec import binding_from_row as binding_from_row
-from src.interfaces.research_intent_codec import encode_intent as _encode
-from src.interfaces.research_intent_codec import hash_intent as _hash
+from src.interfaces.research_intent_codec import encode_intent, hash_intent
 from src.storage.research_intent_repo import (
     RESEARCH_INTENT_SCHEMA as DDL_RESEARCH_INTENT,
 )
@@ -41,7 +40,7 @@ def endpoint_profile_id(endpoint, *, route_id, provider_config_ref, provider, mo
     values = (endpoint, route_id, provider_config_ref, provider, model)
     if any(not isinstance(value, str) or not value.strip() for value in values):
         raise ValueError("native_endpoint_profile_binding_invalid")
-    digest = _hash(
+    digest = hash_intent(
         {
             "protocol": "stockqa.endpoint-profile/1.0.0",
             "endpoint": endpoint,
@@ -154,16 +153,16 @@ def bind_native_send(function, *, scope: Callable[[], NativeIntentScope | None] 
             work_item_ids=list(members),
         )
         if provided is not None:
-            binding["provided_context_sha256"] = _hash(provided)
+            binding["provided_context_sha256"] = hash_intent(provided)
         store.record_research_intent(
             ResearchIntentLink(
                 task_sha256=task_sha,
                 intent_sha256=intent_sha,
                 native_attempt_id=attempt.attempt_id,
                 request_payload_sha256=request_sha,
-                work_item_ids_json=_encode(list(members)),
-                binding_sha256=_hash(binding),
-                provided_context_json=None if provided is None else _encode(provided),
+                work_item_ids_json=encode_intent(list(members)),
+                binding_sha256=hash_intent(binding),
+                provided_context_json=None if provided is None else encode_intent(provided),
             )
         )
         return attempt
@@ -201,8 +200,8 @@ def anchor_original_receipt(attempt, receipt):
 
 # Additive, versioned owner exports for cross-module consumers.
 MODULE_API_PROTOCOL = "stockqa.utils-quick_scan_research_intent-module/1.2.0"
-api_research_intent_encode = _encode
-api_research_intent_hash = _hash
+api_research_intent_encode = encode_intent
+api_research_intent_hash = hash_intent
 api_research_intent_ddl_v23 = DDL_RESEARCH_INTENT
 api_research_intent_bind = bind_intent
 api_research_intent_binding_from_row = binding_from_row

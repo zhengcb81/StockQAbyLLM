@@ -75,7 +75,7 @@ def prepare(tmp_path, count=2, binding_transform=None):
     )
     value = journal.inputs(action, specs, "ORIGINAL", "ORIGINAL")
     with store._transaction() as db:
-        journal.publish(db, value, items, registered_at=store._now())
+        journal.publish(db, value, items, registered_at=store.now())
     return store, clock, confirmation, canonical_sha256(value), items
 
 

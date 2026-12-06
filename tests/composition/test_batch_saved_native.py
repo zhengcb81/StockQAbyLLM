@@ -20,7 +20,9 @@ def test_same_registered_native_scope_projects_repeatably_without_caller_intent(
     from iqs_company_agent_lab.answers import parse_answers_payload
     from iqs_company_agent_lab.task import task_from_bundle
 
-    from src.utils.quick_scan_owner_budget_continuation_v15 import _read_view
+    from src.utils.quick_scan_owner_budget_continuation_v15 import (
+        api_owner_budget_continuation_v15_read_view,
+    )
     from src.utils.quick_scan_owner_research import (
         OwnerResearchRejected,
         _native_batch_scope,
@@ -37,7 +39,7 @@ def test_same_registered_native_scope_projects_repeatably_without_caller_intent(
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
-        view = _read_view(db, path)
+        view = api_owner_budget_continuation_v15_read_view(db, path)
         admission = read_record(db, config["confirmation_id"])
         entries = {
             row["question_id"]: dict(kind="work", work_item_id=row["work_item_id"])

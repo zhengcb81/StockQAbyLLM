@@ -3,6 +3,7 @@
 import copy
 import json
 import sys
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -241,7 +242,6 @@ def test_modules_consumes_companions_through_public_facades_and_checks_engine_ro
         "iqs_company_agent_lab.api": _companion_facade("iqs.company-agent-public-api/2.3.0"),
         "iqs_agent_runtime_lab.api": _companion_facade("iqs.agent-runtime-public-api/1.4.0"),
     }
-    monkeypatch.setattr(module.sys, "path", [])
     monkeypatch.setattr(module.importlib, "import_module", lambda name: loaded[name])
 
     # The composition root needs no knowledge of companion file layout; the
@@ -274,7 +274,6 @@ def test_modules_reports_a_missing_companion_facade(tmp_path, monkeypatch):
             raise ModuleNotFoundError("companion facade not installed")
         return {"shared_company_engine": engine, "iqs_agent_runtime_lab.api": runtime_api}[name]
 
-    monkeypatch.setattr(module.sys, "path", [])
     monkeypatch.setattr(module.importlib, "import_module", import_module)
     with pytest.raises(
         ValueError, match="shared_company_dependency_unavailable:iqs_company_agent_lab"
@@ -298,7 +297,6 @@ def test_modules_rejects_incompatible_companion_public_protocols(tmp_path, monke
         "iqs_company_agent_lab.api": _companion_facade("iqs.company-agent-public-api/2.2.0"),
         "iqs_agent_runtime_lab.api": _companion_facade("iqs.agent-runtime-public-api/1.4.0"),
     }
-    monkeypatch.setattr(module.sys, "path", [])
     monkeypatch.setattr(module.importlib, "import_module", lambda name: loaded[name])
 
     # A companion may move its files freely; only its declared public
@@ -329,12 +327,18 @@ def test_modules_uses_explicit_import_roots_for_companions(tmp_path, monkeypatch
         "iqs_company_agent_lab.api": _companion_facade("iqs.company-agent-public-api/2.3.0"),
         "iqs_agent_runtime_lab.api": _companion_facade("iqs.agent-runtime-public-api/1.4.0"),
     }
-    monkeypatch.setattr(module.sys, "path", [])
     monkeypatch.setattr(module.importlib, "import_module", lambda name: loaded[name])
 
+    captured = {}
+
+    def capture_roots(roots):
+        captured.update(roots)
+        return nullcontext(roots)
+
+    monkeypatch.setattr(module, "companion_import_roots", capture_roots)
     module._modules(config)
-    assert str(tmp_path / "companion-installed") in module.sys.path
-    assert str(tmp_path / "runtime-installed") in module.sys.path
+    assert captured["iqs_company_agent_lab"] == str(tmp_path / "companion-installed")
+    assert captured["iqs_agent_runtime_lab"] == str(tmp_path / "runtime-installed")
 
 
 @pytest.mark.parametrize(

@@ -15,6 +15,7 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from src.storage.feedback_repo import feedback_repository  # noqa: E402
 from src.utils.quick_scan_feedback_registry import bind_feedback_ledger  # noqa: E402
 from src.utils.quick_scan_work_store import quick_scan_receipt_sha256  # noqa: E402
 from tests.unit.test_quick_scan_feedback_observation import (  # noqa: E402
@@ -324,7 +325,7 @@ def test_reconcile_knows_the_exact_native_paid_cost_without_changing_it(tmp_path
 
     inbox = tmp_path / "previous-owner-inbox"
     registry = inbox / "bindings.sqlite"
-    bind_feedback_ledger(registry, store.path, [observation])
+    bind_feedback_ledger(registry, store.path, [observation], repo=feedback_repository())
     before_bindings = registry.read_bytes()
     assert _apply(None, state, "reconcile", payload, observation_dir=inbox) == expect
     missing = _apply(None, state, "reconcile", payload, observation_dir=tmp_path / "unused")

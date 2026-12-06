@@ -28,7 +28,7 @@ def prepared_unsent(tmp_path, monkeypatch, old_count=2):
 
     monkeypatch.setattr(
         llm_client,
-        "_utc_now",
+        "utc_now",
         lambda: datetime.fromtimestamp(clock[0], timezone.utc).isoformat().replace("+00:00", "Z"),
     )
     monkeypatch.setattr(

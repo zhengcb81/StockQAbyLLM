@@ -24,7 +24,7 @@ _HEX_256 = re.compile(r"^[a-f0-9]{64}$")
 _PACKAGE_ID = re.compile(r"^pkg_[a-f0-9]{64}$")
 _ITEM_ID = re.compile(r"^itm_[a-f0-9]{64}$")
 _OBSERVATION_ID = re.compile(r"^obs_[a-f0-9]{64}$")
-_SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,160}$")
+api_result_outbox_safe_token = re.compile(r"^[A-Za-z0-9_.:-]{1,160}$")
 _ACK_ID = re.compile(r"^ack_[A-Za-z0-9_-]{8,160}$")
 _FORBIDDEN_KEYS = {
     "accepted_ids",
@@ -40,13 +40,13 @@ _FORBIDDEN_KEYS = {
     "source_manifest_id",
     "source_manifest_ids",
 }
-_CAPABILITIES = {
+CAPABILITIES = {
     "entity_security_identity_v1",
     "standard_observation_v1",
     "score_v1",
     "fact_v1",
 }
-_CONTRACT_VERSION_KEYS = {
+CONTRACT_VERSION_KEYS = {
     "identity_schema",
     "answer_schema",
     "observation_schema",
@@ -197,11 +197,11 @@ def validate_exchange_package(package: object) -> dict:
         raise ValueError("exchange package capabilities are invalid")
     if len(set(capabilities)) != len(capabilities):
         raise ValueError("exchange package capabilities must be unique")
-    if not isinstance(contract_versions, dict) or not _CONTRACT_VERSION_KEYS.issubset(
+    if not isinstance(contract_versions, dict) or not CONTRACT_VERSION_KEYS.issubset(
         set(contract_versions)
     ):
         raise ValueError("exchange package contract versions are incomplete")
-    for key in _CONTRACT_VERSION_KEYS:
+    for key in CONTRACT_VERSION_KEYS:
         value = contract_versions[key]
         if key == "answer_schema" or key == "question_catalog":
             _text(value, f"contract version {key}", maximum=80)
@@ -534,14 +534,7 @@ def delivery_key(package_id: str, item_id: str, payload_sha256: str) -> str:
 
 # Versioned cross-module contract. Consumers use these exports, never owner internals.
 MODULE_API_PROTOCOL = "stockqa.result-outbox-module/1.1.0"
-MODULE_API_EXPORTS = frozenset(["CAPABILITIES", "CONTRACT_VERSION_KEYS"])
-CAPABILITIES = _CAPABILITIES
-CONTRACT_VERSION_KEYS = _CONTRACT_VERSION_KEYS
-
-
-# Additive, versioned owner exports for cross-module consumers.
-MODULE_API_PROTOCOL = "stockqa.result-outbox-module/1.1.0"
-api_result_outbox_safe_token = _SAFE_TOKEN
 MODULE_API_EXPORTS = frozenset(
-    set(globals().get("MODULE_API_EXPORTS", ())) | {"api_result_outbox_safe_token"}
+    set(globals().get("MODULE_API_EXPORTS", ()))
+    | {"CAPABILITIES", "CONTRACT_VERSION_KEYS", "api_result_outbox_safe_token"}
 )

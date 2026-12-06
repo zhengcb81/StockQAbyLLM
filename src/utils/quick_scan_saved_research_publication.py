@@ -29,7 +29,10 @@ from src.storage.research_intent_repo import (
 )
 from src.storage.work_ledger_queries import ReadOnlyWorkView
 from src.utils.quick_scan_c06_authority import load_c06_authority
-from src.utils.quick_scan_component_api import supports_public_api_operations
+from src.utils.quick_scan_component_api import (
+    companion_import_roots,
+    supports_public_api_operations,
+)
 from src.utils.quick_scan_delivery_package import build_complete_checkpoint_package
 
 from .quick_scan_known_outcome_journal import (
@@ -752,6 +755,8 @@ def native_dependencies(deployment):
     }
     if not isinstance(deployment, dict) or set(deployment) != set(roles):
         _reject("fixed_component_roles_required")
+    roots = {}
+    inits = {}
     for key, package in roles.items():
         root = Path(deployment[key])
         if not root.is_absolute():
@@ -779,13 +784,16 @@ def native_dependencies(deployment):
             not isinstance(loaded_file, str) or Path(loaded_file).resolve() != init.resolve()
         ):
             _reject("component_import_origin_changed")
-        sys.path.insert(0, str(root / "src"))
-        module = import_module(package)
-        module_file = getattr(module, "__file__", None)
+        roots[package] = str(root / "src")
+        inits[package] = init
+    with companion_import_roots(roots):
+        modules = {package: import_module(package) for package in roots}
+        scan = import_module("iqs_company_agent_lab.api")
+        mapping = import_module("iqs_agent_runtime_lab.api")
+    for package, init in inits.items():
+        module_file = getattr(modules[package], "__file__", None)
         if not isinstance(module_file, str) or Path(module_file).resolve() != init.resolve():
             _reject("component_import_origin_changed")
-    scan = import_module("iqs_company_agent_lab.api")
-    mapping = import_module("iqs_agent_runtime_lab.api")
     if not _supports_declared_public_facade(
         scan,
         "iqs.company-agent-public-api",

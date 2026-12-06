@@ -20,8 +20,8 @@ native work item so a reviewer can re-read the same question.
 
 import logging
 import os
-import sqlite3
 from pathlib import Path
+from typing import Protocol
 
 from src.utils.execution_feedback import (
     emit_execution_observation as emit_execution_observation,
@@ -33,6 +33,51 @@ from src.utils.execution_feedback import write_observations as write_observation
 from src.utils.logger import get_package_logger, log_caught_failure
 
 _logger = get_package_logger(__name__)
+
+
+class FeedbackLedgerQueries(Protocol):
+    """Narrow storage port over one read-only owner ledger snapshot."""
+
+    def ledger_user_version(self, connection) -> int: ...
+
+    def fetch_work_item_row(self, connection, work_item_id: str): ...
+
+    def fetch_attempts_ordered(self, connection, work_item_id: str): ...
+
+    def fetch_highest_generation(
+        self, connection, entity_id: str, question_id: str, scope: str, scope_id: str
+    ): ...
+
+    def exists_newer_unresolved_generation(
+        self,
+        connection,
+        entity_id: str,
+        question_id: str,
+        scope: str,
+        scope_id: str,
+        generation: int,
+    ) -> bool: ...
+
+    def fetch_attempt_response_row(self, connection, attempt_id: str): ...
+
+    def fetch_settled_event_row(self, connection, work_item_id: str, attempt_id: str): ...
+
+    def fetch_budget_state_row(self, connection, attempt_id: str): ...
+
+    def fetch_checkpoint_join_row(self, connection, work_item_id: str): ...
+
+
+class FeedbackObservationRepo(FeedbackLedgerQueries, Protocol):
+    """Narrow storage port for the emit path: projection plus inbox binding."""
+
+    def bind_ledger_rows(
+        self,
+        state: Path,
+        ledger_location: str,
+        bindings,
+        observed,
+    ) -> None: ...
+
 
 SCHEMA_VERSION = "feedback-observation/1"
 OWNER = "stockqa"
@@ -108,7 +153,7 @@ _ISSUE_KEYS = {
 _STALE_GENERATION = "stale-generation-projection"
 
 
-def project_question_receipts(view, result, request):
+def project_question_receipts(view, result, request, *, repo: FeedbackLedgerQueries):
     """Project native per-question facts inside one read-only transaction.
 
     The public result was read in an earlier snapshot. The same public
@@ -119,7 +164,7 @@ def project_question_receipts(view, result, request):
     facts = {}
     projected_items = result.get("work_items") or {}
     with view.inspection_transaction() as connection:
-        schema_version = connection.execute("PRAGMA user_version").fetchone()[0]
+        schema_version = repo.ledger_user_version(connection)
         reprojection = view.owner_refresh_projection(
             entity_id=request["entity_id"],
             question_ids=request["question_ids"],
@@ -136,6 +181,7 @@ def project_question_receipts(view, result, request):
             facts[question_id] = _fb_fact(
                 connection,
                 view,
+                repo,
                 entity_id=request["entity_id"],
                 question_id=question_id,
                 projected=projected,
@@ -181,6 +227,7 @@ def _fb_absent_fact(entity_id, question_id):
 def _fb_fact(
     connection,
     view,
+    repo,
     *,
     entity_id,
     question_id,
@@ -191,49 +238,40 @@ def _fb_fact(
     attempt_id=None,
 ):
     work_item_id = projected["work_item_id"]
-    item = connection.execute(
-        "SELECT * FROM work_item WHERE work_item_id=?", (work_item_id,)
-    ).fetchone()
+    item = repo.fetch_work_item_row(connection, work_item_id)
     if item is None:
         fact = _fb_absent_fact(entity_id, question_id)
         fact.update(projected=True, reprojected=reprojected, work_item_id=work_item_id)
         return fact
-    attempts = connection.execute(
-        "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal", (work_item_id,)
-    ).fetchall()
+    attempts = repo.fetch_attempts_ordered(connection, work_item_id)
     latest = attempts[-1] if attempts else None
     selected = (
         latest
         if attempt_id is None
         else next((row for row in attempts if row["attempt_id"] == attempt_id), None)
     )
-    highest = connection.execute(
-        "SELECT MAX(generation) FROM work_item WHERE entity_id=? AND question_id=? "
-        "AND scope=? AND scope_id=?",
-        (entity_id, question_id, scope_binding["scope"], scope_binding["scope_id"]),
-    ).fetchone()[0]
-    newer_unresolved = (
-        connection.execute(
-            "SELECT 1 FROM work_item WHERE entity_id=? AND question_id=? AND scope=? "
-            "AND scope_id=? AND generation>? AND status IN "
-            "('pending','leased','uncertain','result_ready') LIMIT 1",
-            (
-                entity_id,
-                question_id,
-                scope_binding["scope"],
-                scope_binding["scope_id"],
-                item["generation"],
-            ),
-        ).fetchone()
-        is not None
+    highest = repo.fetch_highest_generation(
+        connection,
+        entity_id,
+        question_id,
+        scope_binding["scope"],
+        scope_binding["scope_id"],
     )
-    receipt, has_response, receipt_readable = _fb_response(connection, view, selected)
+    newer_unresolved = repo.exists_newer_unresolved_generation(
+        connection,
+        entity_id,
+        question_id,
+        scope_binding["scope"],
+        scope_binding["scope_id"],
+        item["generation"],
+    )
+    receipt, has_response, receipt_readable = _fb_response(connection, view, repo, selected)
     settled_reason = (
-        _fb_settled_reason(connection, work_item_id, selected["attempt_id"])
+        _fb_settled_reason(connection, repo, work_item_id, selected["attempt_id"])
         if selected is not None
         else None
     )
-    budget = _fb_budget(connection, selected)
+    budget = _fb_budget(connection, repo, selected)
     fact = {
         "entity_id": entity_id,
         "question_id": question_id,
@@ -255,7 +293,7 @@ def _fb_fact(
         "receipt_sha256": selected["receipt_sha256"] if selected is not None else None,
         "late_receipt": bool(selected is not None and selected["late_receipt_sha256"]),
         "unrecognized_label": _fb_unrecognized(receipt),
-        "checkpoint": _fb_checkpoint(connection, view, work_item_id),
+        "checkpoint": _fb_checkpoint(connection, view, repo, work_item_id),
         "settled_reason": settled_reason,
         "visible_output": _fb_visible_output(view, selected, available=visible_journal),
         "budget_status": None if budget is None else budget["status"],
@@ -267,14 +305,11 @@ def _fb_fact(
     return fact
 
 
-def _fb_response(connection, view, latest):
+def _fb_response(connection, view, repo, latest):
     """Return (receipt, row-present, row-readable) for the latest attempt."""
     if latest is None:
         return None, False, False
-    row = connection.execute(
-        "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?",
-        (latest["attempt_id"],),
-    ).fetchone()
+    row = repo.fetch_attempt_response_row(connection, latest["attempt_id"])
     if row is None:
         return None, False, False
     try:
@@ -286,34 +321,19 @@ def _fb_response(connection, view, latest):
         return None, True, False
 
 
-def _fb_settled_reason(connection, work_item_id, attempt_id):
-    row = connection.execute(
-        "SELECT event_type FROM work_event WHERE work_item_id=? AND attempt_id=? "
-        "AND event_type LIKE 'received_without_answer:%' ORDER BY event_id DESC LIMIT 1",
-        (work_item_id, attempt_id),
-    ).fetchone()
+def _fb_settled_reason(connection, repo, work_item_id, attempt_id):
+    row = repo.fetch_settled_event_row(connection, work_item_id, attempt_id)
     return None if row is None else row[0].split(":", 1)[1]
 
 
-def _fb_budget(connection, latest):
+def _fb_budget(connection, repo, latest):
     if latest is None:
         return None
-    return connection.execute(
-        "SELECT b.status,b.actual_cost_micros,b.cost_source_ref,t.terminal_outcome "
-        "FROM quick_scan_budget_attempt b "
-        "LEFT JOIN quick_scan_budget_terminal t USING(budget_attempt_id) "
-        "WHERE b.work_attempt_id=?",
-        (latest["attempt_id"],),
-    ).fetchone()
+    return repo.fetch_budget_state_row(connection, latest["attempt_id"])
 
 
-def _fb_checkpoint(connection, view, work_item_id):
-    row = connection.execute(
-        "SELECT c.*,w.*,a.attempt_id AS bound_attempt_id FROM answer_checkpoint c "
-        "JOIN work_item w ON w.work_item_id=c.work_item_id "
-        "JOIN attempt a ON a.attempt_id=c.attempt_id WHERE c.work_item_id=?",
-        (work_item_id,),
-    ).fetchone()
+def _fb_checkpoint(connection, view, repo, work_item_id):
+    row = repo.fetch_checkpoint_join_row(connection, work_item_id)
     if row is None:
         return "absent"
     if row["checkpoint_schema_version"] == 3:
@@ -629,7 +649,9 @@ def _fb_cost(fact):
     return None
 
 
-def read_feedback_attempt(view, work_item_id, generation, attempt_id) -> dict | None:
+def read_feedback_attempt(
+    view, work_item_id, generation, attempt_id, *, repo: FeedbackLedgerQueries
+) -> dict | None:
     """Recheck the original attempt using the same owner read facts as F2."""
     with view.inspection_transaction() as connection:
         item = view.item_in_transaction(connection, work_item_id)
@@ -637,10 +659,11 @@ def read_feedback_attempt(view, work_item_id, generation, attempt_id) -> dict | 
             return None
         scope_binding = {key: item[key] for key in ("scope", "scope_id")}
         projected = {key: item[key] for key in ("work_item_id", "generation", "status")}
-        schema_version = connection.execute("PRAGMA user_version").fetchone()[0]
+        schema_version = repo.ledger_user_version(connection)
         fact = _fb_fact(
             connection,
             view,
+            repo,
             entity_id=item["entity_id"],
             question_id=item["question_id"],
             projected=projected,
@@ -695,7 +718,9 @@ def _tracking_incomplete():
     warn_feedback_unavailable("feedback tracking incomplete")
 
 
-def emit_refresh_observation(result, request, ledger_path, *, environ=None):
+def emit_refresh_observation(
+    result, request, ledger_path, *, environ=None, repo: FeedbackObservationRepo
+):
     """Export one invocation's observations; never raises into the business path."""
     environment = os.environ if environ is None else environ
     out = environment.get(ENV_OUT)
@@ -708,7 +733,7 @@ def emit_refresh_observation(result, request, ledger_path, *, environ=None):
         from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
 
         view = ReadOnlyWorkView(ledger_path)
-        facts = project_question_receipts(view, result, request)
+        facts = project_question_receipts(view, result, request, repo=repo)
         rows = observe(
             result,
             facts,
@@ -729,15 +754,18 @@ def emit_refresh_observation(result, request, ledger_path, *, environ=None):
                 [directory / "bindings.sqlite", *([Path(state)] if state else [])]
             ):
                 try:
-                    bind_feedback_ledger(registry, Path(ledger_path), published)
-                except (OSError, ValueError, sqlite3.Error):
+                    bind_feedback_ledger(registry, Path(ledger_path), published, repo=repo)
+                except (OSError, ValueError):
                     _tracking_incomplete()
                     if registry == directory / "bindings.sqlite" and directory != DEFAULT_INBOX:
                         try:
                             bind_feedback_ledger(
-                                DEFAULT_INBOX / "bindings.sqlite", Path(ledger_path), published
+                                DEFAULT_INBOX / "bindings.sqlite",
+                                Path(ledger_path),
+                                published,
+                                repo=repo,
                             )
-                        except (OSError, ValueError, sqlite3.Error):
+                        except (OSError, ValueError):
                             _tracking_incomplete()
             try:
                 for row in native:

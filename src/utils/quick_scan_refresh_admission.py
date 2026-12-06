@@ -228,7 +228,7 @@ class RefreshAdmissionService:
         with closing(self.store.connect()) as connection:
             return cast(dict | None, journal.read_record(connection, confirmation_id))
 
-    def _bundle(self, ref, policy=None, *, originals=None):
+    def bundle(self, ref, policy=None, *, originals=None):
         from src.config.json_config_manager import JSONConfigManager
 
         from .quick_scan_c06_authority import load_c06_authority
@@ -305,7 +305,7 @@ class RefreshAdmissionService:
         for item in proof["preview"]["items"]:
             key = canonical_sha256(item["subject_ref"])
             if key not in bundles:
-                bundles[key] = self._bundle(item["subject_ref"], proof["owner_policy"])
+                bundles[key] = self.bundle(item["subject_ref"], proof["owner_policy"])
             match_question(
                 item,
                 bundles[key],

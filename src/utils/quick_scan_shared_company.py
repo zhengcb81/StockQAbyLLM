@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import copy
 import importlib
-import sys
 from pathlib import Path
 
 from src.utils.quick_scan_component_api import (
+    companion_import_roots,
     company_agent_public_api,
     supports_public_api,
 )
@@ -129,33 +129,29 @@ def _modules(config):
     consumed through its versioned public facade, never through its
     implementation file layout, so a companion may move its files freely.
     """
-    paths = [
-        ("shared_company_engine", Path(config["iqs_root"]) / "scripts"),
-        *_companion_import_roots(config),
-    ]
-    for _, root in reversed(paths):
-        if str(root) not in sys.path:
-            sys.path.insert(0, str(root))
+    roots = {"shared_company_engine": str(Path(config["iqs_root"]) / "scripts")}
+    roots.update({package: str(root) for package, root in _companion_import_roots(config)})
     engine = None
-    for name, root in paths:
-        target = name if name == "shared_company_engine" else name + ".api"
-        try:
-            module = importlib.import_module(target)
-        except ImportError as error:
-            raise ValueError("shared_company_dependency_unavailable:" + name) from error
-        if name == "shared_company_engine":
-            module_path = getattr(module, "__file__", None)
-            if not isinstance(module_path, str) or not Path(module_path).resolve().is_relative_to(
-                root.resolve()
+    with companion_import_roots(roots):
+        for name, root in roots.items():
+            target = name if name == "shared_company_engine" else name + ".api"
+            try:
+                module = importlib.import_module(target)
+            except ImportError as error:
+                raise ValueError("shared_company_dependency_unavailable:" + name) from error
+            if name == "shared_company_engine":
+                module_path = getattr(module, "__file__", None)
+                if not isinstance(module_path, str) or not Path(
+                    module_path
+                ).resolve().is_relative_to(Path(root).resolve()):
+                    raise ValueError("shared_company_dependency_shadowed:" + name)
+                engine = module
+                continue
+            family, minimum_version = COMPANION_FACADES[name]
+            if not _compatible_public_protocol(
+                getattr(module, "PUBLIC_API_PROTOCOL", None), family, minimum_version
             ):
-                raise ValueError("shared_company_dependency_shadowed:" + name)
-            engine = module
-            continue
-        family, minimum_version = COMPANION_FACADES[name]
-        if not _compatible_public_protocol(
-            getattr(module, "PUBLIC_API_PROTOCOL", None), family, minimum_version
-        ):
-            raise ValueError("shared_company_dependency_protocol_unsupported:" + name)
+                raise ValueError("shared_company_dependency_protocol_unsupported:" + name)
     return engine
 
 

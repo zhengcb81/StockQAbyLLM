@@ -106,7 +106,7 @@ def test_actual_sdk_delayed_response_obeys_new_claim_policy_without_renewal(
     )
     assert lifecycle._lease_seconds == lease
     clock = [
-        float(int(store._now()) + 1)
+        float(int(store.now()) + 1)
     ]  # exact seconds avoid ISO microsecond rounding in test-only owner timestamps
     monkeypatch.setattr(store, "clock", lambda: clock[0])
     monkeypatch.setattr(
@@ -116,7 +116,7 @@ def test_actual_sdk_delayed_response_obeys_new_claim_policy_without_renewal(
     )
     monkeypatch.setattr(
         llm_client,
-        "_utc_now",
+        "utc_now",
         lambda: datetime.fromtimestamp(clock[0], timezone.utc).isoformat().replace("+00:00", "Z"),
     )
     observed_errors = []

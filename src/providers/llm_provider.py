@@ -48,7 +48,7 @@ from .llm_response_parser import (
 logger = get_logger(__name__)
 
 
-def _final_answer_diagnostic_policy(config_file: Any, *, recovery_only=False) -> Optional[dict]:
+def final_answer_diagnostic_policy(config_file: Any, *, recovery_only=False) -> Optional[dict]:
     """Explicit owner-local opt-in; never accepts an arbitrary output path."""
     runtime = Path(config_file).resolve().parent
     if recovery_only:
@@ -604,7 +604,7 @@ class LLMProvider(BaseLLMProvider):
         if not standalone:
             assert_question_pack_binding(question_ids, cast(str, self.entity_id))
         full_standard_transport = standard_answer_transport_enabled()
-        diagnostic_policy = _final_answer_diagnostic_policy(self.config_manager.config_file)
+        diagnostic_policy = final_answer_diagnostic_policy(self.config_manager.config_file)
         prompt = self._build_prompt("", question_pack=questions)
 
         def reply(
@@ -1257,4 +1257,3 @@ class LLMProvider(BaseLLMProvider):
 # Versioned cross-module contract. Consumers use these exports, never owner internals.
 MODULE_API_PROTOCOL = "stockqa.llm-provider-module/1.0.0"
 MODULE_API_EXPORTS = frozenset(["final_answer_diagnostic_policy"])
-final_answer_diagnostic_policy = _final_answer_diagnostic_policy

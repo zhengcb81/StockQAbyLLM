@@ -606,11 +606,11 @@ def _final_diagnostic_fixture(tmp_path, *, maximum=4096):
 def test_final_answer_diagnostics_disabled_by_default_creates_nothing(tmp_path):
     from src.providers.llm_provider import (
         _capture_final_answer_diagnostic,
-        _final_answer_diagnostic_policy,
+        final_answer_diagnostic_policy,
     )
 
     config = tmp_path / "llm_apis.json"
-    assert _final_answer_diagnostic_policy(config) is None
+    assert final_answer_diagnostic_policy(config) is None
     assert _capture_final_answer_diagnostic(None, "private", {}, {}) is None
     assert list(tmp_path.iterdir()) == []
 
@@ -618,11 +618,11 @@ def test_final_answer_diagnostics_disabled_by_default_creates_nothing(tmp_path):
 def test_final_answer_diagnostic_is_bounded_final_only_immutable_and_not_authority(tmp_path):
     from src.providers.llm_provider import (
         _capture_final_answer_diagnostic,
-        _final_answer_diagnostic_policy,
+        final_answer_diagnostic_policy,
     )
 
     config, metadata, trusted = _final_diagnostic_fixture(tmp_path)
-    policy = _final_answer_diagnostic_policy(config)
+    policy = final_answer_diagnostic_policy(config)
     final = '{"answers":[]}'
     first = _capture_final_answer_diagnostic(policy, final, metadata, trusted)
     directory = tmp_path / "final-answer-diagnostics"
@@ -656,11 +656,11 @@ def test_final_answer_diagnostic_is_bounded_final_only_immutable_and_not_authori
 def test_final_answer_diagnostic_excess_or_private_markers_retains_only_hash(tmp_path):
     from src.providers.llm_provider import (
         _capture_final_answer_diagnostic,
-        _final_answer_diagnostic_policy,
+        final_answer_diagnostic_policy,
     )
 
     config, metadata, trusted = _final_diagnostic_fixture(tmp_path, maximum=16)
-    policy = _final_answer_diagnostic_policy(config)
+    policy = final_answer_diagnostic_policy(config)
     for final in ['{"answers":["' + "x" * 40 + '"]}', '<think>PRIVATE_CHAIN</think>{"answers":[]}']:
         result = _capture_final_answer_diagnostic(policy, final, metadata, trusted)
         artifact = json.loads(
@@ -672,7 +672,7 @@ def test_final_answer_diagnostic_excess_or_private_markers_retains_only_hash(tmp
 
 
 def test_final_answer_diagnostic_invalid_owner_config_fails_before_dispatch(tmp_path):
-    from src.providers.llm_provider import _final_answer_diagnostic_policy
+    from src.providers.llm_provider import final_answer_diagnostic_policy
 
     config, _, _ = _final_diagnostic_fixture(tmp_path)
     control = tmp_path / "quick_scan_final_answer_diagnostics.json"
@@ -684,17 +684,17 @@ def test_final_answer_diagnostic_invalid_owner_config_fails_before_dispatch(tmp_
     ]:
         control.write_text(raw, encoding="utf-8")
         with pytest.raises(ValueError, match="final_answer_diagnostics_configuration_invalid"):
-            _final_answer_diagnostic_policy(config)
+            final_answer_diagnostic_policy(config)
 
 
 def test_final_answer_private_channel_markers_are_not_retained_even_below_cap(tmp_path):
     from src.providers.llm_provider import (
         _capture_final_answer_diagnostic,
-        _final_answer_diagnostic_policy,
+        final_answer_diagnostic_policy,
     )
 
     config, metadata, trusted = _final_diagnostic_fixture(tmp_path, maximum=4096)
-    policy = _final_answer_diagnostic_policy(config)
+    policy = final_answer_diagnostic_policy(config)
     for final in [
         '<think>PRIVATE_CHAIN</think>{"answers":[]}',
         '{"thinking_content":"PRIVATE_CHAIN","answers":[]}',
@@ -712,11 +712,11 @@ def test_final_answer_private_channel_markers_are_not_retained_even_below_cap(tm
 def test_final_answer_artifact_collision_and_untrusted_diagnostic_never_overwrite_or_leak(tmp_path):
     from src.providers.llm_provider import (
         _capture_final_answer_diagnostic,
-        _final_answer_diagnostic_policy,
+        final_answer_diagnostic_policy,
     )
 
     config, metadata, trusted = _final_diagnostic_fixture(tmp_path)
-    policy = _final_answer_diagnostic_policy(config)
+    policy = final_answer_diagnostic_policy(config)
     final = '{"answers":[]}'
     result = _capture_final_answer_diagnostic(policy, final, metadata, trusted)
     path = tmp_path / "final-answer-diagnostics" / result["artifact_name"]
@@ -871,12 +871,12 @@ def test_final_answer_diagnostic_fully_decodes_json_before_private_channel_reten
 ):
     from src.providers.llm_provider import (
         _capture_final_answer_diagnostic,
-        _final_answer_diagnostic_policy,
+        final_answer_diagnostic_policy,
     )
 
     config, metadata, trusted = _final_diagnostic_fixture(tmp_path)
     result = _capture_final_answer_diagnostic(
-        _final_answer_diagnostic_policy(config), final, metadata, trusted
+        final_answer_diagnostic_policy(config), final, metadata, trusted
     )
     raw = (tmp_path / "final-answer-diagnostics" / result["artifact_name"]).read_bytes()
     artifact = json.loads(raw)
@@ -896,12 +896,12 @@ def test_final_answer_diagnostic_fully_decodes_json_before_private_channel_reten
 def test_final_answer_diagnostic_accepts_complete_safe_json_or_whole_fence_only(tmp_path, final):
     from src.providers.llm_provider import (
         _capture_final_answer_diagnostic,
-        _final_answer_diagnostic_policy,
+        final_answer_diagnostic_policy,
     )
 
     config, metadata, trusted = _final_diagnostic_fixture(tmp_path)
     result = _capture_final_answer_diagnostic(
-        _final_answer_diagnostic_policy(config), final, metadata, trusted
+        final_answer_diagnostic_policy(config), final, metadata, trusted
     )
     artifact = json.loads(
         (tmp_path / "final-answer-diagnostics" / result["artifact_name"]).read_bytes()
@@ -950,12 +950,12 @@ def test_pack_diagnostic_target_regular_file_rejects_before_paid_dispatch(tmp_pa
 def test_visible_business_text_and_identical_redundancy_are_retained(tmp_path, final):
     from src.providers.llm_provider import (
         _capture_final_answer_diagnostic,
-        _final_answer_diagnostic_policy,
+        final_answer_diagnostic_policy,
     )
 
     config, metadata, trusted = _final_diagnostic_fixture(tmp_path)
     result = _capture_final_answer_diagnostic(
-        _final_answer_diagnostic_policy(config), final, metadata, trusted
+        final_answer_diagnostic_policy(config), final, metadata, trusted
     )
     artifact = json.loads(
         (tmp_path / "final-answer-diagnostics" / result["artifact_name"]).read_bytes()
@@ -970,13 +970,13 @@ def test_visible_business_text_and_identical_redundancy_are_retained(tmp_path, f
 def test_private_final_protocol_fields_remain_hash_only(tmp_path, key):
     from src.providers.llm_provider import (
         _capture_final_answer_diagnostic,
-        _final_answer_diagnostic_policy,
+        final_answer_diagnostic_policy,
     )
 
     config, metadata, trusted = _final_diagnostic_fixture(tmp_path)
     final = json.dumps({"answers": [], key: "SYNTHETIC_PRIVATE_PLACEHOLDER"})
     result = _capture_final_answer_diagnostic(
-        _final_answer_diagnostic_policy(config), final, metadata, trusted
+        final_answer_diagnostic_policy(config), final, metadata, trusted
     )
     artifact = json.loads(
         (tmp_path / "final-answer-diagnostics" / result["artifact_name"]).read_bytes()

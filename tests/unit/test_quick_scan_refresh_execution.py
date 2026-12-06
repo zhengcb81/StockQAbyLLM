@@ -980,7 +980,7 @@ def test_received_recovery_runner_uses_original_inputs_before_model_spend_and_ge
         assert kwargs == {"recovery_only": True}
         return dict(directory=tmp_path)
 
-    monkeypatch.setattr(provider, "_final_answer_diagnostic_policy", diagnostic)
+    monkeypatch.setattr(provider, "final_answer_diagnostic_policy", diagnostic)
     seen = []
 
     def prepare(config, confirmation, *, input_paths, recovery_only=False):
@@ -1195,7 +1195,7 @@ def test_paid_prepare_keeps_original_mixed_scope_but_materializes_work_only(tmp_
         ttl_hours=24,
     )
     bundle["owner"] = owner
-    monkeypatch.setattr(RefreshAdmissionService, "_bundle", lambda service, ref, **kw: bundle)
+    monkeypatch.setattr(RefreshAdmissionService, "bundle", lambda service, ref, **kw: bundle)
     monkeypatch.setattr(
         owner, "_call", lambda *args: pytest.fail("paid recovery requested a new owner action")
     )

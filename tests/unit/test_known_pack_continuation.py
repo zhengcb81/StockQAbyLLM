@@ -489,13 +489,13 @@ def test_resume_original_failed_work_skips_without_new_attempt_then_sends_pendin
         )
         from src.utils.quick_scan_result_outbox import canonical_sha256
 
-        stamp = store._now() + 601
+        stamp = store.now() + 601
         monkeypatch.setattr(store, "clock", lambda: stamp)
         from src.providers import llm_client
 
         monkeypatch.setattr(
             llm_client,
-            "_utc_now",
+            "utc_now",
             lambda: datetime.fromtimestamp(stamp, timezone.utc).isoformat().replace("+00:00", "Z"),
         )
 

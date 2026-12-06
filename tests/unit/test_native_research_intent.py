@@ -100,7 +100,7 @@ def test_native_paid_receipt_persists_opaque_endpoint_without_raw_url(tmp_path, 
 def test_rehashed_join_cannot_substitute_original_native_members(tmp_path, transport):
     import sqlite3
 
-    from src.utils.quick_scan_research_intent import _encode, _hash
+    from src.utils.quick_scan_research_intent import encode_intent, hash_intent
 
     transport[0].payloads = [response()]
     with budget(tmp_path) as store:
@@ -126,7 +126,7 @@ def test_rehashed_join_cannot_substitute_original_native_members(tmp_path, trans
             connection.execute("DROP TRIGGER quick_scan_research_intent_no_update")
             connection.execute(
                 "UPDATE quick_scan_research_intent SET work_item_ids_json=?,binding_sha256=?",
-                (_encode(forged["work_item_ids"]), _hash(forged)),
+                (encode_intent(forged["work_item_ids"]), hash_intent(forged)),
             )
         with pytest.raises(ValueError, match="original_members_mismatch"):
             get_intent_response(store, "a" * 64, "b" * 64)

@@ -18,7 +18,7 @@ def test_ordinary_and_shared_final_use_same_journal_without_diagnostics(
     pack, monkeypatch, research
 ):
     store, members, clock = pack
-    monkeypatch.setattr("src.providers.llm_client._utc_now", lambda: "2027-01-15T08:00:00Z")
+    monkeypatch.setattr("src.providers.llm_client.utc_now", lambda: "2027-01-15T08:00:00Z")
     body = (
         '{"answers":[{"question_id":"IQS_01","score":8,"description":"Synthetic public answer"}]}'
     )

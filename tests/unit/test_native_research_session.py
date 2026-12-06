@@ -51,7 +51,7 @@ def seed(store, member, *, cap=3):
                 member["lease"].lease_token,
                 _encode(registration),
                 _sha(registration),
-                store._now(),
+                store.now(),
             ),
         )
     return "RSESSION_test"
@@ -191,7 +191,7 @@ def test_original_lease_expiry_fence_is_not_relaxed(tmp_path, transport):
     with budget(tmp_path) as store:
         member = _members(store, count=1)[0]
         sid = seed(store, member)
-        store._now = lambda: 4_000_000_000
+        store.now = lambda: 4_000_000_000
         with pytest.raises(LeaseFencedError):
             store.prepare_attempt(
                 member["work_item_id"],

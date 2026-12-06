@@ -6,13 +6,15 @@ import hashlib
 import json
 import os
 import re
-import sqlite3
 import sys
-from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Protocol
 
+from src.storage.feedback_repo import (
+    FeedbackStorageError,
+    feedback_repository,
+)
 from src.utils._quick_scan_owner_io import deny_network
 from src.utils.execution_feedback import runtime_history
 from src.utils.logger import (
@@ -38,6 +40,29 @@ _KINDS = ("triage", "repair", "replay", "report", "reconcile")
 _EVIDENCE = re.compile(r"qa:([A-Za-z0-9_.-]+)/g([1-9][0-9]*)")
 _ATTEMPT = re.compile(r"[A-Za-z0-9_.-]+")
 _ISSUE = "qa-settlement/1/"
+
+
+class OwnerActionWriteView(Protocol):
+    """Narrow read view over one open owner-action write transaction."""
+
+    def replay_action_rows(self, occurrence: object) -> list[tuple[bytes, bytes]]: ...
+
+
+class FeedbackActionRepo(Protocol):
+    """Narrow storage port for durable owner feedback action receipts."""
+
+    def load_owner_action(self, state: Path, key: str) -> tuple[bytes, bytes] | None: ...
+
+    def submit_owner_action(
+        self,
+        state: Path,
+        *,
+        key: str,
+        kind: str,
+        occurrence: str | None,
+        raw_request: bytes,
+        produce_result,
+    ) -> dict: ...
 
 
 @dataclass(frozen=True)
@@ -95,19 +120,23 @@ def _case(row: dict) -> SettlementRef | None:
     return None
 
 
-def _read(ledger: Path, case: SettlementRef) -> dict | None:
+def _read(ledger: Path, case: SettlementRef, *, repo) -> dict | None:
     from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
 
     try:
         return read_feedback_attempt(
-            ReadOnlyWorkView(ledger), case.work_item_id, case.generation, case.attempt_id
+            ReadOnlyWorkView(ledger),
+            case.work_item_id,
+            case.generation,
+            case.attempt_id,
+            repo=repo,
         )
-    except (KeyError, OSError, sqlite3.Error, ValueError):
+    except (KeyError, OSError, FeedbackStorageError, ValueError):
         return None
 
 
-def _settled(ledger: Path, case: SettlementRef) -> dict | None:
-    proof = _read(ledger, case)
+def _settled(ledger: Path, case: SettlementRef, *, repo) -> dict | None:
+    proof = _read(ledger, case, repo=repo)
     if proof is None or proof["status"] != FAILED_SETTLED:
         return None
     return {
@@ -136,6 +165,7 @@ def _read_action(
     *,
     observation_dir: Path | None,
     log_dir: Path | None = None,
+    repo,
 ) -> dict:
     def native_path(ref: SettlementRef, observation: dict | None = None) -> Path | None:
         from src.utils.execution_feedback import observation_read_dirs
@@ -161,7 +191,9 @@ def _read_action(
 
         def registered(pair: tuple[str, str] | None) -> Path | None:
             for registry in dict.fromkeys(registries):
-                path = feedback_ledger(registry, ref.evidence, ref.attempt_id, origin=pair)
+                path = feedback_ledger(
+                    registry, ref.evidence, ref.attempt_id, origin=pair, repo=repo
+                )
                 if path is not None and (ledger is None or path.resolve() == ledger.resolve()):
                     return path
             return None
@@ -209,7 +241,7 @@ def _read_action(
     if kind == "reconcile":
         case = SettlementRef.from_observation(row)
         path = native_path(case, row) if case else None
-        proof = _read(path, case) if path and case else None
+        proof = _read(path, case, repo=repo) if path and case else None
         return {
             "status": "known" if proof and proof["cost_state"] == "known" else "cost_unknown",
             "job_status": proof["job_status"] if proof else "unconfirmed",
@@ -220,7 +252,7 @@ def _read_action(
         case = SettlementRef.from_issue(payload.get("issue_ref"))
         path = native_path(case) if case else None
         proof = (
-            _settled(path, case)
+            _settled(path, case, repo=repo)
             if path and case and payload.get("generation") == case.attempt_id
             else None
         )
@@ -231,7 +263,7 @@ def _read_action(
         )
     case = _case(row)
     path = native_path(case, row) if case else None
-    proof = _settled(path, case) if path and case else None
+    proof = _settled(path, case, repo=repo) if path and case else None
     if kind == "triage":
         if case and proof:
             return {"decision": "repair", "issue_ref": case.issue, "generation": case.attempt_id}
@@ -249,13 +281,10 @@ def _read_action(
     return {"verdict": "unknown"}
 
 
-def _report(con: sqlite3.Connection, payload: dict) -> dict:
+def _report(view: OwnerActionWriteView, payload: dict) -> dict:
     if payload.get("origin_owner") != OWNER or payload.get("verdict") != "verified":
         return {"recorded": False}
-    rows = con.execute(
-        "SELECT request, result FROM feedback_actions WHERE kind = 'replay' AND occurrence = ?",
-        (payload.get("occurrence_id"),),
-    )
+    rows = view.replay_action_rows(payload.get("occurrence_id"))
     expected = {
         "verdict": "verified",
         "verified_version": payload.get("fixed_version"),
@@ -270,20 +299,10 @@ def _report(con: sqlite3.Connection, payload: dict) -> dict:
     return {"recorded": False}
 
 
-def _lookup(state: Path, key: str) -> dict:
+def _lookup(state: Path, key: str, *, repo: FeedbackActionRepo) -> dict:
     if not state.is_file():
         return {}
-    with closing(sqlite3.connect(state.resolve().as_uri() + "?mode=ro", uri=True)) as con:
-        if (
-            con.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='feedback_actions'"
-            ).fetchone()
-            is None
-        ):
-            return {}
-        row = con.execute(
-            "SELECT request, result FROM feedback_actions WHERE id = ?", (key,)
-        ).fetchone()
+    row = repo.load_owner_action(state, key)
     return {"receipt": {"request": json.loads(row[0]), "result": json.loads(row[1])}} if row else {}
 
 
@@ -319,44 +338,50 @@ def _submit(
     *,
     observation_dir: Path | None = None,
     log_dir: Path | None = None,
+    repo: FeedbackActionRepo,
 ) -> dict:
     _validate(request, kind)
     payload = request["payload"]
     if kind == "reconcile":
         return _read_action(
-            ledger, state, kind, payload, observation_dir=observation_dir, log_dir=log_dir
+            ledger,
+            state,
+            kind,
+            payload,
+            observation_dir=observation_dir,
+            log_dir=log_dir,
+            repo=repo,
         )
     if ledger is not None:
         separate_feedback_state(state, ledger)
     state.parent.mkdir(parents=True, exist_ok=True)
     raw = canonical_bytes(request)
     key = request["action_id"]
-    with closing(sqlite3.connect(state, timeout=30)) as con, con:
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS feedback_actions (
-                id TEXT PRIMARY KEY, kind TEXT NOT NULL, occurrence TEXT,
-                request BLOB NOT NULL, result BLOB NOT NULL
-            )""")
-        con.execute("BEGIN IMMEDIATE")
-        previous = con.execute(
-            "SELECT request,result FROM feedback_actions WHERE id = ?", (key,)
-        ).fetchone()
-        if previous:
-            if previous[0] != raw:
-                raise ValueError("action request changed")
-            return cast(dict, json.loads(previous[1]))
+
+    def produce(view: OwnerActionWriteView) -> tuple[dict, bytes]:
         result = (
-            _report(con, payload)
+            _report(view, payload)
             if kind == "report"
             else _read_action(
-                ledger, state, kind, payload, observation_dir=observation_dir, log_dir=log_dir
+                ledger,
+                state,
+                kind,
+                payload,
+                observation_dir=observation_dir,
+                log_dir=log_dir,
+                repo=repo,
             )
         )
-        con.execute(
-            "INSERT INTO feedback_actions VALUES (?, ?, ?, ?, ?)",
-            (key, kind, payload.get("occurrence_id"), raw, canonical_bytes(result)),
-        )
-        return result
+        return result, canonical_bytes(result)
+
+    return repo.submit_owner_action(
+        state,
+        key=key,
+        kind=kind,
+        occurrence=payload.get("occurrence_id"),
+        raw_request=raw,
+        produce_result=produce,
+    )
 
 
 @observed_command(feedback_control=True)
@@ -378,6 +403,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action_id", nargs="?")
     args = parser.parse_args(argv)
     sys.addaudithook(deny_network)
+    repo = feedback_repository()
     try:
         if args.kind == "runtime-history":
             response = runtime_history(
@@ -390,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.state is None:
             parser.error("--state is required for feedback actions")
         elif args.kind == "get-action":
-            response = _lookup(args.state, args.action_id)
+            response = _lookup(args.state, args.action_id, repo=repo)
         else:
             request = strict_json_loads(sys.stdin.read())
             response = {
@@ -401,6 +427,7 @@ def main(argv: list[str] | None = None) -> int:
                     request,
                     observation_dir=args.observation_dir,
                     log_dir=args.log_dir,
+                    repo=repo,
                 )
             }
             if args.kind == "reconcile":
@@ -412,7 +439,7 @@ def main(argv: list[str] | None = None) -> int:
         RecursionError,
         TypeError,
         ValueError,
-        sqlite3.Error,
+        FeedbackStorageError,
     ) as error:
         record_execution_failure(None, error, stage="owner.local.feedback")
         parser.exit(2, "StockQA feedback action unavailable or invalid\n")

@@ -3578,7 +3578,7 @@ def test_runtime_provider_projects_owner_search_without_faking_native_events(
         tmp_path, monkeypatch, hybrid=hybrid
     )
     monkeypatch.setattr(
-        "src.providers.llm_client._utc_now",
+        "src.providers.llm_client.utc_now",
         lambda: datetime.fromtimestamp(clock[0], timezone.utc).isoformat().replace("+00:00", "Z"),
     )
     provider = _runtime_provider(tmp_path, asynchronous=asynchronous, model=model)
@@ -3678,7 +3678,7 @@ def test_runtime_cascade_external_only_does_not_require_native_capability(tmp_pa
         tmp_path, monkeypatch
     )
     monkeypatch.setattr(
-        "src.providers.llm_client._utc_now",
+        "src.providers.llm_client.utc_now",
         lambda: datetime.fromtimestamp(clock[0], timezone.utc).isoformat().replace("+00:00", "Z"),
     )
     provider = _runtime_provider(tmp_path, model=model)
@@ -3887,10 +3887,10 @@ def test_native_event_journal_historical_response_cannot_be_backfilled_on_replay
     ],
 )
 def test_native_event_journal_bounds_short_metadata_and_rejects_raw_thoughts(invalid):
-    from src.utils.quick_scan_work_store import _canonical_native_events
+    from src.utils.quick_scan_work_store import canonical_native_events
 
     with pytest.raises(ValueError):
-        _canonical_native_events(invalid)
+        canonical_native_events(invalid)
 
 
 @pytest.mark.parametrize("hybrid", [False, True])
