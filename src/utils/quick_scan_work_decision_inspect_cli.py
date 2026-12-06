@@ -10,6 +10,9 @@ from src.storage.work_ledger_queries import ReadOnlyWorkView
 from src.utils.logger import (
     ObservedArgumentParser,
     cli_bootstrap,
+)
+from src.utils.logger import native_cli_exit as native_cli_exit
+from src.utils.logger import (
     observed_command,
     record_execution_failure,
 )

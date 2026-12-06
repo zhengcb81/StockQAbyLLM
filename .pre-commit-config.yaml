@@ -66,6 +66,7 @@ repos:
             examples/.*|
             tests/.*|
             tools/anti_trick_gate_spec/.*|
+            docs/plans/.*/review/.*\.json|
             .*\.lock
           )$
 

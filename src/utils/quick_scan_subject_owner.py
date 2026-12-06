@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+# The configured first-party OS CLI uses argv, never shell commands.
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -60,6 +62,7 @@ def register(config, current, request, *, process_env=None) -> dict:
             max_stdout_bytes=128 * 1024,
             unavailable_exc=ValueError,
             unavailable_code="subject_dispatch_owner_unavailable",
+            runner=subprocess.run,
         )
     if len(completed.stdout) > 128 * 1024:
         raise ValueError("subject_dispatch_owner_output_too_large")

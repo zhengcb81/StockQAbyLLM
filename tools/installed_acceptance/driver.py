@@ -2030,7 +2030,7 @@ def case_ledger_doctor(driver, entry, root, cwd, owned, shared):
     )
     driver.check(entry, "exit_zero", record["exit_code"] == 0, f"exit={record['exit_code']}")
     if record["exit_code"] == 0:
-        reply = json.loads(record["stdout"].strip().splitlines()[-1])
+        reply = json.loads(record["stdout"].strip())
         driver.check(
             entry,
             "ledger_healthy",
