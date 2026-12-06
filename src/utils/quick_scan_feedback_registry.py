@@ -32,7 +32,6 @@ class FeedbackBindingWriter(Protocol):
     def bind_ledger_rows(
         self,
         state: Path,
-        ledger_location: str,
         bindings: Sequence[tuple[str, str, str]],
         observed: Sequence[tuple[str, str, str, str, str]],
     ) -> None: ...
@@ -81,7 +80,7 @@ def bind_feedback_ledger(
         and isinstance(row.get("run_id"), str)
         and isinstance(row.get("attempt_id"), str)
     }
-    repo.bind_ledger_rows(state, location, sorted(bindings), sorted(observed))
+    repo.bind_ledger_rows(state, sorted(bindings), sorted(observed))
 
 
 def feedback_ledger(

@@ -1,12 +1,14 @@
 """Single storage owner for the feedback subsystem's SQLite projections.
 
-The feedback upper layer (``src/utils/quick_scan_feedback_*``) owns business
-rules only: it depends on the narrow consumer-side Protocols re-exported from
-its own modules and never imports ``sqlite3`` or this package. Every state
-database statement for bindings, owner actions and ledger fact projections
-lives here, keeping the historical schemas, journal modes, read-only URI
-semantics and native ``sqlite3.Error`` propagation byte-for-byte compatible
-with the original implementation.
+The pure feedback upper modules (``quick_scan_feedback_observation`` and
+``quick_scan_feedback_registry``) depend only on narrow consumer-side Protocols
+and never import ``sqlite3`` or ``src.storage``. The CLI composition root
+(``quick_scan_feedback_owner``) wires ``feedback_repository()`` at the top level
+(keeping ``AT-06`` clean) while routing all SQLite work and error classification
+through the injected storage port. Every state database statement for bindings,
+owner actions and ledger fact projections lives here, keeping the historical
+schemas, journal modes, read-only URI semantics and native ``sqlite3.Error``
+propagation byte-for-byte compatible with the original implementation.
 """
 
 from __future__ import annotations
@@ -18,10 +20,6 @@ from pathlib import Path
 from typing import Callable, Sequence, cast
 
 from src.storage.sqlite_engine import open_owned_read_connection
-
-#: Alias so upper-layer ``except`` clauses can keep matching the native
-#: ``sqlite3.Error`` hierarchy without importing ``sqlite3`` themselves.
-FeedbackStorageError = sqlite3.Error
 
 
 class OwnerStateWriteView:
@@ -131,7 +129,6 @@ class FeedbackRepository:
     def bind_ledger_rows(
         self,
         state: Path,
-        ledger_location: str,
         bindings: Sequence[tuple[str, str, str]],
         observed: Sequence[tuple[str, str, str, str, str]],
     ) -> None:
@@ -249,7 +246,6 @@ def feedback_repository() -> FeedbackRepository:
 
 __all__ = [
     "FeedbackRepository",
-    "FeedbackStorageError",
     "OwnerStateWriteView",
     "feedback_repository",
 ]

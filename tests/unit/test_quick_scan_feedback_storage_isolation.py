@@ -126,28 +126,116 @@ print("b01-ok")
 """
 
 _B01_OWNER_PROGRAM = """
+import hashlib
 import importlib
+import json
 import sys
+import tempfile
+import types
+from pathlib import Path
+
+
+class PoisonedSQLite(types.ModuleType):
+    \"\"\"Attribute use of the SQL driver explodes loudly in this process.\"\"\"
+
+    def __getattr__(self, name):
+        raise RuntimeError("SQL driver use in the feedback owner: sqlite3." + name)
+
+
+sys.modules["sqlite3"] = PoisonedSQLite("sqlite3")
 
 
 class RejectSQLStorage:
     def find_spec(self, fullname, path=None, target=None):
-        allowed = {"src.storage"}
-        if (
-            fullname == "sqlite3"
-            or (fullname.startswith("src.storage") and fullname not in allowed)
-        ):
+        allowed = {"src.storage", "src.storage.atomic_output"}
+        if fullname.startswith("src.storage") and fullname not in allowed:
             raise RuntimeError("feedback storage boundary crossed: " + fullname)
 
 
+# Inject a pure in-memory stub for the single declared storage port so the
+# entire owner module executes to completion without ever importing any real
+# src.storage SQL repository or using sqlite3.
+stub = types.ModuleType("src.storage.feedback_repo")
+stub.feedback_repository = lambda: None
+sys.modules["src.storage.feedback_repo"] = stub
 sys.meta_path.insert(0, RejectSQLStorage())
-try:
-    importlib.import_module("src.utils.quick_scan_feedback_owner")
-except RuntimeError as error:
-    assert "src.storage.feedback_repo" in str(error), error
-    assert "sqlite3" not in str(error), error
-else:
-    raise SystemExit("owner imported without its declared storage port")
+
+owner = importlib.import_module("src.utils.quick_scan_feedback_owner")
+assert isinstance(sys.modules["sqlite3"], PoisonedSQLite)
+
+ref = owner.SettlementRef.from_refs("qa:W1/g3", "A1")
+assert ref is not None and ref.issue == "qa-settlement/1/qa:W1/g3/A1"
+assert owner._case({
+    "owner": "stockqa",
+    "issue_key": "settled-answer-replayed",
+    "check_id": "settled-disposition",
+    "disposition": "deviation",
+    "expected": "settled_no_answer",
+    "actual": "retry_scheduled",
+    "evidence_ref": "qa:W1/g3",
+    "details_ref": "qa-attempt/1/A1",
+}) == ref
+
+class _View:
+    def replay_action_rows(self, occurrence):
+        return []
+
+class _Port:
+    def __init__(self):
+        self.rows = {}
+    def is_storage_error(self, error):
+        return False
+    def bind_ledger_rows(self, state, bindings, observed):
+        pass
+    def ledger_binding_paths(self, state, evidence, attempt_key):
+        return []
+    def observed_ledger_rows(self, state, evidence, attempt_key):
+        return []
+    def ledger_user_version(self, connection):
+        return 23
+    def fetch_work_item_row(self, connection, work_item_id):
+        return None
+    def fetch_attempts_ordered(self, connection, work_item_id):
+        return []
+    def fetch_highest_generation(self, connection, entity_id, question_id, scope, scope_id):
+        return None
+    def exists_newer_unresolved_generation(self, connection, entity_id, question_id, scope, scope_id, generation):
+        return False
+    def fetch_attempt_response_row(self, connection, attempt_id):
+        return None
+    def fetch_settled_event_row(self, connection, work_item_id, attempt_id):
+        return None
+    def fetch_budget_state_row(self, connection, attempt_id):
+        return None
+    def fetch_checkpoint_join_row(self, connection, work_item_id):
+        return None
+    def load_owner_action(self, state, key):
+        return self.rows.get(key)
+    def submit_owner_action(self, state, *, key, kind, occurrence, raw_request, produce_result):
+        result, encoded = produce_result(_View())
+        self.rows[key] = (raw_request, encoded)
+        return result
+
+payload = {"origin_owner": "stockqa", "verdict": "verified", "occurrence_id": "occ-1"}
+key = "a" * 64
+wire = json.dumps(["stockqa", "report", key, payload], ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
+request = {
+    "schema_version": "feedback-action/1",
+    "owner": "stockqa",
+    "kind": "report",
+    "method": "submit",
+    "action_id": key,
+    "payload": payload,
+    "request_digest": hashlib.sha256(wire.encode("ascii")).hexdigest(),
+}
+port = _Port()
+owner._validate(request, "report")
+assert owner._report(_View(), payload) == {"recorded": False}
+with tempfile.TemporaryDirectory() as tmp:
+    state_path = Path(tmp) / "state.sqlite"
+    assert owner._submit(None, state_path, "report", request, repo=port) == {"recorded": False}
+    assert owner._lookup(state_path, key, repo=port) == {}
+assert isinstance(sys.modules["sqlite3"], PoisonedSQLite)
 print("b01-owner-ok")
 """
 
@@ -173,21 +261,18 @@ _FEEDBACK_MODULES = (
 )
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="S6 source scanner requires Python 3.11")
 def test_b01_feedback_upper_layer_runs_without_sqlite3_or_storage_owners():
     result = _run_isolated(_B01_PROGRAM)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
     assert "b01-ok" in result.stdout.decode()
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="S6 source scanner requires Python 3.11")
 def test_b01_owner_cli_reaches_storage_only_through_feedback_repo():
     result = _run_isolated(_B01_OWNER_PROGRAM)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
     assert "b01-owner-ok" in result.stdout.decode()
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="S6 source scanner requires Python 3.11")
 def test_b01_feedback_modules_never_import_the_sql_driver():
     for path in _FEEDBACK_MODULES:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -214,8 +299,8 @@ class MemoryBindingRepo:
     def is_storage_error(self, error):
         return isinstance(error, sqlite3.Error)
 
-    def bind_ledger_rows(self, state, ledger_location, bindings, observed):
-        self.bound.append((state, ledger_location, list(bindings), list(observed)))
+    def bind_ledger_rows(self, state, bindings, observed):
+        self.bound.append((state, list(bindings), list(observed)))
 
     def ledger_binding_paths(self, state, evidence, attempt_key):
         return list(self.paths.get((evidence, attempt_key), ()))
@@ -326,6 +411,46 @@ class MemoryActionRepo:
         return result
 
 
+class MemoryOwnerRepo(MemoryActionRepo, MemoryBindingRepo):
+    """Structural fake of ``FeedbackOwnerRepo`` without inheriting the SQL repo."""
+
+    def __init__(self, replay_rows=(), *, read_error=None):
+        MemoryActionRepo.__init__(self, replay_rows=replay_rows)
+        MemoryBindingRepo.__init__(self)
+        self.read_error = read_error
+
+    def ledger_user_version(self, connection):
+        if self.read_error is not None:
+            raise self.read_error
+        return 23
+
+    def fetch_work_item_row(self, connection, work_item_id):
+        return None
+
+    def fetch_attempts_ordered(self, connection, work_item_id):
+        return []
+
+    def fetch_highest_generation(self, connection, entity_id, question_id, scope, scope_id):
+        return None
+
+    def exists_newer_unresolved_generation(
+        self, connection, entity_id, question_id, scope, scope_id, generation
+    ):
+        return False
+
+    def fetch_attempt_response_row(self, connection, attempt_id):
+        return None
+
+    def fetch_settled_event_row(self, connection, work_item_id, attempt_id):
+        return None
+
+    def fetch_budget_state_row(self, connection, attempt_id):
+        return None
+
+    def fetch_checkpoint_join_row(self, connection, work_item_id):
+        return None
+
+
 def _settled_fact_item():
     return {
         "work_item_id": "W1",
@@ -388,7 +513,7 @@ def test_b02_bind_and_lookup_business_filtering_on_memory_ports(tmp_path):
     }
     bind_feedback_ledger(state, ledger, [observation], repo=repo)
     assert len(repo.bound) == 1
-    _, location, bindings, observed = repo.bound[0]
+    _, bindings, observed = repo.bound[0]
     assert bindings == [("qa:W1/g3", "qa-attempt/1/A1", str(ledger.resolve()))]
     assert observed[0][3:] == ("run-1", "outer-1")
 
@@ -417,7 +542,7 @@ class _FailingBindingRepo(MemoryBindingRepo):
         super().__init__()
         self.error = error
 
-    def bind_ledger_rows(self, state, ledger_location, bindings, observed):
+    def bind_ledger_rows(self, state, bindings, observed):
         raise self.error
 
 
@@ -509,7 +634,7 @@ def test_b02_owner_action_submit_is_idempotent_on_memory_ports(tmp_path):
         "original_occurrence_id": "occ-0",
     }
     request = _owner_report_request(payload, "a" * 64)
-    repo = MemoryActionRepo()
+    repo = MemoryOwnerRepo()
     result = _submit(None, tmp_path / "state.sqlite", "report", request, repo=repo)
     assert result == {"recorded": False}
     assert repo.produce_calls == 1
@@ -522,6 +647,30 @@ def test_b02_owner_action_submit_is_idempotent_on_memory_ports(tmp_path):
     changed = _owner_report_request({**payload, "evidence_ref": "other"}, "a" * 64)
     with pytest.raises(ValueError, match="action request changed"):
         _submit(None, tmp_path / "state.sqlite", "report", changed, repo=repo)
+
+
+def test_b02_owner_read_classifies_only_storage_errors(tmp_path, monkeypatch):
+    from src.utils import quick_scan_feedback_owner as owner_mod
+
+    ref = SettlementRef.from_refs("qa:W1/g3", "A1")
+    assert ref is not None
+    ledger = tmp_path / "ledger.sqlite"
+    ledger.write_bytes(b"")
+
+    def fake_read(view, work_item_id, generation, attempt_id, *, repo):
+        return repo.ledger_user_version(None)
+
+    monkeypatch.setattr(owner_mod, "read_feedback_attempt", fake_read)
+    assert (
+        owner_mod._read(
+            ledger, ref, repo=MemoryOwnerRepo(read_error=sqlite3.OperationalError("locked"))
+        )
+        is None
+    )
+    boom = RuntimeError("programming bug")
+    with pytest.raises(RuntimeError) as caught:
+        owner_mod._read(ledger, ref, repo=MemoryOwnerRepo(read_error=boom))
+    assert caught.value is boom
 
 
 def test_b02_owner_action_lookup_reads_memory_rows(tmp_path):

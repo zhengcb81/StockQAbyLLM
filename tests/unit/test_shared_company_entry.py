@@ -339,21 +339,39 @@ def test_modules_uses_explicit_import_roots_for_companions(tmp_path, monkeypatch
 
     monkeypatch.setattr(module, "companion_import_roots", capture_roots)
     module._modules(config)
+    assert captured["iqs_scan"] == str(Path(config["iqs_root"]) / "scripts")
     assert captured["iqs_company_agent_lab"] == str(tmp_path / "companion-installed")
     assert captured["iqs_agent_runtime_lab"] == str(tmp_path / "runtime-installed")
 
 
 def test_modules_loads_real_companions_without_mutating_sys_path(tmp_path):
-    """Execute the real scoped finder against temporary companion packages."""
+    """Execute the real scoped finder against temporary companion packages.
+
+    Mirrors the real ``invest-quick-scan`` shim layout where
+    ``scripts/shared_company_engine.py`` imports from sibling package
+    ``scripts/iqs_scan/...`` and lazily loads submodules after ``_modules``
+    returns.
+    """
     from pathlib import Path
 
     repo_root = Path(__file__).resolve().parents[2]
     iqs_root = tmp_path / "iqs"
     scripts = iqs_root / "scripts"
-    scripts.mkdir(parents=True)
-    (scripts / "shared_company_engine.py").write_text(
-        "PROTOCOL = 'iqs.shared-company-engine/1.0.0'\n"
+    iqs_exec = scripts / "iqs_scan" / "execution"
+    iqs_exec.mkdir(parents=True)
+    (scripts / "iqs_scan" / "__init__.py").write_text("", encoding="utf8")
+    (iqs_exec / "__init__.py").write_text("", encoding="utf8")
+    (iqs_exec / "shared_company_engine.py").write_text(
+        "PROTOCOL = 'iqs.shared-company-engine/1.1.0'\n"
         "def capabilities(): return {'protocol': PROTOCOL}\n",
+        encoding="utf8",
+    )
+    (iqs_exec / "lazy_helper.py").write_text(
+        "LAZY_VALUE = 'loaded-after-context'\n", encoding="utf8"
+    )
+    (scripts / "shared_company_engine.py").write_text(
+        "from iqs_scan.execution.shared_company_engine import PROTOCOL, capabilities\n"
+        "__all__ = ['PROTOCOL', 'capabilities']\n",
         encoding="utf8",
     )
     for directory, package, protocol in (
@@ -372,14 +390,30 @@ def test_modules_loads_real_companions_without_mutating_sys_path(tmp_path):
         "runtime_bridge_root": str(tmp_path / "runtime"),
     }
     program = """
+import importlib
 import json
 import sys
+from pathlib import Path
 from src.utils import quick_scan_shared_company as module
 
+cfg = json.loads(sys.argv[1])
 before = list(sys.path)
-engine = module._modules(json.loads(sys.argv[1]))
-assert engine.capabilities()["protocol"] == "iqs.shared-company-engine/1.0.0"
+engine = module._modules(cfg)
+assert engine.capabilities()["protocol"] == "iqs.shared-company-engine/1.1.0"
 assert sys.path == before, (before, sys.path)
+lazy = importlib.import_module("iqs_scan.execution.lazy_helper")
+assert lazy.LAZY_VALUE == "loaded-after-context"
+assert Path(sys.modules["iqs_scan"].__file__).resolve().is_relative_to(
+    (Path(cfg["iqs_root"]) / "scripts").resolve()
+)
+# Shadowed iqs_scan outside the configured iqs_root must be rejected.
+sys.modules["iqs_scan"].__file__ = str(Path(cfg["iqs_root"]).parent / "shadow" / "__init__.py")
+try:
+    module._modules(cfg)
+except ValueError as err:
+    assert "shared_company_dependency_shadowed:iqs_scan" in str(err), err
+else:
+    raise SystemExit("expected shadowed iqs_scan rejection")
 print("real-scoped-finder-ok")
 """
     env = dict(os.environ)

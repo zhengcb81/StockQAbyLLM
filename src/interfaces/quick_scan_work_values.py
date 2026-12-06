@@ -652,14 +652,3 @@ def validate_positive_number(value: object, label: str, *, maximum: float) -> fl
     if number <= 0 or number > maximum:
         raise ValueError(f"invalid {label}")
     return number
-
-
-ENTITY_ID = ENTITY_ID
-BINDING_ID = BINDING_ID
-budget_policy_projection = budget_policy_projection
-canonical_bindings = canonical_bindings
-canonical_source_urls = canonical_source_urls
-validate_safe_identifier = validate_safe_identifier
-sensitive_query_parameter = sensitive_query_parameter
-validate_sha256 = validate_sha256
-validate_timestamp = validate_timestamp

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+import sys
 from pathlib import Path
 
 from src.utils.quick_scan_component_api import (
@@ -129,11 +130,17 @@ def _modules(config):
     consumed through its versioned public facade, never through its
     implementation file layout, so a companion may move its files freely.
     """
-    roots = {"shared_company_engine": str(Path(config["iqs_root"]) / "scripts")}
-    roots.update({package: str(root) for package, root in _companion_import_roots(config)})
+    iqs_scripts = str(Path(config["iqs_root"]) / "scripts")
+    companion_roots = {package: str(root) for package, root in _companion_import_roots(config)}
+    finder_roots = {
+        "shared_company_engine": iqs_scripts,
+        "iqs_scan": iqs_scripts,
+        **companion_roots,
+    }
+    targets = {"shared_company_engine": iqs_scripts, **companion_roots}
     engine = None
-    with companion_import_roots(roots):
-        for name, root in roots.items():
+    with companion_import_roots(finder_roots):
+        for name, root in targets.items():
             target = name if name == "shared_company_engine" else name + ".api"
             try:
                 module = importlib.import_module(target)
@@ -145,6 +152,13 @@ def _modules(config):
                     module_path
                 ).resolve().is_relative_to(Path(root).resolve()):
                     raise ValueError("shared_company_dependency_shadowed:" + name)
+                iqs_pkg = sys.modules.get("iqs_scan")
+                if iqs_pkg is not None and (Path(root) / "iqs_scan").is_dir():
+                    pkg_path = getattr(iqs_pkg, "__file__", None)
+                    if not isinstance(pkg_path, str) or not Path(pkg_path).resolve().is_relative_to(
+                        Path(root).resolve()
+                    ):
+                        raise ValueError("shared_company_dependency_shadowed:iqs_scan")
                 engine = module
                 continue
             family, minimum_version = COMPANION_FACADES[name]

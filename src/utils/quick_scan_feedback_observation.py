@@ -21,7 +21,7 @@ native work item so a reviewer can re-read the same question.
 import logging
 import os
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, Sequence
 
 from src.utils.execution_feedback import (
     emit_execution_observation as emit_execution_observation,
@@ -75,9 +75,8 @@ class FeedbackObservationRepo(FeedbackLedgerQueries, Protocol):
     def bind_ledger_rows(
         self,
         state: Path,
-        ledger_location: str,
-        bindings,
-        observed,
+        bindings: Sequence[tuple[str, str, str]],
+        observed: Sequence[tuple[str, str, str, str, str]],
     ) -> None: ...
 
 

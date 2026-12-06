@@ -11,10 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from src.storage.feedback_repo import (
-    FeedbackStorageError,
-    feedback_repository,
-)
+from src.storage.feedback_repo import feedback_repository
 from src.utils._quick_scan_owner_io import deny_network
 from src.utils.execution_feedback import runtime_history
 from src.utils.logger import (
@@ -27,9 +24,11 @@ from src.utils.quick_scan_feedback_observation import (
     FAILED_SETTLED,
     OWNER,
     SETTLED_NO_ANSWER,
+    FeedbackLedgerQueries,
     read_feedback_attempt,
 )
 from src.utils.quick_scan_feedback_registry import (
+    FeedbackBindingRepo,
     feedback_ledger,
     native_observation_retained,
     separate_feedback_state,
@@ -63,6 +62,10 @@ class FeedbackActionRepo(Protocol):
         raw_request: bytes,
         produce_result,
     ) -> dict: ...
+
+
+class FeedbackOwnerRepo(FeedbackActionRepo, FeedbackBindingRepo, FeedbackLedgerQueries, Protocol):
+    """Composite storage port consumed by owner feedback actions."""
 
 
 @dataclass(frozen=True)
@@ -120,7 +123,7 @@ def _case(row: dict) -> SettlementRef | None:
     return None
 
 
-def _read(ledger: Path, case: SettlementRef, *, repo) -> dict | None:
+def _read(ledger: Path, case: SettlementRef, *, repo: FeedbackOwnerRepo) -> dict | None:
     from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
 
     try:
@@ -131,11 +134,15 @@ def _read(ledger: Path, case: SettlementRef, *, repo) -> dict | None:
             case.attempt_id,
             repo=repo,
         )
-    except (KeyError, OSError, FeedbackStorageError, ValueError):
+    except (KeyError, OSError, ValueError):
         return None
+    except Exception as error:
+        if repo.is_storage_error(error):
+            return None
+        raise
 
 
-def _settled(ledger: Path, case: SettlementRef, *, repo) -> dict | None:
+def _settled(ledger: Path, case: SettlementRef, *, repo: FeedbackOwnerRepo) -> dict | None:
     proof = _read(ledger, case, repo=repo)
     if proof is None or proof["status"] != FAILED_SETTLED:
         return None
@@ -165,7 +172,7 @@ def _read_action(
     *,
     observation_dir: Path | None,
     log_dir: Path | None = None,
-    repo,
+    repo: FeedbackOwnerRepo,
 ) -> dict:
     def native_path(ref: SettlementRef, observation: dict | None = None) -> Path | None:
         from src.utils.execution_feedback import observation_read_dirs
@@ -338,7 +345,7 @@ def _submit(
     *,
     observation_dir: Path | None = None,
     log_dir: Path | None = None,
-    repo: FeedbackActionRepo,
+    repo: FeedbackOwnerRepo,
 ) -> dict:
     _validate(request, kind)
     payload = request["payload"]
@@ -439,8 +446,12 @@ def main(argv: list[str] | None = None) -> int:
         RecursionError,
         TypeError,
         ValueError,
-        FeedbackStorageError,
     ) as error:
+        record_execution_failure(None, error, stage="owner.local.feedback")
+        parser.exit(2, "StockQA feedback action unavailable or invalid\n")
+    except Exception as error:
+        if not repo.is_storage_error(error):
+            raise
         record_execution_failure(None, error, stage="owner.local.feedback")
         parser.exit(2, "StockQA feedback action unavailable or invalid\n")
     sys.stdout.write(json.dumps(response, ensure_ascii=True, allow_nan=False) + "\n")
