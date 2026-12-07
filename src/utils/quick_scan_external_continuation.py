@@ -11,11 +11,16 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from typing import Any, cast
 
 from src.interfaces.json_fields import canonical_external_json, digest_external_json
 from src.interfaces.quick_scan_work_values import (
     Lease,
     budget_policy_projection,
+)
+from src.storage.external_continuation_repo import (
+    ExternalContinuationPort,
+    external_continuation_repository,
 )
 from src.storage.external_request_repo import build_external_request_context
 from src.storage.uncertain_budget_repo import (
@@ -23,6 +28,10 @@ from src.storage.uncertain_budget_repo import (
     register_task,
 )
 from src.storage.work_schema_external import DDL_V22_ADDITIONS as DDL_V22_ADDITIONS
+
+
+def _resolution(repo: ExternalContinuationPort | None) -> ExternalContinuationPort:
+    return external_continuation_repository() if repo is None else repo
 
 
 def _sha(value):
@@ -64,12 +73,9 @@ def slot_key(context):
     )
 
 
-def _row(connection, policy_id, task):
+def _row(connection, policy_id, task, repo):
     task = _task(task)
-    row = connection.execute(
-        "SELECT * FROM quick_scan_external_research_admission WHERE policy_id=? AND task_id=?",
-        (policy_id, task["task_id"]),
-    ).fetchone()
+    row = repo.admission_row(connection, policy_id, task["task_id"])
     if row is None:
         raise ValueError("external research continuation is not registered")
     registration = json.loads(row["registration_json"])
@@ -80,24 +86,17 @@ def _row(connection, policy_id, task):
         or task["task_sha256"] != _sha(registration)
     ):
         raise ValueError("external research registration hash mismatch")
-    registered = connection.execute(
-        "SELECT task_sha256 FROM quick_scan_research_task WHERE policy_id=? AND task_id=?",
-        (policy_id, task["task_id"]),
-    ).fetchone()
+    registered = repo.registered_task_row(connection, policy_id, task["task_id"])
     if registered is None or registered[0] != task["task_sha256"]:
         raise ValueError("external research task binding mismatch")
     return registration
 
 
-def _sealed_source_ids(connection, policy_id, source_task):
+def _sealed_source_ids(connection, policy_id, source_task, repo):
     source_task = _task(source_task)
-    rows = connection.execute(
-        "SELECT b.*,s.audit_json FROM quick_scan_uncertain_seal s "
-        "JOIN quick_scan_budget_attempt b USING(budget_attempt_id) "
-        "JOIN quick_scan_research_task t ON t.policy_id=s.policy_id AND t.task_id=s.task_id "
-        "WHERE s.policy_id=? AND s.task_id=? AND t.task_sha256=?",
-        (policy_id, source_task["task_id"], source_task["task_sha256"]),
-    ).fetchall()
+    rows = repo.sealed_rows(
+        connection, policy_id, source_task["task_id"], source_task["task_sha256"]
+    )
     ids = set()
     for row in rows:
         audit = json.loads(row["audit_json"])
@@ -110,17 +109,15 @@ def _sealed_source_ids(connection, policy_id, source_task):
             and audit["no_retry"] is True
             and audit["original_process_stopped"] is True
         ):
-            operation = connection.execute(
-                "SELECT o.operation_id FROM quick_scan_external_operation o "
-                "JOIN quick_scan_external_dispatch d USING(operation_id) WHERE o.budget_attempt_id=?",
-                (row["budget_attempt_id"],),
-            ).fetchone()
+            operation = repo.operation_id_for_attempt(connection, row["budget_attempt_id"])
             if operation is not None:
                 ids.add(row["budget_attempt_id"])
     return ids
 
 
-def register(store, *, policy, independent_task, registration):
+def register(
+    store, *, policy, independent_task, registration, repo: ExternalContinuationPort | None = None
+):
     task = _task(independent_task)
     if not isinstance(registration, dict) or set(registration) != {
         "schema",
@@ -170,13 +167,11 @@ def register(store, *, policy, independent_task, registration):
     ):
         raise ValueError("bounded original planned slots required")
     normalized = budget_policy_projection(policy)
-    with store.transaction() as connection:
-        prior = connection.execute(
-            "SELECT registration_sha256 FROM quick_scan_external_research_admission WHERE policy_id=? AND task_id=?",
-            (normalized["policy_id"], task["task_id"]),
-        ).fetchone()
+    repo = _resolution(repo)
+    with repo.owner_transaction(store) as connection:
+        prior = repo.registration_sha(connection, normalized["policy_id"], task["task_id"])
         if prior is not None:
-            old = _row(connection, normalized["policy_id"], task)
+            old = _row(connection, normalized["policy_id"], task, repo)
             if old != registration:
                 raise ValueError("continuation registration conflicts")
             return {
@@ -185,27 +180,17 @@ def register(store, *, policy, independent_task, registration):
                 "production_owner_verified": False,
                 "existing": True,
             }
-        current = connection.execute(
-            "SELECT policy_snapshot_sha256 FROM quick_scan_budget_policy WHERE policy_id=?",
-            (normalized["policy_id"],),
-        ).fetchone()
+        current = repo.policy_snapshot_sha(connection, normalized["policy_id"])
         if current is None or current[0] != normalized["policy_snapshot_sha256"]:
             raise ValueError("continuation cannot change the native policy")
-        sealed = _sealed_source_ids(connection, normalized["policy_id"], source)
+        sealed = _sealed_source_ids(connection, normalized["policy_id"], source, repo)
         if not sealed:
             raise ValueError("source task has no eligible sealed external uncertainty")
-        for unresolved in connection.execute(
-            "SELECT budget_attempt_id FROM quick_scan_budget_attempt WHERE policy_id=? AND status!='settled'",
-            (normalized["policy_id"],),
-        ):
+        for unresolved in repo.iter_unsettled_attempts(connection, normalized["policy_id"]):
             if unresolved[0] not in sealed:
                 raise ValueError("unsealed, unpriced or native uncertainty blocks registration")
         known = {}
-        for row in connection.execute(
-            "SELECT o.context_json,o.budget_attempt_id,d.sent_at FROM quick_scan_external_operation o "
-            "LEFT JOIN quick_scan_external_dispatch d USING(operation_id) JOIN quick_scan_budget_attempt b USING(budget_attempt_id) WHERE b.policy_id=?",
-            (normalized["policy_id"],),
-        ):
+        for row in repo.iter_known_operations(connection, normalized["policy_id"]):
             context = json.loads(row["context_json"])
             key = slot_key(context)
             if key in known:
@@ -243,30 +228,24 @@ def register(store, *, policy, independent_task, registration):
             raise ValueError("original matrix omits existing operations")
         if sorted(allowed) != sorted(registration["expected_allowed_slot_keys"]) or not allowed:
             raise ValueError("expected continuation difference is not exact")
-        for key, row in known.items():
-            budget = connection.execute(
-                "SELECT status FROM quick_scan_budget_attempt WHERE budget_attempt_id=?",
-                (row["budget_attempt_id"],),
-            ).fetchone()
-            if budget[0] != "settled" and row["budget_attempt_id"] not in sealed:
+        for existing in known.values():
+            # ``iter_known_operations`` inner-joins the budget attempt, so this
+            # status row is always present; index it exactly as before.
+            budget = cast(Any, repo.budget_status_row(connection, existing["budget_attempt_id"]))
+            if budget[0] != "settled" and existing["budget_attempt_id"] not in sealed:
                 raise ValueError("unsealed or unpriced original operation blocks continuation")
         register_task(connection, normalized["policy_id"], task)
-        previous = connection.execute(
-            "SELECT registration_sha256 FROM quick_scan_external_research_admission WHERE policy_id=? AND task_id=?",
-            (normalized["policy_id"], task["task_id"]),
-        ).fetchone()
+        previous = repo.registration_sha(connection, normalized["policy_id"], task["task_id"])
         if previous is not None and previous[0] != task["task_sha256"]:
             raise ValueError("continuation registration conflicts")
-        connection.execute(
-            "INSERT OR IGNORE INTO quick_scan_external_research_admission VALUES (?,?,?,?,?,?)",
-            (
-                normalized["policy_id"],
-                task["task_id"],
-                task["task_sha256"],
-                _canonical(registration),
-                _sha(registration),
-                store.now(),
-            ),
+        repo.insert_admission(
+            connection,
+            policy_id=normalized["policy_id"],
+            task_id=task["task_id"],
+            task_sha256=task["task_sha256"],
+            registration_json=_canonical(registration),
+            registration_sha256=_sha(registration),
+            created_at=store.now(),
         )
     return {
         "task": task,
@@ -276,9 +255,17 @@ def register(store, *, policy, independent_task, registration):
     }
 
 
-def validate_context(connection, context, task, *, existing_operation_id=None):
+def validate_context(
+    connection,
+    context,
+    task,
+    *,
+    existing_operation_id=None,
+    repo: ExternalContinuationPort | None = None,
+):
+    repo = _resolution(repo)
     task = _task(task)
-    registration = _row(connection, context["budget"]["policy_id"], task)
+    registration = _row(connection, context["budget"]["policy_id"], task, repo)
     key = slot_key(context)
     if key not in registration["expected_allowed_slot_keys"]:
         raise ValueError("slot is outside exact undispatched difference")
@@ -301,9 +288,7 @@ def validate_context(connection, context, task, *, existing_operation_id=None):
         raise ValueError("continuation request differs from frozen original slot")
     if context["route"]["provider"] in {"zai_mcp_streamable", "deepseek_fetch"}:
         raise ValueError("continuation cannot bypass MCP or Fetch guards")
-    for row in connection.execute(
-        "SELECT operation_id,context_json FROM quick_scan_external_operation"
-    ):
+    for row in repo.iter_operation_contexts(connection):
         if (
             row["operation_id"] != existing_operation_id
             and slot_key(json.loads(row["context_json"])) == key
@@ -312,22 +297,25 @@ def validate_context(connection, context, task, *, existing_operation_id=None):
     return task
 
 
-def may_exclude(connection, context, budget_attempt_id):
+def may_exclude(
+    connection, context, budget_attempt_id, *, repo: ExternalContinuationPort | None = None
+):
+    repo = _resolution(repo)
     task = context.get("research_task")
     if task is None:
         return False
-    registration = _row(connection, context["budget"]["policy_id"], task)
+    registration = _row(connection, context["budget"]["policy_id"], task, repo)
     return budget_attempt_id in _sealed_source_ids(
-        connection, context["budget"]["policy_id"], registration["source_task"]
+        connection, context["budget"]["policy_id"], registration["source_task"], repo
     )
 
 
-def validate_tables(connection):
-    for row in connection.execute(
-        "SELECT policy_id,task_id,task_sha256 FROM quick_scan_external_research_admission"
-    ):
+def validate_tables(connection, *, repo: ExternalContinuationPort | None = None):
+    repo = _resolution(repo)
+    for row in repo.iter_admissions(connection):
         _row(
             connection,
             row["policy_id"],
             {"task_id": row["task_id"], "task_sha256": row["task_sha256"]},
+            repo,
         )

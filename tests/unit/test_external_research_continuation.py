@@ -288,7 +288,9 @@ class ContinuationTests(unittest.TestCase):
         source = {"task_id": "fixture_original", "task_sha256": "1" * 64}
         task, reg = registration(self.store, self.policy, source, self.slots)
         before = self.store.get_quick_scan_budget_status(self.policy["policy_id"])
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(
+            ValueError, "source task has no eligible sealed external uncertainty"
+        ):
             self.store.register_external_research_continuation(
                 policy=self.policy, independent_task=task, registration=reg
             )
