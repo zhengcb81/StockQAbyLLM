@@ -256,12 +256,13 @@ def test_q10_strict_raw_json_is_the_model_source_even_if_json_method_disagrees(
 def test_q10_async_model_mutation_after_begin_cannot_change_frozen_http_request(
     tmp_path, monkeypatch
 ):
-    from src.utils.quick_scan_work_store import QuickScanWorkStore
-    from src.utils.quick_scan_work_transport import (
-        bind_quick_scan_budget,
-        bind_quick_scan_route,
-        bind_quick_scan_work,
+    from src.interfaces.dispatch_context import (
+        DispatchContext,
+        RouteBinding,
+        WorkBinding,
     )
+    from src.utils.quick_scan_work_store import QuickScanWorkStore
+    from src.utils.quick_scan_work_transport import configure_budget_binding
 
     requested = "fixture-requested"
     store = QuickScanWorkStore(tmp_path / "synthetic-model-mutation.sqlite")
@@ -327,17 +328,19 @@ def test_q10_async_model_mutation_after_begin_cannot_change_frozen_http_request(
 
     monkeypatch.setattr("src.providers.llm_client.http_client_manager.get_async_client", get_client)
     try:
-        with (
-            bind_quick_scan_work(store, work_id, lease),
-            bind_quick_scan_budget(store, policy),
-        ):
-            with bind_quick_scan_route(
+        dispatch = DispatchContext(
+            work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+            budget=configure_budget_binding(store, policy),
+            route=RouteBinding(
                 route_id=route["id"],
                 provider="openai",
                 model_requested=requested,
                 quota_group="synthetic-account",
-            ):
-                result = asyncio.run(client.send_search_request_async("synthetic prompt"))
+            ),
+        )
+        result = asyncio.run(
+            client.send_search_request_async("synthetic prompt", dispatch_context=dispatch)
+        )
     finally:
         assert session.post.await_count == 1
         assert session.post.call_args.kwargs["json"]["model"] == requested
@@ -2093,7 +2096,7 @@ def test_b01_thinking_enabled_public_search_keeps_final_only(
     if external:
         monkeypatch.setattr(
             "src.providers.llm_client.render_external_request",
-            lambda prompt, system: (prompt, system, "external_context_only"),
+            lambda prompt, system, **_kwargs: (prompt, system, "external_context_only"),
         )
     client_type = AsyncLLMClient if asynchronous else LLMClient
     client = client_type("synthetic", model, url, provider_name=provider)
@@ -2236,7 +2239,7 @@ def test_b01_thinking_deepseek_external_response_keeps_reasoning_high(monkeypatc
     )
     monkeypatch.setattr(
         "src.providers.llm_client.render_external_request",
-        lambda prompt, system: (prompt, system, "external_context_only"),
+        lambda prompt, system, **_kwargs: (prompt, system, "external_context_only"),
     )
     result = LLMClient(
         "synthetic", "deepseek-flash", "https://api.deepseek.com/v1/responses"
@@ -2354,7 +2357,7 @@ def test_vendor_profile_default_call_captures_final_body_without_optional_contro
     begin = Mock(return_value=None)
     monkeypatch.setattr("src.providers.llm_client.begin_quick_scan_send", begin)
     monkeypatch.setattr(
-        "src.providers.llm_client.quick_scan_request_identity_required", lambda: True
+        "src.providers.llm_client.quick_scan_request_identity_required", lambda _ctx=None: True
     )
     monkeypatch.setattr(
         "src.providers.llm_client.http_client_manager.get_sync_session", lambda: session

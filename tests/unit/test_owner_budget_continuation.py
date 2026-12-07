@@ -318,27 +318,20 @@ def synthetic_cell(original, monkeypatch, *, risk_hold=0, qid="Q"):
 
 def send_synthetic_cell(original, prepared):
     store, policy = original
-    from src.utils.quick_scan_work_transport import (
-        bind_owner_refresh_guard,
-        bind_quick_scan_work,
-    )
-
     attempt, lease, row, owner_port, _ = prepared
-    with bind_quick_scan_work(store, row["work_item_id"], lease), bind_owner_refresh_guard(
-        owner_port
-    ):
-        return store.mark_send_intent(
-            row["work_item_id"],
-            lease,
-            attempt,
-            budget_policy=policy,
-            budget_route={
-                "route_id": "route",
-                "provider": "fixture",
-                "model_requested": "fixture-model",
-                "quota_group": "group",
-            },
-        )
+    return store.mark_send_intent(
+        row["work_item_id"],
+        lease,
+        attempt,
+        budget_policy=policy,
+        budget_route={
+            "route_id": "route",
+            "provider": "fixture",
+            "model_requested": "fixture-model",
+            "quota_group": "group",
+        },
+        owner_refresh=owner_port,
+    )
 
 
 def test_internal_budget_transaction_keeps_old_rows_and_reserves_new(original, monkeypatch):
@@ -495,9 +488,8 @@ def test_global_native_cell_unique_even_if_acceptance_reference_is_renamed(origi
             )
 
 
-def test_caller_callback_is_not_an_original_approved_owner(monkeypatch):
-    monkeypatch.setattr(continuation, "current_refresh_owner", lambda: lambda: None)
-    assert continuation._current_session() is None
+def test_caller_callback_is_not_an_original_approved_owner():
+    assert continuation._approved_session(lambda: None) is None
 
 
 def test_initial_carrier_refuses_multiple_cells_even_different_labels(original):

@@ -43,9 +43,9 @@ def test_original_native_receipt_retains_code_without_output(
 
         monkeypatch.setattr(QuickScanSendAttempt, "record_response", fail_after_native_commit)
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         with pytest.raises((LLMTransportAttemptError, QuickScanWorkUncertainError)) as caught:
-            session.step(user_context="strict diagnostic durability")
+            session.step(user_context="strict diagnostic durability", dispatch_context=dispatch)
         assert caught.value.attempt_receipt.get("research_validation_code") == code
         with sqlite3.connect(store.path) as conn:
             receipts = [
@@ -57,7 +57,7 @@ def test_original_native_receipt_retains_code_without_output(
         assert "PRIVATE_REASONING_CANARY" not in dump and "SECRET_KEY_CANARY" not in dump
         assert store.get_quick_scan_budget_status("research-test")["spent_micros"] == 1000
         with pytest.raises(RuntimeError):
-            session.step(user_context="never resend")
+            session.step(user_context="never resend", dispatch_context=dispatch)
     assert len(transport[1]) == 1
 
 
@@ -79,9 +79,9 @@ def test_success_and_legacy_receipts_unchanged(tmp_path, transport):
         {**receipt, "research_validation_code": "UNTRUSTED_CANARY"}
     )
     transport[0].payloads = [response()]
-    with budget(tmp_path):
+    with budget(tmp_path) as (_store, dispatch):
         result = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS).step(
-            user_context="valid response"
+            user_context="valid response", dispatch_context=dispatch
         )
     assert "research_validation_code" not in result["receipt"]
 
@@ -92,9 +92,9 @@ def test_missing_usage_remains_unpriced(tmp_path, transport, missing):
     payload["usage"].pop(missing)
     transport[0].payloads = [payload]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         with pytest.raises(LLMTransportAttemptError) as caught:
-            session.step(user_context="missing usage")
+            session.step(user_context="missing usage", dispatch_context=dispatch)
         assert (
             caught.value.attempt_receipt["research_validation_code"] == "research_incomplete_output"
         )
@@ -102,5 +102,5 @@ def test_missing_usage_remains_unpriced(tmp_path, transport, missing):
         status = store.get_quick_scan_budget_status("research-test")
         assert status["unreconciled_attempts"] == 1 and status["reserved_micros"] > 0
         with pytest.raises(RuntimeError):
-            session.step(user_context="no resend")
+            session.step(user_context="no resend", dispatch_context=dispatch)
     assert len(transport[1]) == 1

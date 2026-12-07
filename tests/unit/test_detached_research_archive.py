@@ -32,7 +32,7 @@ def test_detached_paid_archive_reads_original_without_loading_application(
 ):
     wire, sent = transport
     wire.payloads = [response(tools=True)]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         session = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS)
         if projection == "recovery":
 
@@ -41,10 +41,12 @@ def test_detached_paid_archive_reads_original_without_loading_application(
 
             monkeypatch.setattr(research_output_repo, "persist_visible_output", fail_projection)
             with pytest.raises(QuickScanWorkPersistenceError) as error:
-                session.step(user_context="original recorded output")
+                session.step(user_context="original recorded output", dispatch_context=dispatch)
             receipt = error.value.attempt_receipt
         else:
-            receipt = session.step(user_context="original recorded output")["receipt"]
+            receipt = session.step(
+                user_context="original recorded output", dispatch_context=dispatch
+            )["receipt"]
     provider_attempt = receipt["attempt_id"]
     expected = store.get_research_visible_output(provider_attempt)
     attempt = expected["attempt_id"]

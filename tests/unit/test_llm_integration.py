@@ -12,6 +12,7 @@ import pytest
 
 from src.config.llm_config import LLMConfig
 from src.core.models import Question, SearchResult
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
 from src.interfaces.model_resolution import model_resolution_sha256
 from src.providers.llm_provider import LLMProvider
 from src.utils.llm_integration import (
@@ -32,7 +33,6 @@ from src.utils.llm_integration import (
 )
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
 from src.utils.quick_scan_work_store import QuickScanWorkStore
-from src.utils.quick_scan_work_transport import bind_quick_scan_work
 
 
 def _q10_integration_resolution(resolved="model-resolved"):
@@ -207,10 +207,12 @@ def test_q10_next_run_alias_snapshot_stays_frozen_through_factory_and_http(tmp_p
     checkpoints = []
     for question_id in ("CORE_01", "CORE_02"):
         item, lease = _q10_integration_item(store, question_id, snapshot["policy_version"])
-        with bind_quick_scan_work(store, item["work_item_id"], lease):
-            result = cascade.search_question(
-                Question("Synthetic question", question_id=question_id)
-            )[0]
+        dispatch = DispatchContext(
+            work=WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease)
+        )
+        result = cascade.search_question(
+            Question("Synthetic question", question_id=question_id), dispatch_context=dispatch
+        )[0]
         assert result.status == "scored"
         final = result.metadata["execution"]["work_transport"]
         assert final["final_receipt"]["actual_model"] == "model-resolved"
@@ -275,8 +277,12 @@ def test_q10_current_factory_config_cannot_register_alias_for_frozen_empty_route
     )
     store = QuickScanWorkStore(tmp_path / "q10-empty-snapshot.sqlite")
     item, lease = _q10_integration_item(store, "CORE_01", snapshot["policy_version"])
-    with bind_quick_scan_work(store, item["work_item_id"], lease):
-        result = cascade.search_question(Question("Synthetic question", question_id="CORE_01"))[0]
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease)
+    )
+    result = cascade.search_question(
+        Question("Synthetic question", question_id="CORE_01"), dispatch_context=dispatch
+    )[0]
     assert result.status != "scored"
     assert result.score is None
     final = result.metadata["execution"]["work_transport"]
@@ -1210,7 +1216,7 @@ def test_policy_revision_reloads_at_undispatched_question_boundaries(tmp_path):
             provider.get_provider_name.return_value = "probe"
             provider.model = route["model"]
             provider.client.supports_web_search = True
-            provider.search_question.side_effect = lambda question, route=route: [
+            provider.search_question.side_effect = lambda question, route=route, **_kwargs: [
                 _search_result(
                     "scored",
                     8,
@@ -1714,10 +1720,7 @@ class TestPar11PreferredCapacityWait:
         from src.providers import llm_client as llm_client_module
         from src.providers.llm_client import LLMClient
         from src.utils.quick_scan_work_store import QuickScanWorkStore
-        from src.utils.quick_scan_work_transport import (
-            bind_quick_scan_budget,
-            bind_quick_scan_route,
-        )
+        from src.utils.quick_scan_work_transport import configure_budget_binding
 
         store = QuickScanWorkStore(tmp_path / "work.sqlite")
         policy = _par11_policy()
@@ -1758,15 +1761,20 @@ class TestPar11PreferredCapacityWait:
             def get_provider_name(self):
                 return "primary" if self.route_id == "route-a" else "backup"
 
-            def search_question(self, question):
+            def search_question(self, question, *, dispatch_context=None):
                 prompt = question.text
-                with bind_quick_scan_route(
+                route = RouteBinding(
                     route_id=self.route_id,
                     provider=(self.route_id == "route-a" and "primary" or "backup"),
                     model_requested=self.model,
                     quota_group="group-a" if self.route_id == "route-a" else "group-b",
-                ):
-                    response = self._llm.send_search_request(prompt)
+                )
+                ctx = (
+                    dispatch_context.with_route(route)
+                    if dispatch_context is not None
+                    else DispatchContext(route=route)
+                )
+                response = self._llm.send_search_request(prompt, dispatch_context=ctx)
                 return [_search_result("scored", 8, attempts=[_attempt_from(response)])]
 
         cascade = OrderedSearchProviderCascade(
@@ -1782,16 +1790,18 @@ class TestPar11PreferredCapacityWait:
         worker_done = Event()
 
         def run_question(index, label):
-            with bind_quick_scan_budget(
-                store,
-                policy,
-                cost_resolver=lambda _receipt: {
-                    "actual_cost": 0.01,
-                    "pricing_ref": "par-11-rate-card",
-                    "source_ref": "par-11-unit-stub",
-                },
-            ):
-                result = cascade.search_question(Question(label))
+            dispatch = DispatchContext(
+                budget=configure_budget_binding(
+                    store,
+                    policy,
+                    cost_resolver=lambda _receipt: {
+                        "actual_cost": 0.01,
+                        "pricing_ref": "par-11-rate-card",
+                        "source_ref": "par-11-unit-stub",
+                    },
+                )
+            )
+            result = cascade.search_question(Question(label), dispatch_context=dispatch)
             results[label] = result[0]
             timeline.append((label, result[0].metadata["execution"]["route_trace"][0]["decision"]))
             worker_done.set()

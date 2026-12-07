@@ -330,6 +330,7 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
     import json
     import time
 
+    from src.interfaces.dispatch_context import DispatchContext
     from src.providers import llm_client
     from src.providers.llm_provider import LLMProvider
     from src.utils import quick_scan_work_transport as transport
@@ -518,9 +519,12 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
     }
     session = Mock()
 
+    seen_dispatches = []
+
     def post(*args, **kwargs):
-        assert transport.current_quick_scan_work_binding() is None
-        assert transport.current_quick_scan_question_pack_binding() is not None
+        assert seen_dispatches and seen_dispatches[-1] is not None
+        assert seen_dispatches[-1].work is None
+        assert seen_dispatches[-1].question_pack is not None
         assert kwargs["json"]["thinking"] == {"type": "enabled"}
         assert kwargs["json"]["max_completion_tokens"] == 8192
         if partial == "uncertain_pending":
@@ -541,7 +545,9 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
     ]:
         original = getattr(obj, name)
 
-        def trace(*args, _original=original, **kwargs):
+        def trace(*args, _original=original, _name=name, **kwargs):
+            if _name == "search_question_pack":
+                seen_dispatches.append(kwargs.get("dispatch_context"))
             try:
                 return _original(*args, **kwargs)
             except Exception as error:
@@ -551,18 +557,20 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
         monkeypatch.setattr(obj, name, trace)
     policy = _policy()
     policy["routes"][0]["provider_config_ref"] = "mimo"
-    with transport.bind_quick_scan_budget(
-        store,
-        policy,
-        cost_resolver=lambda _: {
-            "actual_cost": 0.03,
-            "pricing_ref": "fixture-price",
-            "source_ref": "synthetic-rate",
-        },
-    ):
-        batch = QAEngine(
-            provider, progress_reporter=Mock(), work_item_lifecycle=lc
-        ).process_questions(questions, question_pack_size=2)
+    budget_dispatch = DispatchContext(
+        budget=transport.configure_budget_binding(
+            store,
+            policy,
+            cost_resolver=lambda _: {
+                "actual_cost": 0.03,
+                "pricing_ref": "fixture-price",
+                "source_ref": "synthetic-rate",
+            },
+        )
+    )
+    batch = QAEngine(provider, progress_reporter=Mock(), work_item_lifecycle=lc).process_questions(
+        questions, question_pack_size=2, dispatch_context=budget_dispatch
+    )
     assert session.post.call_count == 1, observed_errors
     assert [r["question_id"] for r in owner_requests] == qids[:2]
     assert len({r["execution_attempt_id"] for r in owner_requests}) == 1
@@ -613,7 +621,6 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
             checkpoints[0]["attempt_id"]
             == batch.results[0].answer.metadata["execution"]["work_transport"]["work_attempt_id"]
         )
-    assert transport.current_quick_scan_question_pack_binding() is None
     public = batch.to_quick_scan_dict(
         entity_id=identity["entity_id"],
         company_name="Synthetic Co",
@@ -690,18 +697,20 @@ def test_actual_lifecycle_client_group_store_and_checkpoints_only_valid_members(
     before_checkpoints = copy.deepcopy(checkpoints)
     before_items = {qid: store.get_item(rows[qid][0]["work_item_id"]) for qid in qids}
     before_attempts = {qid: store.list_attempts(rows[qid][0]["work_item_id"]) for qid in qids}
-    with transport.bind_quick_scan_budget(
-        store,
-        policy,
-        cost_resolver=lambda _: {
-            "actual_cost": 0.03,
-            "pricing_ref": "fixture-price",
-            "source_ref": "synthetic-rate",
-        },
-    ):
-        QAEngine(provider, progress_reporter=Mock(), work_item_lifecycle=lc).process_questions(
-            questions, question_pack_size=2
+    reentry_dispatch = DispatchContext(
+        budget=transport.configure_budget_binding(
+            store,
+            policy,
+            cost_resolver=lambda _: {
+                "actual_cost": 0.03,
+                "pricing_ref": "fixture-price",
+                "source_ref": "synthetic-rate",
+            },
         )
+    )
+    QAEngine(provider, progress_reporter=Mock(), work_item_lifecycle=lc).process_questions(
+        questions, question_pack_size=2, dispatch_context=reentry_dispatch
+    )
     assert session.post.call_count == 1, observed_errors
     assert [
         store.get_answer_checkpoint(rows[qid][0]["work_item_id"]) for qid in qids

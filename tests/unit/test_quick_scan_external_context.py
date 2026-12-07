@@ -598,10 +598,10 @@ def test_public_actual_producer_to_iqs_routing_preserves_binding(
                 return datetime.fromtimestamp(clock[0], tz or timezone.utc)
 
         monkeypatch.setattr("src.providers.llm_client.datetime", FixtureDateTime)
-        with _external_answer_bindings(args, context, "openai", model):
-            response = LLMClient(
-                "synthetic-test-only", model, url, provider_name="openai"
-            ).send_search_request(prompt)
+        dispatch = _external_answer_bindings(args, context, "openai", model)
+        response = LLMClient(
+            "synthetic-test-only", model, url, provider_name="openai"
+        ).send_search_request(prompt, dispatch_context=dispatch)
         batch = _public_batch(response, question_id="ROUTE_02", question_text=prompt, score=8)
         batch.results[0].answer.text = answer[
             "description"
@@ -993,8 +993,10 @@ def test_public_provider_preserves_native_receipt_and_projects_actual_external_u
     raw["output"][-1]["content"][0]["text"] = json.dumps(answer)
     sync.post.return_value.content = json.dumps(raw).encode()
     sync.post.return_value.text = sync.post.return_value.content.decode()
-    with _external_answer_bindings(args, context, "openai", model):
-        result = provider.search_question(Question("Answer IQS_05", question_id="IQS_05"))[0]
+    result = provider.search_question(
+        Question("Answer IQS_05", question_id="IQS_05"),
+        dispatch_context=_external_answer_bindings(args, context, "openai", model),
+    )[0]
     assert result.status == "scored" and result.score == 6
     assert result.metadata["search_status"] == "executed"
     assert result.metadata["source_urls"] == (
@@ -2811,22 +2813,24 @@ def _external_answer_fixture(
 
 
 def _external_answer_bindings(args, context, provider, model):
-    from contextlib import ExitStack
-
+    from src.interfaces.dispatch_context import (
+        DispatchContext,
+        RouteBinding,
+        WorkBinding,
+    )
     from src.utils.quick_scan_external_context import (
         build_shared_external_budget_policy,
     )
     from src.utils.quick_scan_work_transport import (
-        bind_external_question_context,
-        bind_quick_scan_budget,
-        bind_quick_scan_route,
-        bind_quick_scan_work,
+        build_external_question_context_binding,
+        configure_budget_binding,
     )
 
-    stack = ExitStack()
-    stack.enter_context(bind_quick_scan_work(args["store"], args["work_item_id"], args["lease"]))
-    stack.enter_context(
-        bind_quick_scan_budget(
+    return DispatchContext(
+        work=WorkBinding(
+            store=args["store"], work_item_id=args["work_item_id"], lease=args["lease"]
+        ),
+        budget=configure_budget_binding(
             args["store"],
             build_shared_external_budget_policy(args["model_policy"], args["policy"]),
             cost_resolver=lambda receipt: {
@@ -2834,24 +2838,19 @@ def _external_answer_bindings(args, context, provider, model):
                 "pricing_ref": "fixture-price-v1",
                 "source_ref": "synthetic-model-pricing/1",
             },
-        )
-    )
-    stack.enter_context(
-        bind_quick_scan_route(
+        ),
+        route=RouteBinding(
             route_id="route-a1", provider=provider, model_requested=model, quota_group="A"
-        )
-    )
-    stack.enter_context(
-        bind_external_question_context(
+        ),
+        external_context=build_external_question_context_binding(
             args["store"],
             args["work_item_id"],
             args["lease"],
             args["policy"],
             [record["operation_id"] for record in context["retrievals"]],
             question_manifest_sha256="d" * 64,
-        )
+        ),
     )
-    return stack
 
 
 @pytest.mark.parametrize(
@@ -2878,19 +2877,23 @@ def test_external_use_actual_llm_payload_and_durable_response_proof(
         _external_answer_fixture(tmp_path, monkeypatch, provider=provider, protocol=protocol)
     )
     clock[0] += 1
-    with _external_answer_bindings(args, context, provider, model):
-        if asynchronous:
-            result = asyncio.run(
-                AsyncLLMClient(
-                    "synthetic-test-only", model, url, provider_name=provider
-                ).send_search_request_async("Answer IQS_05", "Trusted system instruction")
-            )
-            sent = async_client.post.call_args.kwargs["json"]
-        else:
-            result = LLMClient(
+    dispatch = _external_answer_bindings(args, context, provider, model)
+    if asynchronous:
+        result = asyncio.run(
+            AsyncLLMClient(
                 "synthetic-test-only", model, url, provider_name=provider
-            ).send_search_request("Answer IQS_05", "Trusted system instruction")
-            sent = sync.post.call_args.kwargs["json"]
+            ).send_search_request_async(
+                "Answer IQS_05", "Trusted system instruction", dispatch_context=dispatch
+            )
+        )
+        sent = async_client.post.call_args.kwargs["json"]
+    else:
+        result = LLMClient(
+            "synthetic-test-only", model, url, provider_name=provider
+        ).send_search_request(
+            "Answer IQS_05", "Trusted system instruction", dispatch_context=dispatch
+        )
+        sent = sync.post.call_args.kwargs["json"]
     prompt = sent["input"] if protocol == "responses" else sent["messages"][-1]["content"]
     system = (
         sent["instructions"]
@@ -2944,10 +2947,12 @@ def test_external_use_hybrid_preserves_real_native_events_and_separate_context_p
     args, context, _, sync, _, model, url, content, _ = _external_answer_fixture(
         tmp_path, monkeypatch, hybrid=True
     )
-    with _external_answer_bindings(args, context, "openai", model):
-        result = LLMClient(
-            "synthetic-test-only", model, url, provider_name="openai"
-        ).send_search_request("Answer IQS_05")
+    result = LLMClient(
+        "synthetic-test-only", model, url, provider_name="openai"
+    ).send_search_request(
+        "Answer IQS_05",
+        dispatch_context=_external_answer_bindings(args, context, "openai", model),
+    )
     assert sync.post.call_args.kwargs["json"]["tools"] == [{"type": "web_search"}]
     assert result.content == content and result.search_verified
     assert result.execution_metadata["search_receipt_id"] == "actual-native-call"
@@ -2965,10 +2970,10 @@ def test_external_use_hybrid_preserves_real_native_events_and_separate_context_p
 def _send_external_answer(args, context, model, url):
     from src.providers.llm_client import LLMClient
 
-    with _external_answer_bindings(args, context, "openai", model):
-        return LLMClient(
-            "synthetic-test-only", model, url, provider_name="openai"
-        ).send_search_request("Answer IQS_05")
+    return LLMClient("synthetic-test-only", model, url, provider_name="openai").send_search_request(
+        "Answer IQS_05",
+        dispatch_context=_external_answer_bindings(args, context, "openai", model),
+    )
 
 
 @pytest.mark.parametrize("entry", ["context", "actual_send"])
@@ -3122,10 +3127,14 @@ def test_external_use_actual_prompt_cannot_omit_bound_context(tmp_path, monkeypa
     from src.utils.quick_scan_work_transport import begin_quick_scan_send
 
     args, context, _, sync, _, model, _, _, _ = _external_answer_fixture(tmp_path, monkeypatch)
-    with _external_answer_bindings(args, context, "openai", model), pytest.raises(
-        Exception, match="omits"
-    ):
-        begin_quick_scan_send("Forged request with no evidence", "System", model_requested=model)
+    dispatch = _external_answer_bindings(args, context, "openai", model)
+    with pytest.raises(Exception, match="omits"):
+        begin_quick_scan_send(
+            "Forged request with no evidence",
+            "System",
+            model_requested=model,
+            dispatch_context=dispatch,
+        )
     assert sync.post.call_count == 0 and args["store"].list_attempts(args["work_item_id"]) == []
 
 
@@ -3551,9 +3560,9 @@ def _runtime_budget(args):
     from src.utils.quick_scan_external_context import (
         build_shared_external_budget_policy,
     )
-    from src.utils.quick_scan_work_transport import bind_quick_scan_budget
+    from src.utils.quick_scan_work_transport import configure_budget_binding
 
-    return bind_quick_scan_budget(
+    return configure_budget_binding(
         args["store"],
         build_shared_external_budget_policy(args["model_policy"], args["policy"]),
         cost_resolver=lambda receipt: {
@@ -3582,14 +3591,18 @@ def test_runtime_provider_projects_owner_search_without_faking_native_events(
         lambda: datetime.fromtimestamp(clock[0], timezone.utc).isoformat().replace("+00:00", "Z"),
     )
     provider = _runtime_provider(tmp_path, asynchronous=asynchronous, model=model)
-    with _external_answer_bindings(args, context, "openai", model):
-        results = (
-            asyncio.run(
-                provider.search_question_async(Question(text="question", question_id="IQS_05"))
+    dispatch = _external_answer_bindings(args, context, "openai", model)
+    results = (
+        asyncio.run(
+            provider.search_question_async(
+                Question(text="question", question_id="IQS_05"), dispatch_context=dispatch
             )
-            if asynchronous
-            else provider.search_question(Question(text="question", question_id="IQS_05"))
         )
+        if asynchronous
+        else provider.search_question(
+            Question(text="question", question_id="IQS_05"), dispatch_context=dispatch
+        )
+    )
     result = results[0]
     assert result.status == "scored" and result.score == 6
     assert result.metadata["search_status"] == "executed"
@@ -3613,22 +3626,17 @@ def test_runtime_provider_projects_owner_search_without_faking_native_events(
 
 
 def test_runtime_dispatch_context_executes_cold_retrieval_before_answer(tmp_path, monkeypatch):
-    from src.utils.quick_scan_work_transport import (
-        _EXTERNAL_CONTEXT,
-        current_quick_scan_work_binding,
-    )
-
     args, search, _ = _coordinator_fixture(tmp_path, monkeypatch)
     args["model_policy"]["routes"][0]["provider_config_ref"] = "openai"
     lifecycle = _runtime_lifecycle(args)
     handle = {"work_item_id": args["work_item_id"], "lease": args["lease"]}
-    with _runtime_budget(args), lifecycle.dispatch_context(handle):
-        context = _EXTERNAL_CONTEXT.get()
-        assert context is not None and context["work_item_id"] == args["work_item_id"]
+    _runtime_budget(args)
+    with lifecycle.dispatch_context(handle) as dispatch:
+        context = dispatch.external_context
+        assert context is not None and context.work_item_id == args["work_item_id"]
         assert search.request.call_count == 1
         assert _external_counts(args["store"])["attempt"] == 0
-        assert "Margin disclosure" in context["encoded"]
-    assert _EXTERNAL_CONTEXT.get() is None and current_quick_scan_work_binding() is None
+        assert "Margin disclosure" in context.encoded
     assert args["store"].get_quick_scan_budget_status("q09-fixture")["spent_micros"] == 3000
 
 
@@ -3639,11 +3647,6 @@ def test_runtime_dispatch_context_failure_never_leaks_bindings_or_calls_model(
     import requests
 
     from src.core.exceptions import ProcessingError
-    from src.utils.quick_scan_work_transport import (
-        _EXTERNAL_CONTEXT,
-        _ROUTE_BINDING,
-        current_quick_scan_work_binding,
-    )
 
     args, search, _ = _coordinator_fixture(tmp_path, monkeypatch)
     if failure == "wrong_manifest":
@@ -3651,16 +3654,12 @@ def test_runtime_dispatch_context_failure_never_leaks_bindings_or_calls_model(
     else:
         search.request.side_effect = requests.Timeout("synthetic timeout")
     lifecycle = _runtime_lifecycle(args)
-    with _runtime_budget(args), pytest.raises(ProcessingError):
+    _runtime_budget(args)
+    with pytest.raises(ProcessingError):
         with lifecycle.dispatch_context(
             {"work_item_id": args["work_item_id"], "lease": args["lease"]}
         ):
             pytest.fail("An unresolved retrieval cannot reach answer dispatch")
-    assert (
-        _EXTERNAL_CONTEXT.get() is None
-        and current_quick_scan_work_binding() is None
-        and _ROUTE_BINDING.get() is None
-    )
     assert _external_counts(args["store"])["attempt"] == 0
     assert search.request.call_count == (0 if failure == "wrong_manifest" else 1)
     if failure == "unknown_send":
@@ -3692,8 +3691,10 @@ def test_runtime_cascade_external_only_does_not_require_native_capability(tmp_pa
         max_attempts_per_dispatch_round=1,
         require_search=True,
     )
-    with _external_answer_bindings(args, context, "openai", model):
-        result = cascade.search_question(Question(text="question", question_id="IQS_05"))[0]
+    result = cascade.search_question(
+        Question(text="question", question_id="IQS_05"),
+        dispatch_context=_external_answer_bindings(args, context, "openai", model),
+    )[0]
     assert result.status == "scored" and result.score == 6
     assert sync.post.call_count == 1 and search.request.call_count == 1
     assert result.metadata["execution"]["search_status"] == "unverified"

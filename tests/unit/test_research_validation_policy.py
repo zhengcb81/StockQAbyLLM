@@ -30,9 +30,9 @@ def test_strict_schema_failure_retains_receipt_and_value_free_diagnostic(tmp_pat
         answer_response('{"key":{"SECRET_ARGUMENT_CANARY":"PRIVATE_REASONING_CANARY"}}')
     ]
     session = ResearchChatSession(client(), system_prefix="rules", tools=answer_tools())
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         with pytest.raises(LLMTransportAttemptError) as caught:
-            session.step(user_context="strict validation")
+            session.step(user_context="strict validation", dispatch_context=dispatch)
         error = caught.value
         assert error.attempt_receipt["http_status_code"] == 200
         assert error.attempt_receipt["usage"]["output_tokens"] == 20
@@ -46,7 +46,7 @@ def test_strict_schema_failure_retains_receipt_and_value_free_diagnostic(tmp_pat
             error.attempt_receipt
         )
         with pytest.raises(RuntimeError):
-            session.step(user_context="no resend")
+            session.step(user_context="no resend", dispatch_context=dispatch)
     assert len(transport[1]) == 1
 
 
@@ -56,11 +56,14 @@ def test_controller_defers_only_submit_answers_and_keeps_full_wire_schema(tmp_pa
     session = ResearchChatSession(
         client(), system_prefix="rules", tools=original, tool_argument_validation="controller"
     )
-    with budget(tmp_path):
-        result = session.step(user_context="controller will validate")
+    with budget(tmp_path) as (_store, dispatch):
+        result = session.step(user_context="controller will validate", dispatch_context=dispatch)
         assert result["tool_calls"][0]["arguments"] == {}
         assert result["tool_argument_validation"] == "controller"
-        session.step(tool_results={"call_1": '{"status":"rejected","code":"schema_required"}'})
+        session.step(
+            tool_results={"call_1": '{"status":"rejected","code":"schema_required"}'},
+            dispatch_context=dispatch,
+        )
     assert transport[1][0]["json"]["tools"] == original
     assert (
         transport[1][1]["json"]["messages"][-1]["content"]
@@ -77,9 +80,9 @@ def test_controller_cannot_disable_other_tool_schema(tmp_path, transport):
         tools=answer_tools() + TOOLS,
         tool_argument_validation="controller",
     )
-    with budget(tmp_path):
+    with budget(tmp_path) as (_store, dispatch):
         with pytest.raises(LLMTransportAttemptError) as caught:
-            session.step(user_context="lookup remains strict")
+            session.step(user_context="lookup remains strict", dispatch_context=dispatch)
     assert caught.value.validation_diagnostic["validator"] == "required"
 
 
@@ -104,9 +107,9 @@ def test_controller_keeps_strict_json_object_transport(tmp_path, transport, argu
     session = ResearchChatSession(
         client(), system_prefix="rules", tools=answer_tools(), tool_argument_validation="controller"
     )
-    with budget(tmp_path):
+    with budget(tmp_path) as (_store, dispatch):
         with pytest.raises(LLMTransportAttemptError):
-            session.step(user_context="invalid transport JSON")
+            session.step(user_context="invalid transport JSON", dispatch_context=dispatch)
     assert len(transport[1]) == 1
 
 
@@ -129,9 +132,9 @@ def test_controller_keeps_tool_and_response_identity(tmp_path, transport, kind):
     session = ResearchChatSession(
         client(), system_prefix="rules", tools=answer_tools(), tool_argument_validation="controller"
     )
-    with budget(tmp_path):
+    with budget(tmp_path) as (_store, dispatch):
         with pytest.raises(LLMTransportAttemptError) as caught:
-            session.step(user_context="envelope invalid")
+            session.step(user_context="envelope invalid", dispatch_context=dispatch)
     assert caught.value.attempt_receipt["http_status_code"] == 200
     assert caught.value.validation_diagnostic["code"].startswith("research_")
 
@@ -141,9 +144,9 @@ def test_schema_diagnostic_does_not_copy_unrecognized_argument_keys(tmp_path, tr
         answer_response('{"key":"A","SECRET_ARGUMENT_CANARY":"PRIVATE_REASONING_CANARY"}')
     ]
     session = ResearchChatSession(client(), system_prefix="rules", tools=answer_tools())
-    with budget(tmp_path):
+    with budget(tmp_path) as (_store, dispatch):
         with pytest.raises(LLMTransportAttemptError) as caught:
-            session.step(user_context="bad extra property")
+            session.step(user_context="bad extra property", dispatch_context=dispatch)
     diagnostic = caught.value.validation_diagnostic
     assert diagnostic["validator"] == "additionalProperties"
     assert diagnostic["field_path"] == ""

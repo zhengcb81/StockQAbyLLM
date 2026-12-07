@@ -13,7 +13,7 @@ import main_with_llm
 import src.runners.llm_runner as llm_runner_module
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 
-_ORIGINAL_BIND_QUICK_SCAN_BUDGET = llm_runner_module.bind_quick_scan_budget
+_ORIGINAL_CONFIGURE_BUDGET_BINDING = llm_runner_module.configure_budget_binding
 
 
 def _assert_unpriced_budget_reservation(tmp_path):
@@ -372,9 +372,9 @@ def _invoke(
                 "pricing_ref": "fixture-cli-rate-card-v1",
                 "source_ref": f"offline-provider-usage-{receipt.get('http_status_code', 'unknown')}",
             }
-            return _ORIGINAL_BIND_QUICK_SCAN_BUDGET(store, policy, **kwargs)
+            return _ORIGINAL_CONFIGURE_BUDGET_BINDING(store, policy, **kwargs)
 
-        monkeypatch.setattr(llm_runner_module, "bind_quick_scan_budget", bind_with_fixture_cost)
+        monkeypatch.setattr(llm_runner_module, "configure_budget_binding", bind_with_fixture_cost)
     (tmp_path / "logs").mkdir(exist_ok=True)
     session = Mock()
     if responses is None:

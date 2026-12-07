@@ -11,6 +11,7 @@ import pytest
 import requests
 
 from src.core.models import Question, SearchResult
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
 from src.providers.llm_client import LLMClient, LLMTransportAttemptError
 from src.providers.llm_provider import LLMProvider
 from src.providers.llm_response_parser import LLMResponseParser
@@ -23,9 +24,7 @@ from src.utils.quick_scan_work_transport import (
     QuickScanSendAttempt,
     QuickScanWorkPersistenceError,
     QuickScanWorkUncertainError,
-    bind_quick_scan_budget,
-    bind_quick_scan_route,
-    bind_quick_scan_work,
+    configure_budget_binding,
 )
 
 
@@ -111,9 +110,11 @@ class _PostingProvider:
     def get_provider_name(self):
         return self.route_name
 
-    def search_question(self, question):
+    def search_question(self, question, *, dispatch_context=None):
         try:
-            response = self.client.send_search_request(question.text)
+            response = self.client.send_search_request(
+                question.text, dispatch_context=dispatch_context
+            )
         except LLMTransportAttemptError as error:
             return [
                 SearchResult(
@@ -222,10 +223,11 @@ def test_send_intent_is_committed_before_post_and_success_receipt_is_durable(tmp
     provider = _PostingProvider("primary", "fixture-model")
     cascade = _cascade(provider, _PostingProvider("backup", "fixture-model"))
 
-    with bind_quick_scan_work(store, work_id, lease):
-        result = cascade.search_question(
-            Question("Describe durable advantage", question_id="CORE_01")
-        )
+    dispatch = DispatchContext(work=WorkBinding(store=store, work_item_id=work_id, lease=lease))
+    result = cascade.search_question(
+        Question("Describe durable advantage", question_id="CORE_01"),
+        dispatch_context=dispatch,
+    )
 
     assert result[0].score == 8
     assert session.post.call_count == 1
@@ -290,10 +292,11 @@ def test_explicit_provider_refusal_is_recorded_before_fallback(
         _PostingProvider("backup", "fixture-model"),
     )
 
-    with bind_quick_scan_work(store, work_id, lease):
-        result = cascade.search_question(
-            Question("Describe durable advantage", question_id="CORE_01")
-        )
+    dispatch = DispatchContext(work=WorkBinding(store=store, work_item_id=work_id, lease=lease))
+    result = cascade.search_question(
+        Question("Describe durable advantage", question_id="CORE_01"),
+        dispatch_context=dispatch,
+    )
 
     attempts = store.list_attempts(work_id)
     assert result[0].score == 8
@@ -315,9 +318,12 @@ def test_unknown_http_outcome_marks_work_uncertain_and_blocks_fallback(tmp_path,
         _PostingProvider("backup", "fixture-model"),
     )
 
-    with bind_quick_scan_work(store, work_id, lease):
-        with pytest.raises(QuickScanWorkUncertainError):
-            cascade.search_question(Question("Describe durable advantage", question_id="CORE_01"))
+    dispatch = DispatchContext(work=WorkBinding(store=store, work_item_id=work_id, lease=lease))
+    with pytest.raises(QuickScanWorkUncertainError):
+        cascade.search_question(
+            Question("Describe durable advantage", question_id="CORE_01"),
+            dispatch_context=dispatch,
+        )
 
     assert session.post.call_count == 1
     assert store.get_item(work_id)["status"] == "uncertain"
@@ -339,9 +345,12 @@ def test_local_ledger_failure_happens_before_http_post(tmp_path, monkeypatch):
     provider = _PostingProvider("primary", "fixture-model")
     cascade = _cascade(provider, _PostingProvider("backup", "fixture-model"))
 
-    with bind_quick_scan_work(store, work_id, lease):
-        with pytest.raises(QuickScanWorkPersistenceError):
-            cascade.search_question(Question("Describe durable advantage", question_id="CORE_01"))
+    dispatch = DispatchContext(work=WorkBinding(store=store, work_item_id=work_id, lease=lease))
+    with pytest.raises(QuickScanWorkPersistenceError):
+        cascade.search_question(
+            Question("Describe durable advantage", question_id="CORE_01"),
+            dispatch_context=dispatch,
+        )
 
     session.post.assert_not_called()
 
@@ -360,9 +369,12 @@ def test_stale_lease_fails_before_http_post(tmp_path, monkeypatch):
         _PostingProvider("backup", "fixture-model"),
     )
 
-    with bind_quick_scan_work(store, work_id, lease):
-        with pytest.raises(QuickScanWorkPersistenceError):
-            cascade.search_question(Question("Describe durable advantage", question_id="CORE_01"))
+    dispatch = DispatchContext(work=WorkBinding(store=store, work_item_id=work_id, lease=lease))
+    with pytest.raises(QuickScanWorkPersistenceError):
+        cascade.search_question(
+            Question("Describe durable advantage", question_id="CORE_01"),
+            dispatch_context=dispatch,
+        )
 
     session.post.assert_not_called()
     assert store.list_attempts(work_id) == []
@@ -387,9 +399,12 @@ def test_server_error_is_uncertain_and_never_falls_back(tmp_path, monkeypatch, s
     session.post.side_effect = None
     session.post.return_value = response
 
-    with bind_quick_scan_work(store, work_id, lease):
-        with pytest.raises(QuickScanWorkUncertainError):
-            cascade.search_question(Question("Describe durable advantage", question_id="CORE_01"))
+    dispatch = DispatchContext(work=WorkBinding(store=store, work_item_id=work_id, lease=lease))
+    with pytest.raises(QuickScanWorkUncertainError):
+        cascade.search_question(
+            Question("Describe durable advantage", question_id="CORE_01"),
+            dispatch_context=dispatch,
+        )
 
     assert session.post.call_count == 1
     assert store.get_item(work_id)["status"] == "uncertain"
@@ -417,9 +432,12 @@ def test_failure_to_persist_response_receipt_never_dispatches_backup(tmp_path, m
         _PostingProvider("backup", "fixture-model"),
     )
 
-    with bind_quick_scan_work(store, work_id, lease):
-        with pytest.raises(QuickScanWorkPersistenceError):
-            cascade.search_question(Question("Describe durable advantage", question_id="CORE_01"))
+    dispatch = DispatchContext(work=WorkBinding(store=store, work_item_id=work_id, lease=lease))
+    with pytest.raises(QuickScanWorkPersistenceError):
+        cascade.search_question(
+            Question("Describe durable advantage", question_id="CORE_01"),
+            dispatch_context=dispatch,
+        )
 
     assert session.post.call_count == 1
     assert store.list_attempts(work_id)[0]["phase"] == "send_intent"
@@ -458,12 +476,15 @@ def test_late_response_receipt_is_retained_but_never_accepted_or_failed_over(
     )
     policy = _budget_policy()
 
-    with bind_quick_scan_work(store, work_id, lease):
-        with bind_quick_scan_budget(store, policy):
-            with pytest.raises(QuickScanWorkUncertainError):
-                cascade.search_question(
-                    Question("Describe durable advantage", question_id="CORE_01")
-                )
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        budget=configure_budget_binding(store, policy),
+    )
+    with pytest.raises(QuickScanWorkUncertainError):
+        cascade.search_question(
+            Question("Describe durable advantage", question_id="CORE_01"),
+            dispatch_context=dispatch,
+        )
 
     attempts = store.list_attempts(work_id)
     assert session.post.call_count == 1
@@ -530,12 +551,15 @@ def test_late_timeout_without_http_response_keeps_budget_slot_uncertain(tmp_path
     )
     policy = _budget_policy()
 
-    with bind_quick_scan_work(store, work_id, lease):
-        with bind_quick_scan_budget(store, policy):
-            with pytest.raises(QuickScanWorkUncertainError):
-                cascade.search_question(
-                    Question("Describe durable advantage", question_id="CORE_01")
-                )
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        budget=configure_budget_binding(store, policy),
+    )
+    with pytest.raises(QuickScanWorkUncertainError):
+        cascade.search_question(
+            Question("Describe durable advantage", question_id="CORE_01"),
+            dispatch_context=dispatch,
+        )
 
     assert session.post.call_count == 1
     assert store.get_item(work_id)["status"] == "uncertain"
@@ -576,11 +600,14 @@ def test_cost_resolver_failure_after_http_success_keeps_reserve_and_releases_slo
     )
     policy = _budget_policy()
 
-    with bind_quick_scan_work(store, work_id, lease):
-        with bind_quick_scan_budget(store, policy, cost_resolver=cost_resolver):
-            results = cascade.search_question(
-                Question("Describe durable advantage", question_id="CORE_01")
-            )
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        budget=configure_budget_binding(store, policy, cost_resolver=cost_resolver),
+    )
+    results = cascade.search_question(
+        Question("Describe durable advantage", question_id="CORE_01"),
+        dispatch_context=dispatch,
+    )
 
     assert results[0].score == 8
     assert session.post.call_count == 1
@@ -650,10 +677,11 @@ def test_explicit_format_repair_uses_second_durable_attempt_on_same_route(tmp_pa
     )
     cascade = _cascade(provider, _PostingProvider("backup", "fixture-model"))
 
-    with bind_quick_scan_work(store, work_id, lease):
-        results = cascade.search_question(
-            Question("Describe durable advantage", question_id="CORE_01")
-        )
+    dispatch = DispatchContext(work=WorkBinding(store=store, work_item_id=work_id, lease=lease))
+    results = cascade.search_question(
+        Question("Describe durable advantage", question_id="CORE_01"),
+        dispatch_context=dispatch,
+    )
 
     attempts = store.list_attempts(work_id)
     assert results[0].score == 8
@@ -672,12 +700,15 @@ def test_explicit_format_repair_uses_second_durable_attempt_on_same_route(tmp_pa
 
 def test_send_handle_rejects_duplicate_consumption(tmp_path):
     store, work_id, lease = _create_claimed_item(tmp_path)
-    with bind_quick_scan_work(store, work_id, lease), bind_quick_scan_route(
-        route_id="primary-route", provider="primary", model_requested="fixture-model"
-    ):
-        from src.utils.quick_scan_work_transport import begin_quick_scan_send
+    from src.utils.quick_scan_work_transport import begin_quick_scan_send
 
-        handle = begin_quick_scan_send("prompt", "system")
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        route=RouteBinding(
+            route_id="primary-route", provider="primary", model_requested="fixture-model"
+        ),
+    )
+    handle = begin_quick_scan_send("prompt", "system", dispatch_context=dispatch)
     assert isinstance(handle, QuickScanSendAttempt)
     handle.consume_for_post()
     with pytest.raises(QuickScanWorkPersistenceError, match="already consumed"):
@@ -720,8 +751,6 @@ def _q10_alias_policy(actual="fixture-resolved"):
 def test_q10_route_model_mismatch_precedes_budget_reservation_and_post(
     tmp_path, monkeypatch, work_bound
 ):
-    from contextlib import nullcontext
-
     store, work_id, lease = _create_claimed_item(tmp_path)
     session = Mock()
     monkeypatch.setattr(
@@ -729,16 +758,19 @@ def test_q10_route_model_mismatch_precedes_budget_reservation_and_post(
     )
     client = LLMClient("fixture-key", "wrong-request", "https://api.openai.com/v1/responses")
     policy = _budget_policy()
-    with bind_quick_scan_work(store, work_id, lease) if work_bound else nullcontext():
-        with bind_quick_scan_budget(store, policy), bind_quick_scan_route(
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease) if work_bound else None,
+        budget=configure_budget_binding(store, policy),
+        route=RouteBinding(
             route_id="primary-route",
             provider="primary",
             model_requested="fixture-model",
             quota_group="A",
             model_resolution=_q10_alias_policy(),
-        ):
-            with pytest.raises(QuickScanWorkPersistenceError, match="requested model"):
-                client.send_search_request("synthetic prompt")
+        ),
+    )
+    with pytest.raises(QuickScanWorkPersistenceError, match="requested model"):
+        client.send_search_request("synthetic prompt", dispatch_context=dispatch)
     session.post.assert_not_called()
     assert store.list_attempts(work_id) == []
     budget = store.get_quick_scan_budget_status(policy["policy_id"])
@@ -751,8 +783,6 @@ def test_q10_route_model_mismatch_precedes_budget_reservation_and_post(
 def test_q10_http_source_is_durable_with_or_without_work_and_without_usage(
     tmp_path, monkeypatch, work_bound, status
 ):
-    from contextlib import nullcontext
-
     store, work_id, lease = _create_claimed_item(tmp_path)
     response = _http_response(status)
     response.json.return_value.update({"id": "synthetic-http-id", "model": "fixture-resolved"})
@@ -764,26 +794,29 @@ def test_q10_http_source_is_durable_with_or_without_work_and_without_usage(
     client = LLMClient("fixture-key", "fixture-model", "https://api.openai.com/v1/responses")
     policy = _budget_policy()
     resolution = _q10_alias_policy()
-    with bind_quick_scan_work(store, work_id, lease) if work_bound else nullcontext():
-        with bind_quick_scan_budget(store, policy), bind_quick_scan_route(
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease) if work_bound else None,
+        budget=configure_budget_binding(store, policy),
+        route=RouteBinding(
             route_id="primary-route",
             provider="primary",
             model_requested="fixture-model",
             quota_group="A",
             model_resolution=resolution,
-        ):
-            # Changes to a caller-owned dictionary cannot authorize this dispatch anew.
-            resolution["aliases"].clear()
-            if status == 200:
-                result = client.send_search_request("synthetic prompt")
-                assert result.search_verified is True
-            else:
-                with pytest.raises(LLMTransportAttemptError) as caught:
-                    client.send_search_request("synthetic prompt")
-                assert caught.value.__cause__ is response.raise_for_status.side_effect
-                assert caught.value.failure_type == "HTTPError"
-                assert caught.value.attempt_receipt["http_status_code"] == 401
-                assert caught.value.attempt_receipt["request_id"] == "req-401"
+        ),
+    )
+    # Changes to a caller-owned dictionary cannot authorize this dispatch anew.
+    resolution["aliases"].clear()
+    if status == 200:
+        result = client.send_search_request("synthetic prompt", dispatch_context=dispatch)
+        assert result.search_verified is True
+    else:
+        with pytest.raises(LLMTransportAttemptError) as caught:
+            client.send_search_request("synthetic prompt", dispatch_context=dispatch)
+        assert caught.value.__cause__ is response.raise_for_status.side_effect
+        assert caught.value.failure_type == "HTTPError"
+        assert caught.value.attempt_receipt["http_status_code"] == 401
+        assert caught.value.attempt_receipt["request_id"] == "req-401"
     session.post.assert_called_once()
     with sqlite3.connect(store.path) as connection:
         (attempt_id,) = connection.execute(
@@ -825,8 +858,6 @@ def test_q10_http_source_is_durable_with_or_without_work_and_without_usage(
 def test_q10_unpriced_refusal_keeps_original_charge_and_does_not_send_backup(
     tmp_path, monkeypatch, work_bound
 ):
-    from contextlib import nullcontext
-
     store, work_id, lease = _create_claimed_item(tmp_path)
     session = Mock()
     session.post.side_effect = [_http_response(401), _http_response(200)]
@@ -842,9 +873,13 @@ def test_q10_unpriced_refusal_keeps_original_charge_and_does_not_send_backup(
         _PostingProvider("backup", "fixture-model"),
         quota_group="A",
     )
-    with bind_quick_scan_work(store, work_id, lease) if work_bound else nullcontext():
-        with bind_quick_scan_budget(store, policy):
-            result = cascade.search_question(Question("synthetic", question_id="CORE_01"))[0]
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease) if work_bound else None,
+        budget=configure_budget_binding(store, policy),
+    )
+    result = cascade.search_question(
+        Question("synthetic", question_id="CORE_01"), dispatch_context=dispatch
+    )[0]
 
     session.post.assert_called_once()
     assert result.metadata["attempts"][0]["http_status_code"] == 401
@@ -887,8 +922,10 @@ def test_q10_refused_primary_then_registered_backup_uses_final_attempt(
     resolution = _q10_alias_policy()
     resolution["aliases"][0]["requested_model"] = backup_requested
     cascade.routes[1]["model_resolution"] = resolution
-    with bind_quick_scan_work(store, work_id, lease):
-        result = cascade.search_question(Question("synthetic", question_id="CORE_01"))
+    dispatch = DispatchContext(work=WorkBinding(store=store, work_item_id=work_id, lease=lease))
+    result = cascade.search_question(
+        Question("synthetic", question_id="CORE_01"), dispatch_context=dispatch
+    )
     attempts = store.list_attempts(work_id)
     assert [attempt["phase"] for attempt in attempts] == ["confirmed_failure", "response_available"]
     receipt = result[0].metadata["execution"]["work_transport"]["final_receipt"]

@@ -14,11 +14,12 @@ import json
 import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator, ValidationError
 
+from src.interfaces.dispatch_context import DispatchContext
 from src.interfaces.model_resolution import model_resolution_sha256
 from src.interfaces.research_visible_output import (
     normalize_visible_output,
@@ -418,7 +419,14 @@ class ResearchChatSession:
             self._api_key = None
             self._blocked = True
 
-    def step(self, *, user_context=None, tool_results=None, continuation_context=None):
+    def step(
+        self,
+        *,
+        user_context=None,
+        tool_results=None,
+        continuation_context=None,
+        dispatch_context: Optional[DispatchContext] = None,
+    ):
         if not self._lock.acquire(blocking=False):
             raise RuntimeError("research_session_step_already_running")
         try:
@@ -426,11 +434,14 @@ class ResearchChatSession:
                 user_context=user_context,
                 tool_results=tool_results,
                 continuation_context=continuation_context,
+                dispatch_context=dispatch_context,
             )
         finally:
             self._lock.release()
 
-    def _native_final_step(self, user_context):
+    def _native_final_step(
+        self, user_context, *, dispatch_context: Optional[DispatchContext] = None
+    ):
         # One physical send through the original search parser and transport.
         reserve = len(user_context.encode("utf8")) + len(self._system_prefix.encode("utf8")) + 2048
         remaining = self._wall - (time.monotonic() - self._started)
@@ -440,7 +451,7 @@ class ResearchChatSession:
             or self._output_used + self._max_output > self._output_limit
         ):
             raise RuntimeError("research_session_resource_limit")
-        require_budgeted_research_send()
+        require_budgeted_research_send(dispatch_context)
         started = time.monotonic()
         try:
             result = self._client.send_search_request(
@@ -450,6 +461,7 @@ class ResearchChatSession:
                 max_output_tokens=self._max_output,
                 json_mode=self._provider == "mimo",
                 research_final_json=True,
+                dispatch_context=dispatch_context,
             )
         except Exception:
             self._blocked = True
@@ -491,7 +503,14 @@ class ResearchChatSession:
             stable_prefix_sha256=self.stable_prefix_sha256,
         )
 
-    def _step(self, *, user_context=None, tool_results=None, continuation_context=None):
+    def _step(
+        self,
+        *,
+        user_context=None,
+        tool_results=None,
+        continuation_context=None,
+        dispatch_context: Optional[DispatchContext] = None,
+    ):
         if self._blocked:
             raise RuntimeError("research_session_requires_inspection_or_new_admission")
         if continuation_context is not None and (
@@ -525,11 +544,11 @@ class ResearchChatSession:
                 raise ValueError("research_user_context_required")
             messages.append({"role": "user", "content": user_context})
         if self._native_search:
-            if external_answer_search_mode() is not None:
+            if external_answer_search_mode(dispatch_context) is not None:
                 raise ValueError("research_native_search_cannot_override_external_context")
-            return self._native_final_step(user_context)
-        if external_answer_search_mode() is not None:
-            if external_answer_search_mode() != "external_context_only":
+            return self._native_final_step(user_context, dispatch_context=dispatch_context)
+        if external_answer_search_mode(dispatch_context) is not None:
+            if external_answer_search_mode(dispatch_context) != "external_context_only":
                 from src.utils.quick_scan_work_transport import (
                     QuickScanWorkPersistenceError,
                 )
@@ -541,7 +560,9 @@ class ResearchChatSession:
             if messages[-1]["role"] != "user":
                 messages.append({"role": "user", "content": "Continue using the bound evidence."})
             rendered, system, _ = render_external_request(
-                messages[-1]["content"], self._system_prefix
+                messages[-1]["content"],
+                self._system_prefix,
+                dispatch_context=dispatch_context,
             )
             messages[-1]["content"] = rendered
             messages[0]["content"] = system
@@ -573,7 +594,7 @@ class ResearchChatSession:
             or self._output_used + self._max_output > self._output_limit
         ):
             raise RuntimeError("research_session_resource_limit")
-        require_budgeted_research_send()
+        require_budgeted_research_send(dispatch_context)
         assert_controlled_generation_payload(body, provider=self._provider, protocol=protocol)
         attempt_id = str(uuid.uuid4())
         prompt = _encode(messages)
@@ -585,6 +606,7 @@ class ResearchChatSession:
             execution_attempt_id=attempt_id,
             provider_actual=self._provider,
             request_payload_sha256=_sha(body),
+            dispatch_context=dispatch_context,
         )
         if permit is None or permit.budget_binding is None:
             raise RuntimeError("research_send_permit_missing")
@@ -670,7 +692,7 @@ class ResearchChatSession:
             "response_sha256": digest,
             "response_json_basis": basis,
         }
-        if external_answer_search_mode() is not None:
+        if external_answer_search_mode(dispatch_context) is not None:
             # No native search is claimed. This is the original external-only
             # receipt classification required by its verified use journal.
             receipt["search_status"] = "unverified"
@@ -812,11 +834,11 @@ class ResearchChatSession:
             "elapsed_seconds": time.monotonic() - http_start,
             "stable_prefix_sha256": self.stable_prefix_sha256,
         }
-        if external_answer_search_mode() is not None:
+        if external_answer_search_mode(dispatch_context) is not None:
             metadata = copy.deepcopy(receipt)
             # This proof is a public projection, never injected into the native
             # immutable provider receipt or the visible-output payload.
-            attach_external_use_proof(permit, metadata)
+            attach_external_use_proof(permit, metadata, dispatch_context=dispatch_context)
             if not isinstance(metadata.get("external_context_use"), dict):
                 from src.utils.quick_scan_work_transport import (
                     QuickScanWorkPersistenceError,

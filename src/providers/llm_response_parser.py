@@ -8,10 +8,9 @@
 import json
 import math
 import re
-from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from src.core.models import REUSABLE_ANSWER_STATUSES
 from src.interfaces.json_fields import DuplicateJSONKeyError as _DuplicateJSONKeyError
@@ -32,21 +31,31 @@ from src.utils.logger import get_logger, log_caught_failure
 logger = get_logger(__name__)
 
 
-_PACK_DIAGNOSTICS: ContextVar[Optional[dict]] = ContextVar(
-    "question_pack_parse_diagnostics", default=None
-)
+@dataclass(frozen=True, slots=True)
+class _PackDiagnosticCollector:
+    """Local mutable diagnostic collector replacing ambient ContextVar state."""
+
+    items: List[Dict[str, Any]]
+    prefix: str = ""
+    question_id: Optional[str] = None
+
+    def record(self, code: str, pointer: str = "") -> None:
+        """Bounded codes/JSON pointers only: never retain values or exception text."""
+        entry: Dict[str, Any] = {"code": code, "pointer": self.prefix + pointer}
+        if self.question_id is not None:
+            entry["question_id"] = self.question_id
+        if len(self.items) < 64 and entry not in self.items:
+            self.items.append(entry)
+
+    def scoped(self, *, prefix: str, question_id: str) -> "_PackDiagnosticCollector":
+        return _PackDiagnosticCollector(self.items, prefix=prefix, question_id=question_id)
 
 
-def _record_parse_diagnostic(code: str, pointer: str = "") -> None:
-    """Bounded codes/JSON pointers only: never retain values or exception text."""
-    context = _PACK_DIAGNOSTICS.get()
-    if context is None:
-        return
-    entry = {"code": code, "pointer": context["prefix"] + pointer}
-    if context.get("question_id") is not None:
-        entry["question_id"] = context["question_id"]
-    if len(context["items"]) < 64 and entry not in context["items"]:
-        context["items"].append(entry)
+def _record_parse_diagnostic(
+    diagnostics: Optional[_PackDiagnosticCollector], code: str, pointer: str = ""
+) -> None:
+    if diagnostics is not None:
+        diagnostics.record(code, pointer)
 
 
 def _nested_answer_conflicts_with_outer(
@@ -200,18 +209,15 @@ class LLMResponseParser:
         standard_answer_objects: bool = False,
     ) -> Tuple[Optional[ParsedQuestionPack], dict]:
         """Observe the same parser once, without exposing response values."""
-        context: Dict[str, Any] = {"items": [], "prefix": "", "question_id": None}
-        token = _PACK_DIAGNOSTICS.set(context)
-        try:
-            parsed = self.parse_question_pack_response(
-                content,
-                expected_question_ids,
-                expected_entity_id,
-                expected_company_name,
-                standard_answer_objects=standard_answer_objects,
-            )
-        finally:
-            _PACK_DIAGNOSTICS.reset(token)
+        collector = _PackDiagnosticCollector(items=[])
+        parsed = self._parse_question_pack_response(
+            content,
+            expected_question_ids,
+            expected_entity_id,
+            expected_company_name,
+            standard_answer_objects=standard_answer_objects,
+            diagnostics=collector,
+        )
         return parsed, {
             "schema_version": "1.0.0",
             "status": (
@@ -223,7 +229,7 @@ class LLMResponseParser:
                     else "complete"
                 )
             ),
-            "rejections": context["items"],
+            "rejections": collector.items,
         }
 
     def parse_question_pack_response(
@@ -248,6 +254,25 @@ class LLMResponseParser:
         root must contain JSON only. Each member is then checked by the same
         public strict single-answer parser, preserving its existing semantics.
         """
+        return self._parse_question_pack_response(
+            content,
+            expected_question_ids,
+            expected_entity_id,
+            expected_company_name,
+            standard_answer_objects=standard_answer_objects,
+            diagnostics=None,
+        )
+
+    def _parse_question_pack_response(
+        self,
+        content: str,
+        expected_question_ids: Tuple[str, ...],
+        expected_entity_id: Optional[str] = None,
+        expected_company_name: Optional[str] = None,
+        *,
+        standard_answer_objects: bool = False,
+        diagnostics: Optional[_PackDiagnosticCollector] = None,
+    ) -> Optional[ParsedQuestionPack]:
         if (
             not isinstance(expected_question_ids, (list, tuple))
             or len(expected_question_ids) < 1
@@ -264,42 +289,31 @@ class LLMResponseParser:
             raise ValueError("standard_answer_objects must be an explicit bool")
         expected = tuple(expected_question_ids)
         if not isinstance(content, str) or len(content) > 1024 * 1024:
-            _record_parse_diagnostic("pack_content_type_or_size")
+            _record_parse_diagnostic(diagnostics, "pack_content_type_or_size")
             return None
         try:
             if len(content.encode("utf-8")) > 1024 * 1024:
-                _record_parse_diagnostic("pack_content_size")
+                _record_parse_diagnostic(diagnostics, "pack_content_size")
                 return None
-
-            def reject_constant(value):
-                _record_parse_diagnostic("nonfinite_json_number")
-                raise ValueError("nonfinite JSON constant")
-
-            def finite_float(value):
-                number = float(value)
-                if not math.isfinite(number):
-                    _record_parse_diagnostic("nonfinite_json_number")
-                    raise ValueError("nonfinite JSON number")
-                return number
 
             root = load_visible_answer_json(content)
         except _DuplicateJSONKeyError:
-            _record_parse_diagnostic("duplicate_json_key")
+            _record_parse_diagnostic(diagnostics, "duplicate_json_key")
             return None
         except (ValueError, RecursionError, UnicodeEncodeError):
-            _record_parse_diagnostic("invalid_json")
+            _record_parse_diagnostic(diagnostics, "invalid_json")
             return None
         if not isinstance(root, dict):
-            _record_parse_diagnostic("pack_root_type")
+            _record_parse_diagnostic(diagnostics, "pack_root_type")
             return None
         if "answers" not in root:
-            _record_parse_diagnostic("pack_root_fields")
+            _record_parse_diagnostic(diagnostics, "pack_root_fields")
             return None
         if not isinstance(root["answers"], list):
-            _record_parse_diagnostic("pack_answers_type", "/answers")
+            _record_parse_diagnostic(diagnostics, "pack_answers_type", "/answers")
             return None
         if len(root["answers"]) > len(expected):
-            _record_parse_diagnostic("pack_member_count", "/answers")
+            _record_parse_diagnostic(diagnostics, "pack_member_count", "/answers")
             return None
 
         for field, expected_value in (
@@ -307,7 +321,7 @@ class LLMResponseParser:
             ("company_name", expected_company_name),
         ):
             if field in root and expected_value is not None and root[field] != expected_value:
-                _record_parse_diagnostic("foreign_" + field, "/" + field)
+                _record_parse_diagnostic(diagnostics, "foreign_" + field, "/" + field)
                 return None
         for field in ("score", "status", "question_id", "id"):
             if field not in root:
@@ -320,7 +334,7 @@ class LLMResponseParser:
                 or type(root[field]) is not type(root["answers"][0][inner_key])
                 or root[field] != root["answers"][0][inner_key]
             ):
-                _record_parse_diagnostic("conflicting_wrapper_field", "/" + field)
+                _record_parse_diagnostic(diagnostics, "conflicting_wrapper_field", "/" + field)
                 return None
         if "declared_question_ids" in root and (
             not isinstance(root["declared_question_ids"], list)
@@ -329,17 +343,18 @@ class LLMResponseParser:
                 for qid in root["declared_question_ids"]
             )
         ):
-            _record_parse_diagnostic("pack_declaration_invalid")
+            _record_parse_diagnostic(diagnostics, "pack_declaration_invalid")
             return None
         members = {}
         for index, member in enumerate(root["answers"]):
             pointer = "/answers/" + str(index)
             if not isinstance(member, dict):
-                _record_parse_diagnostic("pack_member_type", pointer)
+                _record_parse_diagnostic(diagnostics, "pack_member_type", pointer)
                 return None
             qid = member.get("question_id")
             if not isinstance(qid, str) or qid not in expected or qid in members:
                 _record_parse_diagnostic(
+                    diagnostics,
                     (
                         "duplicate_question_id"
                         if isinstance(qid, str) and qid in members
@@ -353,12 +368,16 @@ class LLMResponseParser:
             # independently invalid item under the existing single-item rules.
             if expected_entity_id is not None and "entity_id" in member:
                 if member["entity_id"] != expected_entity_id:
-                    _record_parse_diagnostic("foreign_entity_id", pointer + "/entity_id")
+                    _record_parse_diagnostic(
+                        diagnostics, "foreign_entity_id", pointer + "/entity_id"
+                    )
                     return None
             if expected_company_name is not None and "company_name" in member:
                 name = member["company_name"]
                 if not isinstance(name, str) or name.strip() != expected_company_name:
-                    _record_parse_diagnostic("foreign_company_name", pointer + "/company_name")
+                    _record_parse_diagnostic(
+                        diagnostics, "foreign_company_name", pointer + "/company_name"
+                    )
                     return None
             members[qid] = member
 
@@ -372,7 +391,7 @@ class LLMResponseParser:
                 if isinstance(member.get(field), str)
             }
             if len(identities) > 1:
-                _record_parse_diagnostic("mixed_identity", "/answers")
+                _record_parse_diagnostic(diagnostics, "mixed_identity", "/answers")
                 return None
 
         answers = []
@@ -381,7 +400,7 @@ class LLMResponseParser:
         for qid in expected:
             if qid not in members:
                 missing.append(qid)
-                _record_parse_diagnostic("missing_question", "/answers")
+                _record_parse_diagnostic(diagnostics, "missing_question", "/answers")
                 continue
             member = members[qid]
             if standard_answer_objects and isinstance(member.get("description"), dict):
@@ -392,61 +411,73 @@ class LLMResponseParser:
                     separators=(",", ":"),
                     allow_nan=False,
                 )
-            context = _PACK_DIAGNOSTICS.get()
-            token = None
-            if context is not None:
-                token = _PACK_DIAGNOSTICS.set(
-                    {
-                        "items": context["items"],
-                        "prefix": "/answers/" + str(root["answers"].index(members[qid])),
-                        "question_id": qid,
-                    }
+            member_diagnostics = (
+                diagnostics.scoped(
+                    prefix="/answers/" + str(root["answers"].index(members[qid])),
+                    question_id=qid,
                 )
-            try:
-                standard_body = None
-                if standard_answer_objects:
-                    try:
-                        candidate = json.loads(
-                            member.get("description", ""),
-                            object_pairs_hook=reject_duplicate_json_keys,
-                            parse_constant=reject_constant,
-                            parse_float=finite_float,
-                        )
-                    except (TypeError, ValueError, RecursionError):
-                        candidate = None
-                    if (
-                        isinstance(candidate, dict)
-                        and "question_id" in candidate
-                        and "response_kind" in candidate
-                        and "information_as_of" in candidate
-                    ):
-                        standard_body = candidate
-                # An omitted transport field may inherit the original full
-                # standard body's date. An explicit null/value is a claim:
-                # never replace it or invent a date during paid recovery.
-                if standard_body is not None and "information_as_of" not in member:
-                    member = dict(member, information_as_of=standard_body["information_as_of"])
-                claimed_date = member.get("information_as_of")
-                if standard_answer_objects and (
-                    (claimed_date is not None and information_date(claimed_date) != claimed_date)
-                    or (
-                        standard_body is not None
-                        and claimed_date != standard_body["information_as_of"]
+                if diagnostics is not None
+                else None
+            )
+
+            def reject_constant(
+                value: str, _diag: Optional[_PackDiagnosticCollector] = member_diagnostics
+            ) -> Any:
+                _record_parse_diagnostic(_diag, "nonfinite_json_number")
+                raise ValueError("nonfinite JSON constant")
+
+            def finite_float(
+                value: str, _diag: Optional[_PackDiagnosticCollector] = member_diagnostics
+            ) -> float:
+                number = float(value)
+                if not math.isfinite(number):
+                    _record_parse_diagnostic(_diag, "nonfinite_json_number")
+                    raise ValueError("nonfinite JSON number")
+                return number
+
+            standard_body = None
+            if standard_answer_objects:
+                try:
+                    candidate = json.loads(
+                        member.get("description", ""),
+                        object_pairs_hook=reject_duplicate_json_keys,
+                        parse_constant=reject_constant,
+                        parse_float=finite_float,
                     )
+                except (TypeError, ValueError, RecursionError):
+                    candidate = None
+                if (
+                    isinstance(candidate, dict)
+                    and "question_id" in candidate
+                    and "response_kind" in candidate
+                    and "information_as_of" in candidate
                 ):
-                    _record_parse_diagnostic("invalid_information_date", "/information_as_of")
-                    answer = None
-                else:
-                    answer = self.parse_structured_response(
-                        json.dumps(member, ensure_ascii=False, allow_nan=False),
-                        expected_question_id=qid,
-                        expected_entity_id=expected_entity_id,
-                        expected_company_name=expected_company_name,
-                        strict_json_only=True,
-                    )
-            finally:
-                if token is not None:
-                    _PACK_DIAGNOSTICS.reset(token)
+                    standard_body = candidate
+            # An omitted transport field may inherit the original full
+            # standard body's date. An explicit null/value is a claim:
+            # never replace it or invent a date during paid recovery.
+            if standard_body is not None and "information_as_of" not in member:
+                member = dict(member, information_as_of=standard_body["information_as_of"])
+            claimed_date = member.get("information_as_of")
+            if standard_answer_objects and (
+                (claimed_date is not None and information_date(claimed_date) != claimed_date)
+                or (
+                    standard_body is not None and claimed_date != standard_body["information_as_of"]
+                )
+            ):
+                _record_parse_diagnostic(
+                    member_diagnostics, "invalid_information_date", "/information_as_of"
+                )
+                answer = None
+            else:
+                answer = self._parse_structured_response(
+                    json.dumps(member, ensure_ascii=False, allow_nan=False),
+                    expected_question_id=qid,
+                    expected_entity_id=expected_entity_id,
+                    expected_company_name=expected_company_name,
+                    strict_json_only=True,
+                    diagnostics=member_diagnostics,
+                )
             if answer is None:
                 invalid.append(qid)
             else:
@@ -470,12 +501,31 @@ class LLMResponseParser:
         拒绝、题义/实体/公司精确绑定。非严格路径保持既有首个有效对象兼容提取，
         并同样传递实体/公司绑定。
         """
+        return self._parse_structured_response(
+            content,
+            expected_question_id=expected_question_id,
+            expected_entity_id=expected_entity_id,
+            expected_company_name=expected_company_name,
+            strict_json_only=strict_json_only,
+            diagnostics=None,
+        )
+
+    def _parse_structured_response(
+        self,
+        content: str,
+        expected_question_id: Optional[str] = None,
+        expected_entity_id: Optional[str] = None,
+        expected_company_name: Optional[str] = None,
+        strict_json_only: bool = False,
+        diagnostics: Optional[_PackDiagnosticCollector] = None,
+    ) -> Optional[ParsedLLMAnswer]:
         try:
             result = self._try_parse_json_direct(
                 content,
                 expected_question_id,
                 expected_entity_id,
                 expected_company_name,
+                diagnostics=diagnostics,
             )
         except _DuplicateJSONKeyError as source_error:
             log_caught_failure(logger, source_error, 30, "LLM返回的JSON包含重复字段；停止兼容提取")
@@ -509,11 +559,16 @@ class LLMResponseParser:
                 expected_question_id,
                 expected_entity_id,
                 expected_company_name,
+                diagnostics=diagnostics,
             )
 
         logger.warning("无法直接解析JSON，尝试从文本中提取")
         return self._try_extract_json_with_regex(
-            content, expected_question_id, expected_entity_id, expected_company_name
+            content,
+            expected_question_id,
+            expected_entity_id,
+            expected_company_name,
+            diagnostics=diagnostics,
         )
 
     def _try_parse_json_direct(
@@ -522,6 +577,7 @@ class LLMResponseParser:
         expected_question_id: Optional[str] = None,
         expected_entity_id: Optional[str] = None,
         expected_company_name: Optional[str] = None,
+        diagnostics: Optional[_PackDiagnosticCollector] = None,
     ) -> Optional[ParsedLLMAnswer]:
         """尝试直接解析 JSON。"""
         try:
@@ -533,6 +589,7 @@ class LLMResponseParser:
                 expected_question_id,
                 expected_entity_id,
                 expected_company_name,
+                diagnostics=diagnostics,
             )
         except json.JSONDecodeError:
             return None
@@ -543,6 +600,7 @@ class LLMResponseParser:
         expected_question_id: Optional[str] = None,
         expected_entity_id: Optional[str] = None,
         expected_company_name: Optional[str] = None,
+        diagnostics: Optional[_PackDiagnosticCollector] = None,
     ) -> Optional[ParsedLLMAnswer]:
         """从普通文本提取完整外层 JSON 对象以保持旧CLI兼容。"""
         for json_str in _iter_top_level_json_objects(content):
@@ -564,6 +622,7 @@ class LLMResponseParser:
                 expected_question_id,
                 expected_entity_id,
                 expected_company_name,
+                diagnostics=diagnostics,
             )
             if result is not None:
                 return result
@@ -577,43 +636,46 @@ class LLMResponseParser:
         expected_question_id: Optional[str] = None,
         expected_entity_id: Optional[str] = None,
         expected_company_name: Optional[str] = None,
+        diagnostics: Optional[_PackDiagnosticCollector] = None,
     ) -> Optional[ParsedLLMAnswer]:
         """验证 JSON 数据并提取评分和描述。"""
         if not isinstance(data, dict):
-            _record_parse_diagnostic("answer_type")
+            _record_parse_diagnostic(diagnostics, "answer_type")
             return None
 
         if "score" not in data or "description" not in data:
             logger.warning("LLM返回的JSON格式不符合要求: 缺失 score 或 description")
             _record_parse_diagnostic(
-                "missing_required_field", "/score" if "score" not in data else "/description"
+                diagnostics,
+                "missing_required_field",
+                "/score" if "score" not in data else "/description",
             )
             return None
 
         description = data.get("description")
         if not isinstance(description, str) or not description.strip():
             logger.warning("LLM返回的description必须是非空字符串")
-            _record_parse_diagnostic("invalid_description", "/description")
+            _record_parse_diagnostic(diagnostics, "invalid_description", "/description")
             return None
         if _nested_answer_conflicts_with_outer(description, data, expected_question_id):
             logger.warning("LLM返回的description与外层答案状态、评分或题目ID冲突")
-            _record_parse_diagnostic("nested_answer_conflict", "/description")
+            _record_parse_diagnostic(diagnostics, "nested_answer_conflict", "/description")
             return None
 
         status = data.get("status", "scored")
         score = data.get("score")
         if not isinstance(status, str) or status not in REUSABLE_ANSWER_STATUSES:
             logger.warning("LLM返回了无效的答案状态")
-            _record_parse_diagnostic("invalid_status", "/status")
+            _record_parse_diagnostic(diagnostics, "invalid_status", "/status")
             return None
         if status == "scored":
             if type(score) is not int or not 1 <= score <= 10:
                 logger.warning("LLM返回的评分必须是1-10之间的严格整数")
-                _record_parse_diagnostic("invalid_score", "/score")
+                _record_parse_diagnostic(diagnostics, "invalid_score", "/score")
                 return None
         elif score is not None:
             logger.warning("非打分状态的score必须为null")
-            _record_parse_diagnostic("non_scored_score_not_null", "/score")
+            _record_parse_diagnostic(diagnostics, "non_scored_score_not_null", "/score")
             return None
 
         question_id = data.get("question_id")
@@ -632,38 +694,40 @@ class LLMResponseParser:
                 or "score" not in body
                 or body["score"] is not None
             ):
-                _record_parse_diagnostic("invalid_fact_answer_transport", "/description")
+                _record_parse_diagnostic(
+                    diagnostics, "invalid_fact_answer_transport", "/description"
+                )
                 return None
         if expected_question_id is not None:
             if not isinstance(question_id, str) or question_id != expected_question_id:
                 logger.warning("LLM返回的问题ID与当前待办ID不一致")
-                _record_parse_diagnostic("question_id_mismatch", "/question_id")
+                _record_parse_diagnostic(diagnostics, "question_id_mismatch", "/question_id")
                 return None
         elif question_id is not None and not isinstance(question_id, str):
             logger.warning("LLM返回的问题ID格式无效")
-            _record_parse_diagnostic("invalid_question_id", "/question_id")
+            _record_parse_diagnostic(diagnostics, "invalid_question_id", "/question_id")
             return None
 
         entity_id = data.get("entity_id")
         if expected_entity_id is not None:
             if not isinstance(entity_id, str) or entity_id != expected_entity_id:
                 logger.warning("LLM返回的实体ID与当前目标公司不一致")
-                _record_parse_diagnostic("entity_id_mismatch", "/entity_id")
+                _record_parse_diagnostic(diagnostics, "entity_id_mismatch", "/entity_id")
                 return None
         elif entity_id is not None and not isinstance(entity_id, str):
             logger.warning("LLM返回的实体ID格式无效")
-            _record_parse_diagnostic("invalid_entity_id", "/entity_id")
+            _record_parse_diagnostic(diagnostics, "invalid_entity_id", "/entity_id")
             return None
 
         company_name = data.get("company_name")
         if expected_company_name is not None:
             if not isinstance(company_name, str) or company_name.strip() != expected_company_name:
                 logger.warning("LLM返回的公司名称与当前目标公司不一致")
-                _record_parse_diagnostic("company_name_mismatch", "/company_name")
+                _record_parse_diagnostic(diagnostics, "company_name_mismatch", "/company_name")
                 return None
         elif company_name is not None and not isinstance(company_name, str):
             logger.warning("LLM返回的公司名称格式无效")
-            _record_parse_diagnostic("invalid_company_name", "/company_name")
+            _record_parse_diagnostic(diagnostics, "invalid_company_name", "/company_name")
             return None
 
         if status == "scored":

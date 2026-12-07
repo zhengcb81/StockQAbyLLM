@@ -18,17 +18,19 @@ import requests
 
 from src.config.settings import DISPLAY_QUERY_TRUNCATE, DISPLAY_TITLE_TRUNCATE
 from src.core.models import Question, SearchResult
+from src.interfaces.dispatch_context import DispatchContext
+from src.utils import quick_scan_work_transport
 from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_work_transport import (
     QuickScanBudgetDeferredError,
     QuickScanWorkPersistenceError,
     QuickScanWorkUncertainError,
-    bind_quick_scan_format_repair,
     external_answer_search_mode,
+    project_quick_scan_search,
     quick_scan_retry_cost_pending,
 )
 
-from .base_llm_provider import BaseLLMProvider, standard_answer_transport_enabled
+from .base_llm_provider import BaseLLMProvider
 from .llm_client import (
     LLMClient,
     LLMTransportAttemptError,
@@ -385,32 +387,56 @@ class LLMProvider(BaseLLMProvider):
                 return provider.strip()
         return None
 
-    def search(self, query: str) -> List[SearchResult]:
+    def search(
+        self, query: str, *, dispatch_context: Optional[DispatchContext] = None
+    ) -> List[SearchResult]:
         """执行同步搜索。"""
-        return self._search(query, question_id=None)
+        return self._search(query, question_id=None, dispatch_context=dispatch_context)
 
-    def search_question(self, question: Question) -> List[SearchResult]:
+    def search_question(
+        self, question: Question, *, dispatch_context: Optional[DispatchContext] = None
+    ) -> List[SearchResult]:
         """Execute one identified quick-scan question without inferring its ID."""
         kind = question.metadata.get("response_kind")
         if kind == "fact":
-            return self._search(question.text, question_id=question.question_id, response_kind=kind)
-        return self._search(question.text, question_id=question.question_id)
+            return self._search(
+                question.text,
+                question_id=question.question_id,
+                response_kind=kind,
+                dispatch_context=dispatch_context,
+            )
+        return self._search(
+            question.text, question_id=question.question_id, dispatch_context=dispatch_context
+        )
 
     def _search(
-        self, query: str, question_id: Optional[str], *, response_kind: str = "score"
+        self,
+        query: str,
+        question_id: Optional[str],
+        *,
+        response_kind: str = "score",
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> List[SearchResult]:
         logger.info("LLM处理问题: %s...", query[:DISPLAY_QUERY_TRUNCATE])
 
         prompt = (
-            self._build_prompt(query, question_id=question_id, response_kind=response_kind)
+            self._build_prompt(
+                query,
+                question_id=question_id,
+                response_kind=response_kind,
+                dispatch_context=dispatch_context,
+            )
             if response_kind == "fact"
-            else self._build_prompt(query, question_id=question_id)
+            else self._build_prompt(
+                query, question_id=question_id, dispatch_context=dispatch_context
+            )
         )
         parsed, execution_metadata = self._call_llm_api(
             prompt,
             expected_question_id=question_id,
             expected_entity_id=self.entity_id if self.require_search else None,
             expected_company_name=self.company_name if self.require_search else None,
+            dispatch_context=dispatch_context,
         )
         reasoning_content = None
         if isinstance(execution_metadata, dict) and "_reasoning_content" in execution_metadata:
@@ -431,7 +457,11 @@ class LLMProvider(BaseLLMProvider):
                 ]
 
         result = self._result_from_parsed(
-            query, parsed, execution_metadata, reasoning_content=reasoning_content
+            query,
+            parsed,
+            execution_metadata,
+            reasoning_content=reasoning_content,
+            dispatch_context=dispatch_context,
         )
 
         logger.info("LLM答案生成完成 (状态: %s)", parsed.status)
@@ -444,10 +474,11 @@ class LLMProvider(BaseLLMProvider):
         execution_metadata: Dict[str, Any],
         *,
         reasoning_content: Optional[str] = None,
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> SearchResult:
-        from src.utils.quick_scan_work_transport import project_quick_scan_search
-
-        search_projection = project_quick_scan_search(execution_metadata)
+        search_projection = project_quick_scan_search(
+            execution_metadata, dispatch_context=dispatch_context
+        )
         effective_reasoning = reasoning_content or execution_metadata.get("reasoning_content")
 
         return SearchResult(
@@ -495,9 +526,14 @@ class LLMProvider(BaseLLMProvider):
             },
         )
 
-    def _build_question_pack_prompt(self, questions: List[Question]) -> str:
-        prompt = super()._build_question_pack_prompt(questions)
-        if standard_answer_transport_enabled():
+    def _build_question_pack_prompt(
+        self,
+        questions: List[Question],
+        *,
+        dispatch_context: Optional[DispatchContext] = None,
+    ) -> str:
+        prompt = super()._build_question_pack_prompt(questions, dispatch_context=dispatch_context)
+        if dispatch_context is not None and dispatch_context.prompt.complete_standard_transport:
             metric_statuses = (
                 "scored or answered"
                 if any(q.metadata.get("response_kind") == "fact" for q in questions)
@@ -542,6 +578,7 @@ class LLMProvider(BaseLLMProvider):
         thinking_enabled: bool = True,
         max_output_tokens: int = 8192,
         standalone: bool = False,
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> QuestionPackSearchResult:
         """Send one question pack, with no retries or format repair.
 
@@ -592,20 +629,21 @@ class LLMProvider(BaseLLMProvider):
         question_ids = tuple(cast(str, question.question_id) for question in questions)
         if len(set(question_ids)) != len(question_ids):
             raise ValueError("question pack IDs must be unique")
-        if external_answer_search_mode() is not None:
+        if external_answer_search_mode(dispatch_context) is not None:
             raise QuickScanWorkPersistenceError(
                 "question packs currently require native search; external evidence needs independent member proofs"
             )
-        from src.utils.quick_scan_work_transport import (
-            assert_question_pack_binding,
-            project_question_pack_transport,
-        )
-
         if not standalone:
-            assert_question_pack_binding(question_ids, cast(str, self.entity_id))
-        full_standard_transport = standard_answer_transport_enabled()
+            quick_scan_work_transport.assert_question_pack_binding(
+                question_ids, cast(str, self.entity_id), dispatch_context=dispatch_context
+            )
+        full_standard_transport = (
+            bool(dispatch_context.prompt.complete_standard_transport)
+            if dispatch_context is not None
+            else False
+        )
         diagnostic_policy = final_answer_diagnostic_policy(self.config_manager.config_file)
-        prompt = self._build_prompt("", question_pack=questions)
+        prompt = self._build_prompt("", question_pack=questions, dispatch_context=dispatch_context)
 
         def reply(
             metadata: Dict[str, Any],
@@ -708,6 +746,8 @@ class LLMProvider(BaseLLMProvider):
             }
             if getattr(self.client, "supports_search_json_mode", False) is True:
                 controls["json_mode"] = True
+            if dispatch_context is not None:
+                controls["dispatch_context"] = dispatch_context
             response = self.client.send_search_request(prompt, **controls)
         except SearchCapabilityUnavailable as error:
             return reply(
@@ -732,7 +772,9 @@ class LLMProvider(BaseLLMProvider):
         if not standalone:
             # Never accept the model/provider response's member map as authority.
             # The projector re-reads the active immutable group and final owner receipt.
-            trusted = project_question_pack_transport(response.execution_metadata)
+            trusted = quick_scan_work_transport.project_question_pack_transport(
+                response.execution_metadata, dispatch_context=dispatch_context
+            )
             members = trusted.get("members")
             if not isinstance(members, list) or [
                 member.get("question_id") for member in members
@@ -820,11 +862,7 @@ class LLMProvider(BaseLLMProvider):
         if parsed is None:
             return reply(metadata, "rejected", invalid=question_ids)
         if full_standard_transport and not standalone:
-            from src.utils.quick_scan_work_transport import (
-                validate_question_pack_standard_answers,
-            )
-
-            standard_invalid = validate_question_pack_standard_answers(
+            standard_invalid = quick_scan_work_transport.validate_question_pack_standard_answers(
                 metadata,
                 [
                     {
@@ -837,6 +875,7 @@ class LLMProvider(BaseLLMProvider):
                     }
                     for answer in parsed.answers
                 ],
+                dispatch_context=dispatch_context,
             )
             all_rejections = {
                 **{qid: "pack_member_missing" for qid in parsed.missing_question_ids},
@@ -943,6 +982,8 @@ class LLMProvider(BaseLLMProvider):
         expected_entity_id: Optional[str],
         expected_company_name: Optional[str],
         initial_metadata: Dict[str, Any],
+        *,
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> Tuple[ParsedLLMAnswer, Dict[str, Any]]:
         """Perform at most one explicitly budgeted format repair."""
         repair_prompt = self._build_format_repair_prompt(
@@ -955,10 +996,10 @@ class LLMProvider(BaseLLMProvider):
         repair_metadata: Dict[str, Any] = {}
         try:
             if self.require_search:
-                with bind_quick_scan_format_repair():
-                    response = self.client.send_search_request(
-                        repair_prompt, **self._search_generation_options()
-                    )
+                repair_options = self._search_generation_options()
+                if dispatch_context is not None:
+                    repair_options["dispatch_context"] = dispatch_context.for_format_repair()
+                response = self.client.send_search_request(repair_prompt, **repair_options)
                 repair_metadata = dict(response.execution_metadata)
                 if not response.search_verified:
                     repair_metadata["search_status"] = "unverified"
@@ -1031,6 +1072,8 @@ class LLMProvider(BaseLLMProvider):
         expected_question_id: Optional[str] = None,
         expected_entity_id: Optional[str] = None,
         expected_company_name: Optional[str] = None,
+        *,
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> Tuple[ParsedLLMAnswer, Dict[str, Any]]:
         """调用 LLM API，带重试。"""
         if not self.api_key:
@@ -1040,7 +1083,7 @@ class LLMProvider(BaseLLMProvider):
         if (
             self.require_search
             and not self.client.supports_web_search
-            and external_answer_search_mode() != "external_context_only"
+            and external_answer_search_mode(dispatch_context) != "external_context_only"
         ):
             return (
                 ParsedLLMAnswer(
@@ -1064,9 +1107,10 @@ class LLMProvider(BaseLLMProvider):
 
                 execution_metadata: Dict[str, Any] = {}
                 if self.require_search:
-                    search_response = self.client.send_search_request(
-                        prompt, **self._search_generation_options()
-                    )
+                    search_options = self._search_generation_options()
+                    if dispatch_context is not None:
+                        search_options["dispatch_context"] = dispatch_context
+                    search_response = self.client.send_search_request(prompt, **search_options)
                     execution_metadata = dict(search_response.execution_metadata)
                     if search_response.reasoning_content:
                         execution_metadata["_reasoning_content"] = search_response.reasoning_content
@@ -1121,6 +1165,7 @@ class LLMProvider(BaseLLMProvider):
                             expected_entity_id,
                             expected_company_name,
                             execution_metadata,
+                            dispatch_context=dispatch_context,
                         )
                     execution_metadata = dict(execution_metadata)
                     execution_metadata["format_repair"] = {
@@ -1140,6 +1185,7 @@ class LLMProvider(BaseLLMProvider):
                         expected_entity_id,
                         expected_company_name,
                         execution_metadata,
+                        dispatch_context=dispatch_context,
                     )
 
                 if retry < num_retries - 1:
@@ -1164,7 +1210,7 @@ class LLMProvider(BaseLLMProvider):
             except LLMTransportAttemptError as error:
                 transport_attempts.append(error.attempt_receipt)
                 if retry < num_retries - 1 and not quick_scan_retry_cost_pending(
-                    error.attempt_receipt
+                    error.attempt_receipt, dispatch_context=dispatch_context
                 ):
                     wait_time = self.retry_strategy.get_wait_time(retry)
                     log_caught_failure(

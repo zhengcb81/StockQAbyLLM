@@ -12,6 +12,7 @@ from src.interfaces.model_resolution import (
     model_resolution_sha256,
     normalize_model_resolution,
 )
+from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
 from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError,
     Lease,
@@ -293,6 +294,7 @@ class WorkAttemptRepository:
         budget_policy: Optional[dict] = None,
         budget_route: Optional[dict] = None,
         company_request_scope=None,
+        owner_refresh: Optional[QuickScanOwnerRefreshPort] = None,
     ) -> SendPermit:
         """Commit intent with synchronous=FULL before returning permission to POST."""
         validate_safe_identifier(attempt_id, "attempt_id")
@@ -333,6 +335,7 @@ class WorkAttemptRepository:
                     quota_group=quota_group,
                     now=now,
                     company_request_scope=company_request_scope,
+                    owner_refresh=owner_refresh,
                 )
             changed = connection.execute(
                 "UPDATE attempt SET phase='send_intent',send_intent_at=? "

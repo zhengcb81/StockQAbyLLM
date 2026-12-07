@@ -150,6 +150,7 @@ def test_sqa_g14_standalone_pack_with_require_search_without_governance_files(
         max_output_tokens=None,
         json_mode=False,
         research_final_json=False,
+        dispatch_context=None,
     ):
         captured.append(
             {
@@ -223,6 +224,7 @@ def test_sqa_g14_batch_file_with_require_search_runs_cleanly(tmp_path, monkeypat
         max_output_tokens=None,
         json_mode=False,
         research_final_json=False,
+        dispatch_context=None,
     ):
         company = "公司甲" if "公司甲" in prompt else "公司乙"
         seen_companies.append((company, max_output_tokens))

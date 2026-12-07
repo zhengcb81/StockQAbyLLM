@@ -8,7 +8,7 @@ import pytest
 
 import tests.unit.test_known_pack_continuation as fixtures
 from src.core.qa_engine import QAEngine
-from src.providers.base_llm_provider import standard_answer_transport
+from src.interfaces.dispatch_context import DispatchContext, PromptPolicyContext
 from src.utils import quick_scan_work_transport as native_transport
 from src.utils.quick_scan_work_decision_inspect import derive_work_decision
 from src.utils.quick_scan_work_store import QuickScanWorkStore, WorkConflictError
@@ -66,18 +66,21 @@ def late_pack(tmp_path, monkeypatch, *, unknown=False, event_fault=None):
         return original(*args, **kwargs)
 
     session.post.side_effect = post
-    with standard_answer_transport(True), native_transport.bind_quick_scan_budget(
-        store,
-        policy,
-        cost_resolver=lambda _: {
-            "actual_cost": 0.03,
-            "pricing_ref": "fixture-price",
-            "source_ref": "synthetic-rate",
-        },
-    ):
-        QAEngine(
-            provider, progress_reporter=Mock(), work_item_lifecycle=lifecycle
-        ).process_questions(questions[:2], question_pack_size=2)
+    dispatch = DispatchContext(
+        prompt=PromptPolicyContext(complete_standard_transport=True),
+        budget=native_transport.configure_budget_binding(
+            store,
+            policy,
+            cost_resolver=lambda _: {
+                "actual_cost": 0.03,
+                "pricing_ref": "fixture-price",
+                "source_ref": "synthetic-rate",
+            },
+        ),
+    )
+    QAEngine(provider, progress_reporter=Mock(), work_item_lifecycle=lifecycle).process_questions(
+        questions[:2], question_pack_size=2, dispatch_context=dispatch
+    )
     assert session.post.call_count == 1
     assert all(store.get_item(h["work_item_id"])["status"] == "uncertain" for h in handles.values())
     if event_fault:

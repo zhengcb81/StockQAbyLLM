@@ -5,6 +5,7 @@ They establish software behavior only; no real company golden is fabricated.
 """
 
 import copy
+import dataclasses
 import hashlib
 import json
 from unittest.mock import Mock
@@ -12,10 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 from src.core.models import Question
-from src.providers.base_llm_provider import (
-    standard_answer_transport,
-    standard_answer_transport_enabled,
-)
+from src.interfaces.dispatch_context import PromptPolicyContext
 from src.providers.llm_client import LLMSearchResponse
 from src.providers.llm_provider import LLMProvider
 from src.providers.llm_response_parser import LLMResponseParser
@@ -161,7 +159,7 @@ def provider_for(tmp_path, answers, *, source_urls=None):
     )
     questions = [Question("Synthetic question " + qid, question_id=qid) for qid in QIDS]
 
-    def send(prompt, **controls):
+    def send(prompt, *, dispatch_context=None, **controls):
         payload_sha = hashlib.sha256(
             json.dumps({"prompt": prompt, "controls": controls}, sort_keys=True).encode()
         ).hexdigest()
@@ -172,6 +170,7 @@ def provider_for(tmp_path, answers, *, source_urls=None):
             provider_actual="mimo",
             execution_attempt_id=HTTP_ID,
             request_payload_sha256=payload_sha,
+            dispatch_context=dispatch_context,
         )
         handle.consume_for_post()
         receipt = _response(
@@ -210,40 +209,44 @@ def test_original_provider_generator_checkpoint_standard_roundtrip_and_one_physi
     ]
     original = copy.deepcopy(answers)
     provider, questions = provider_for(tmp_path, answers)
-    with _bindings(pack), standard_answer_transport(True):
-        result = provider.search_question_pack(questions)
-        assert result.invalid_question_ids == result.missing_question_ids == ()
-        assert len(result.results) == 3
-        assert (
-            result.execution_metadata["question_pack_standard_diagnostics"]["status"] == "complete"
+    dispatch = dataclasses.replace(
+        _bindings(pack), prompt=PromptPolicyContext(complete_standard_transport=True)
+    )
+    result = provider.search_question_pack(questions, dispatch_context=dispatch)
+    assert result.invalid_question_ids == result.missing_question_ids == ()
+    assert len(result.results) == 3
+    assert result.execution_metadata["question_pack_standard_diagnostics"]["status"] == "complete"
+    for index, search in enumerate(result.results):
+        answer = AnswerGenerator().generate_answer(questions[index], [search])
+        supplied = json.loads(answer.text)
+        assert supplied == body(QIDS[index], scored=index == 0)
+        work_id, lease = members[index]
+        context = store.get_observation_context(work_id)["context"]
+        execution = search.metadata["execution"]
+        attempt_id = execution["question_pack_member"]["work_attempt_id"]
+        normalized = {
+            "entity_id": "ENT_CONTEXT_FIXTURE",
+            "question_id": QIDS[index],
+            "status": supplied["status"],
+            "score": supplied["score"],
+            "description": supplied["summary"],
+        }
+        checkpoint = store.save_answer_checkpoint(
+            work_id,
+            lease,
+            attempt_id,
+            answer=normalized,
+            execution_receipt=execution,
+            observation_context=context,
+            standard_answer=supplied,
         )
-        for index, search in enumerate(result.results):
-            answer = AnswerGenerator().generate_answer(questions[index], [search])
-            supplied = json.loads(answer.text)
-            assert supplied == body(QIDS[index], scored=index == 0)
-            work_id, lease = members[index]
-            context = store.get_observation_context(work_id)["context"]
-            execution = search.metadata["execution"]
-            attempt_id = execution["question_pack_member"]["work_attempt_id"]
-            normalized = {
-                "entity_id": "ENT_CONTEXT_FIXTURE",
-                "question_id": QIDS[index],
-                "status": supplied["status"],
-                "score": supplied["score"],
-                "description": supplied["summary"],
-            }
-            checkpoint = store.save_answer_checkpoint(
-                work_id,
-                lease,
-                attempt_id,
-                answer=normalized,
-                execution_receipt=execution,
-                observation_context=context,
-                standard_answer=supplied,
-            )
-            assert checkpoint["payload"]["answer"]["score"] == (7 if index == 0 else None)
-            assert store.get_standard_answer(work_id) is not None
-    assert not standard_answer_transport_enabled() and answers == original
+        assert checkpoint["payload"]["answer"]["score"] == (7 if index == 0 else None)
+        assert store.get_standard_answer(work_id) is not None
+    assert answers == original
+    assert (
+        "direct JSON object (NOT a quoted JSON string)"
+        not in provider._build_question_pack_prompt(questions)
+    )
     assert provider.client.send_search_request.call_count == 1
     prompt = provider.client.send_search_request.call_args.args[0]
     assert "direct JSON object (NOT a quoted JSON string)" in prompt
@@ -277,14 +280,16 @@ def test_complete_profile_rejects_incomplete_member_before_result_and_preserves_
     if fault == "metrics":
         bad["metrics"] = [{"id": "not-a-complete-metric"}]
     provider, questions = provider_for(tmp_path, answers)
-    with _bindings(pack), standard_answer_transport(True):
-        result = provider.search_question_pack(questions)
-        assert result.invalid_question_ids == (QIDS[1],)
-        assert [row.metadata["question_id"] for row in result.results] == [QIDS[0], QIDS[2]]
-        assert result.execution_metadata["question_pack"]["status"] == "partial"
-        assert result.execution_metadata["question_pack_standard_diagnostics"]["rejections"] == [
-            {"question_id": QIDS[1], "code": "full_standard_answer_invalid"}
-        ]
+    dispatch = dataclasses.replace(
+        _bindings(pack), prompt=PromptPolicyContext(complete_standard_transport=True)
+    )
+    result = provider.search_question_pack(questions, dispatch_context=dispatch)
+    assert result.invalid_question_ids == (QIDS[1],)
+    assert [row.metadata["question_id"] for row in result.results] == [QIDS[0], QIDS[2]]
+    assert result.execution_metadata["question_pack"]["status"] == "partial"
+    assert result.execution_metadata["question_pack_standard_diagnostics"]["rejections"] == [
+        {"question_id": QIDS[1], "code": "full_standard_answer_invalid"}
+    ]
     assert provider.client.send_search_request.call_count == 1
     assert all(pack[0].get_answer_checkpoint(wid) is None for wid, _ in pack[1])
 
@@ -293,8 +298,10 @@ def test_standard_pack_retains_additive_model_metadata_without_making_it_authori
     answers = [member(qid) for qid in QIDS]
     answers[1]["description"]["display_hint"] = "Synthetic display extension"
     provider, questions = provider_for(tmp_path, answers)
-    with _bindings(pack), standard_answer_transport(True):
-        result = provider.search_question_pack(questions)
+    dispatch = dataclasses.replace(
+        _bindings(pack), prompt=PromptPolicyContext(complete_standard_transport=True)
+    )
+    result = provider.search_question_pack(questions, dispatch_context=dispatch)
     assert result.invalid_question_ids == ()
     assert [row.metadata["question_id"] for row in result.results] == list(QIDS)
     assert result.execution_metadata["question_pack_standard_diagnostics"]["rejections"] == []
@@ -303,21 +310,30 @@ def test_standard_pack_retains_additive_model_metadata_without_making_it_authori
 
 def test_standard_validator_requires_original_active_receipt_binding(pack, tmp_path):
     provider, questions = provider_for(tmp_path, [member(qid) for qid in QIDS])
-    with _bindings(pack), standard_answer_transport(True):
-        result = provider.search_question_pack(questions)
-        execution = result.execution_metadata
-        row = {
-            "question_id": QIDS[0],
-            "entity_id": "ENT_CONTEXT_FIXTURE",
-            "status": "insufficient_evidence",
-            "score": None,
-            "description": json.dumps(body(QIDS[0])),
-        }
-        assert transport.validate_question_pack_standard_answers(execution, [row]) == {}
-        tampered = copy.deepcopy(execution)
-        tampered["source_urls"] = ["https://foreign.invalid/unretrieved"]
-        with pytest.raises(transport.QuickScanWorkPersistenceError):
-            transport.validate_question_pack_standard_answers(tampered, [row])
+    dispatch = dataclasses.replace(
+        _bindings(pack), prompt=PromptPolicyContext(complete_standard_transport=True)
+    )
+    result = provider.search_question_pack(questions, dispatch_context=dispatch)
+    execution = result.execution_metadata
+    row = {
+        "question_id": QIDS[0],
+        "entity_id": "ENT_CONTEXT_FIXTURE",
+        "status": "insufficient_evidence",
+        "score": None,
+        "description": json.dumps(body(QIDS[0])),
+    }
+    assert (
+        transport.validate_question_pack_standard_answers(
+            execution, [row], dispatch_context=dispatch
+        )
+        == {}
+    )
+    tampered = copy.deepcopy(execution)
+    tampered["source_urls"] = ["https://foreign.invalid/unretrieved"]
+    with pytest.raises(transport.QuickScanWorkPersistenceError):
+        transport.validate_question_pack_standard_answers(
+            tampered, [row], dispatch_context=dispatch
+        )
     with pytest.raises(transport.QuickScanWorkPersistenceError):
         transport.validate_question_pack_standard_answers(execution, [row])
 
@@ -330,13 +346,13 @@ def test_c06_rejects_raw_or_nested_date_conflicts_without_rewriting_unknown(
     answers = [member(qid, as_object=as_object) for qid in QIDS]
     answers[1]["information_as_of"] = claimed_date
     provider, questions = provider_for(tmp_path, answers)
-    with _bindings(pack), standard_answer_transport(True):
-        result = provider.search_question_pack(questions)
-        assert result.invalid_question_ids == (QIDS[1],)
-        assert [row.metadata["question_id"] for row in result.results] == [QIDS[0], QIDS[2]]
-        assert (
-            result.execution_metadata["question_pack_standard_diagnostics"]["status"] == "partial"
-        )
+    dispatch = dataclasses.replace(
+        _bindings(pack), prompt=PromptPolicyContext(complete_standard_transport=True)
+    )
+    result = provider.search_question_pack(questions, dispatch_context=dispatch)
+    assert result.invalid_question_ids == (QIDS[1],)
+    assert [row.metadata["question_id"] for row in result.results] == [QIDS[0], QIDS[2]]
+    assert result.execution_metadata["question_pack_standard_diagnostics"]["status"] == "partial"
     assert provider.client.send_search_request.call_count == 1
 
 
@@ -345,12 +361,14 @@ def test_no_parsed_members_cannot_claim_full_standard_complete(pack, tmp_path):
     for answer in answers:
         answer["score"] = 8
     provider, questions = provider_for(tmp_path, answers)
-    with _bindings(pack), standard_answer_transport(True):
-        result = provider.search_question_pack(questions)
-        assert result.results == () and result.invalid_question_ids == QIDS
-        diagnostic = result.execution_metadata["question_pack_standard_diagnostics"]
-        assert diagnostic["status"] == "rejected"
-        assert {row["question_id"] for row in diagnostic["rejections"]} == set(QIDS)
+    dispatch = dataclasses.replace(
+        _bindings(pack), prompt=PromptPolicyContext(complete_standard_transport=True)
+    )
+    result = provider.search_question_pack(questions, dispatch_context=dispatch)
+    assert result.results == () and result.invalid_question_ids == QIDS
+    diagnostic = result.execution_metadata["question_pack_standard_diagnostics"]
+    assert diagnostic["status"] == "rejected"
+    assert {row["question_id"] for row in diagnostic["rejections"]} == set(QIDS)
     assert provider.client.send_search_request.call_count == 1
 
 
@@ -374,41 +392,43 @@ def test_canonical_native_source_alias_preserves_raw_standard_and_projects_exact
     supplied["evidence"][0]["url"] = raw_url
     answers[0]["description"] = supplied if as_object else json.dumps(supplied)
     provider, questions = provider_for(tmp_path, answers, source_urls=[receipt_url])
-    with _bindings(pack), standard_answer_transport(True):
-        result = provider.search_question_pack(questions)
-        assert result.invalid_question_ids == result.missing_question_ids == ()
-        answer = AnswerGenerator().generate_answer(questions[0], [result.results[0]])
-        assert json.loads(answer.text) == supplied
-        store, members, _ = pack
-        wid, lease = members[0]
-        item = store.get_item(wid)
-        context = store.get_observation_context(wid)["context"]
-        execution = result.results[0].metadata["execution"]
-        checkpoint = store.save_answer_checkpoint(
-            wid,
-            lease,
-            execution["question_pack_member"]["work_attempt_id"],
-            answer={
-                "entity_id": item["entity_id"],
-                "question_id": QIDS[0],
-                "status": "scored",
-                "score": 7,
-                "description": supplied["summary"],
-            },
-            execution_receipt=execution,
-            observation_context=context,
-            standard_answer=supplied,
-        )
-        bound = bind_context_to_work_item(context, work_item=item, question_id=QIDS[0])
-        observation = build_observation(
-            checkpoint["payload"],
-            context=bound,
-            standard_answer=supplied,
-            started_at="2026-09-22T00:00:00Z",
-        )
-        assert observation["answer"]["evidence"][0]["url"] == receipt_url
-        assert supplied["evidence"][0]["url"] == raw_url
-        validate_checkpoint_binding({"items": [{"observation": observation}]}, checkpoint)
-        assert store.get_standard_answer(wid)["answer"] == supplied
+    dispatch = dataclasses.replace(
+        _bindings(pack), prompt=PromptPolicyContext(complete_standard_transport=True)
+    )
+    result = provider.search_question_pack(questions, dispatch_context=dispatch)
+    assert result.invalid_question_ids == result.missing_question_ids == ()
+    answer = AnswerGenerator().generate_answer(questions[0], [result.results[0]])
+    assert json.loads(answer.text) == supplied
+    store, members, _ = pack
+    wid, lease = members[0]
+    item = store.get_item(wid)
+    context = store.get_observation_context(wid)["context"]
+    execution = result.results[0].metadata["execution"]
+    checkpoint = store.save_answer_checkpoint(
+        wid,
+        lease,
+        execution["question_pack_member"]["work_attempt_id"],
+        answer={
+            "entity_id": item["entity_id"],
+            "question_id": QIDS[0],
+            "status": "scored",
+            "score": 7,
+            "description": supplied["summary"],
+        },
+        execution_receipt=execution,
+        observation_context=context,
+        standard_answer=supplied,
+    )
+    bound = bind_context_to_work_item(context, work_item=item, question_id=QIDS[0])
+    observation = build_observation(
+        checkpoint["payload"],
+        context=bound,
+        standard_answer=supplied,
+        started_at="2026-09-22T00:00:00Z",
+    )
+    assert observation["answer"]["evidence"][0]["url"] == receipt_url
+    assert supplied["evidence"][0]["url"] == raw_url
+    validate_checkpoint_binding({"items": [{"observation": observation}]}, checkpoint)
+    assert store.get_standard_answer(wid)["answer"] == supplied
     assert provider.client.send_search_request.call_count == 1
     assert store.get_quick_scan_budget_status("pack-transport")["requests"] == 1

@@ -6,7 +6,7 @@ import json
 import pytest
 
 from src.core.models import Question
-from src.providers.base_llm_provider import standard_answer_transport
+from src.interfaces.dispatch_context import DispatchContext, PromptPolicyContext
 from src.providers.llm_provider import LLMProvider
 from src.providers.llm_response_parser import LLMResponseParser
 
@@ -28,12 +28,12 @@ def test_new_requests_keep_provisional_scores_and_disclose_missing_evidence(pack
         metadata={"scope": "entity"},
     )
     original = copy.deepcopy(question)
-    with standard_answer_transport(standard):
-        prompt = (
-            value._build_prompt("", question_pack=[question])
-            if packed
-            else value._build_prompt(question.text, question_id="Q1")
-        )
+    ctx = DispatchContext(prompt=PromptPolicyContext(complete_standard_transport=standard))
+    prompt = (
+        value._build_prompt("", question_pack=[question], dispatch_context=ctx)
+        if packed
+        else value._build_prompt(question.text, question_id="Q1", dispatch_context=ctx)
+    )
     assert "provisional integer score from 1 to 10" in prompt
     assert "status=scored and confidence=low" in prompt
     assert "missing_fields" in prompt and "coverage.status=partial" in prompt
@@ -47,8 +47,10 @@ def test_new_requests_keep_provisional_scores_and_disclose_missing_evidence(pack
 
 
 def test_fact_requests_remain_unscored_and_need_supported_relationships():
-    with standard_answer_transport(True):
-        prompt = provider()._build_prompt("List suppliers.", "FACT_1", response_kind="fact")
+    ctx = DispatchContext(prompt=PromptPolicyContext(complete_standard_transport=True))
+    prompt = provider()._build_prompt(
+        "List suppliers.", "FACT_1", response_kind="fact", dispatch_context=ctx
+    )
     assert "Return a sourced fact answer with status=answered and score=null" in prompt
     assert "For score questions" in prompt  # policy does not turn facts into scores
     assert "supported by its own evidence_ids" in prompt
@@ -136,8 +138,9 @@ def test_real_single_send_receives_provisional_policy_without_changing_question(
         raise RuntimeError("synthetic SDK stop, no API")
 
     value._call_llm_api = stop_at_sdk
-    with standard_answer_transport(True), pytest.raises(RuntimeError, match="synthetic SDK stop"):
-        value.search_question(question)
+    ctx = DispatchContext(prompt=PromptPolicyContext(complete_standard_transport=True))
+    with pytest.raises(RuntimeError, match="synthetic SDK stop"):
+        value.search_question(question, dispatch_context=ctx)
     assert len(sent) == 1 and question == original
     assert "provisional integer score from 1 to 10" in sent[0]
     assert "status=scored and confidence=low" in sent[0]

@@ -5,6 +5,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Callable, Optional, Protocol
 
+from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
 from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError,
     BudgetPolicyConflict,
@@ -38,6 +39,7 @@ class OwnerExposureCheck(Protocol):
         quota_group: str,
         now: float,
         work_item_id: str | None,
+        owner_refresh: QuickScanOwnerRefreshPort | None = None,
     ) -> dict | None: ...
 
 
@@ -221,6 +223,7 @@ def reserve_attempt(
     work_item_id: Optional[str] = None,
     independent_task: Optional[dict] = None,
     company_request_scope=None,
+    owner_refresh: Optional[QuickScanOwnerRefreshPort] = None,
 ) -> dict:
     _safe(budget_attempt_id, "budget_attempt_id")
     _check_company_request_scope(connection, company_request_scope, checks.read_binding)
@@ -263,6 +266,7 @@ def reserve_attempt(
             quota_group=quota_group,
             now=now,
             work_item_id=work_item_id,
+            owner_refresh=owner_refresh,
         )
     except ValueError as error:
         raise BudgetAdmissionError(str(error)) from error

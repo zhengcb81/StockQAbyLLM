@@ -14,6 +14,7 @@ import httpx
 
 from src.config.settings import DISPLAY_TITLE_TRUNCATE
 from src.core.models import Question, SearchResult
+from src.interfaces.dispatch_context import DispatchContext
 from src.utils.async_entrypoint import run_owned_async
 from src.utils.logger import (
     execution_scope,
@@ -25,7 +26,6 @@ from src.utils.quick_scan_work_transport import (
     QuickScanBudgetDeferredError,
     QuickScanWorkPersistenceError,
     QuickScanWorkUncertainError,
-    bind_quick_scan_format_repair,
     external_answer_search_mode,
     project_quick_scan_search,
     quick_scan_retry_cost_pending,
@@ -78,35 +78,53 @@ class AsyncLLMProvider(BaseLLMProvider):
                 return provider.strip()
         return None
 
-    def search(self, query: str) -> List[SearchResult]:
+    def search(
+        self, query: str, *, dispatch_context: Optional[DispatchContext] = None
+    ) -> List[SearchResult]:
         """同步搜索方法（兼容接口）。"""
         return run_owned_async(
-            lambda: self.search_async(query),
+            lambda: self.search_async(query, dispatch_context=dispatch_context),
             active_loop_message="Use search_async() inside a running event loop",
         )
 
-    async def search_async(self, query: str) -> List[SearchResult]:
+    async def search_async(
+        self, query: str, *, dispatch_context: Optional[DispatchContext] = None
+    ) -> List[SearchResult]:
         """异步搜索方法。"""
-        return await self._search_async(query, question_id=None)
+        return await self._search_async(query, question_id=None, dispatch_context=dispatch_context)
 
-    async def search_question_async(self, question: Question) -> List[SearchResult]:
+    async def search_question_async(
+        self, question: Question, *, dispatch_context: Optional[DispatchContext] = None
+    ) -> List[SearchResult]:
         """Async execution for an identified quick-scan question."""
         kind = question.metadata.get("response_kind")
         if kind == "fact":
             return await self._search_async(
-                question.text, question_id=question.question_id, response_kind=kind
+                question.text,
+                question_id=question.question_id,
+                response_kind=kind,
+                dispatch_context=dispatch_context,
             )
-        return await self._search_async(question.text, question_id=question.question_id)
+        return await self._search_async(
+            question.text, question_id=question.question_id, dispatch_context=dispatch_context
+        )
 
-    def search_question(self, question: Question) -> List[SearchResult]:
+    def search_question(
+        self, question: Question, *, dispatch_context: Optional[DispatchContext] = None
+    ) -> List[SearchResult]:
         """Synchronous compatibility wrapper for identified questions."""
         return run_owned_async(
-            lambda: self.search_question_async(question),
+            lambda: self.search_question_async(question, dispatch_context=dispatch_context),
             active_loop_message="Use search_question_async() inside a running event loop",
         )
 
     async def _search_async(
-        self, query: str, question_id: Optional[str], *, response_kind: str = "score"
+        self,
+        query: str,
+        question_id: Optional[str],
+        *,
+        response_kind: str = "score",
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> List[SearchResult]:
         with execution_scope("provider.async.search"):
             references = {
@@ -136,7 +154,11 @@ class AsyncLLMProvider(BaseLLMProvider):
 
             try:
                 results = await self._search_result_async(
-                    query, question_id, response_kind=response_kind, retain_failure=retain_failure
+                    query,
+                    question_id,
+                    response_kind=response_kind,
+                    retain_failure=retain_failure,
+                    dispatch_context=dispatch_context,
                 )
             except asyncio.CancelledError as error:
                 retain_failure(error, stage="provider.async.cancelled")
@@ -155,12 +177,20 @@ class AsyncLLMProvider(BaseLLMProvider):
         *,
         response_kind: str,
         retain_failure: Callable[[BaseException], None],
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> List[SearchResult]:
 
         prompt = (
-            self._build_prompt(query, question_id=question_id, response_kind=response_kind)
+            self._build_prompt(
+                query,
+                question_id=question_id,
+                response_kind=response_kind,
+                dispatch_context=dispatch_context,
+            )
             if response_kind == "fact"
-            else self._build_prompt(query, question_id=question_id)
+            else self._build_prompt(
+                query, question_id=question_id, dispatch_context=dispatch_context
+            )
         )
         parsed, execution_metadata = await self._call_llm_api_async(
             prompt,
@@ -168,6 +198,7 @@ class AsyncLLMProvider(BaseLLMProvider):
             expected_entity_id=self.entity_id if self.require_search else None,
             expected_company_name=self.company_name if self.require_search else None,
             retain_failure=retain_failure,
+            dispatch_context=dispatch_context,
         )
 
         if self.require_search:
@@ -184,7 +215,9 @@ class AsyncLLMProvider(BaseLLMProvider):
                     for attempt in attempts
                 ]
 
-        search_projection = project_quick_scan_search(execution_metadata)
+        search_projection = project_quick_scan_search(
+            execution_metadata, dispatch_context=dispatch_context
+        )
         result = SearchResult(
             title=f"关于 '{query[:DISPLAY_TITLE_TRUNCATE]}...' 的评估",
             snippet=parsed.description,
@@ -231,6 +264,7 @@ class AsyncLLMProvider(BaseLLMProvider):
         initial_metadata: Dict[str, Any],
         *,
         retain_failure: Callable[[BaseException], None],
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> Tuple[ParsedLLMAnswer, Dict[str, Any]]:
         """Perform at most one explicitly budgeted async format repair."""
         repair_prompt = self._build_format_repair_prompt(
@@ -243,7 +277,11 @@ class AsyncLLMProvider(BaseLLMProvider):
         repair_metadata: Dict[str, Any] = {}
         try:
             if self.require_search:
-                with bind_quick_scan_format_repair():
+                if dispatch_context is not None:
+                    response = await self.client.send_search_request_async(
+                        repair_prompt, dispatch_context=dispatch_context.for_format_repair()
+                    )
+                else:
                     response = await self.client.send_search_request_async(repair_prompt)
                 repair_metadata = dict(response.execution_metadata)
                 if not response.search_verified:
@@ -321,6 +359,7 @@ class AsyncLLMProvider(BaseLLMProvider):
         expected_company_name: Optional[str] = None,
         *,
         retain_failure: Callable[[BaseException], None],
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> Tuple[ParsedLLMAnswer, Dict[str, Any]]:
         """异步调用 LLM API，带重试。"""
         if not self.api_key:
@@ -330,7 +369,7 @@ class AsyncLLMProvider(BaseLLMProvider):
         if (
             self.require_search
             and not self.client.supports_web_search
-            and external_answer_search_mode() != "external_context_only"
+            and external_answer_search_mode(dispatch_context) != "external_context_only"
         ):
             return (
                 ParsedLLMAnswer(
@@ -351,7 +390,12 @@ class AsyncLLMProvider(BaseLLMProvider):
 
                 execution_metadata: Dict[str, Any] = {}
                 if self.require_search:
-                    search_response = await self.client.send_search_request_async(prompt)
+                    if dispatch_context is not None:
+                        search_response = await self.client.send_search_request_async(
+                            prompt, dispatch_context=dispatch_context
+                        )
+                    else:
+                        search_response = await self.client.send_search_request_async(prompt)
                     execution_metadata = dict(search_response.execution_metadata)
                     if transport_attempts:
                         execution_metadata = self._prepend_attempt_history(
@@ -400,6 +444,7 @@ class AsyncLLMProvider(BaseLLMProvider):
                             expected_company_name,
                             execution_metadata,
                             retain_failure=retain_failure,
+                            dispatch_context=dispatch_context,
                         )
                     execution_metadata = dict(execution_metadata)
                     execution_metadata["format_repair"] = {
@@ -420,6 +465,7 @@ class AsyncLLMProvider(BaseLLMProvider):
                         expected_company_name,
                         execution_metadata,
                         retain_failure=retain_failure,
+                        dispatch_context=dispatch_context,
                     )
 
                 if retry < self.max_retries - 1:
@@ -444,7 +490,7 @@ class AsyncLLMProvider(BaseLLMProvider):
             except LLMTransportAttemptError as error:
                 transport_attempts.append(error.attempt_receipt)
                 if retry < self.max_retries - 1 and not quick_scan_retry_cost_pending(
-                    error.attempt_receipt
+                    error.attempt_receipt, dispatch_context=dispatch_context
                 ):
                     wait_time = self.retry_strategy.get_wait_time(retry)
                     log_caught_failure(
@@ -537,10 +583,19 @@ class AsyncLLMProvider(BaseLLMProvider):
 
         raise RuntimeError("异步 API调用失败：未知错误")
 
-    async def batch_search_async(self, queries: List[str]) -> List[List[SearchResult]]:
+    async def batch_search_async(
+        self, queries: List[str], *, dispatch_context: Optional[DispatchContext] = None
+    ) -> List[List[SearchResult]]:
         """批量异步搜索。"""
         with execution_scope("provider.async.batch"):
-            tasks = [self.search_async(query) for query in queries]
+            tasks = [
+                (
+                    self.search_async(query)
+                    if dispatch_context is None
+                    else self.search_async(query, dispatch_context=dispatch_context)
+                )
+                for query in queries
+            ]
             results = await asyncio.gather(*tasks, return_exceptions=True)
 
         processed_results: List[List[SearchResult]] = []

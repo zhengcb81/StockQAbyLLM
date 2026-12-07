@@ -16,7 +16,6 @@ from src.utils.quick_scan_refresh_admission import AdmissionRejected
 from src.utils.quick_scan_refresh_execution import ApprovedRefreshSession
 from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
 from src.utils.quick_scan_work_store import WorkConflictError
-from src.utils.quick_scan_work_transport import current_quick_scan_owner_refresh_guard
 from tests.unit.owner_refresh_port_test_support import approved_owner_refresh_port
 from tests.unit.test_owner_batch_claim import invoke, prepare, rows, sha
 
@@ -97,12 +96,10 @@ def test_local_claim_leases_exact_group_without_requesting_send_permission(tmp_p
     prepared = prepare(tmp_path, 3)
     owner, calls = synthetic_adapter(prepared)
     life = lifecycle(prepared, owner)
-    before = current_quick_scan_owner_refresh_guard()
     result = life.before_registered_questions(
         [Question(qid, question_id=qid) for qid in owner.entries]
     )
     assert calls == [] and len(result) == 3 and all(r["claimed"] is True for r in result)
-    assert current_quick_scan_owner_refresh_guard() is before
 
 
 @pytest.mark.parametrize(
@@ -145,11 +142,10 @@ def test_adapter_rejects_drift_without_partial_claims(tmp_path, drift):
 
 
 def test_send_permission_rejection_is_owned_by_transport_after_atomic_claim(tmp_path):
+    from src.interfaces.dispatch_context import DispatchContext, WorkBinding
     from src.utils.quick_scan_work_transport import (
         QuickScanWorkPersistenceError,
         _check_owner_refresh_guard,
-        bind_owner_refresh_guard,
-        bind_quick_scan_work,
     )
 
     prepared = prepare(tmp_path)
@@ -165,10 +161,16 @@ def test_send_permission_rejection_is_owned_by_transport_after_atomic_claim(tmp_
         [Question(qid, question_id=qid) for qid in owner.entries]
     )
     assert calls == [] and all(handle["claimed"] for handle in handles)
-    with bind_quick_scan_work(prepared[0], handles[0]["work_item_id"], handles[0]["lease"]):
-        with bind_owner_refresh_guard(life._owner_refresh):
-            with pytest.raises(QuickScanWorkPersistenceError) as error:
-                _check_owner_refresh_guard()
+    dispatch = DispatchContext(
+        work=WorkBinding(
+            store=prepared[0],
+            work_item_id=handles[0]["work_item_id"],
+            lease=handles[0]["lease"],
+        ),
+        owner_refresh=life._owner_refresh,
+    )
+    with pytest.raises(QuickScanWorkPersistenceError) as error:
+        _check_owner_refresh_guard(dispatch)
     assert isinstance(error.value.__cause__, AdmissionRejected)
     assert calls == ["current-send-check"]
 

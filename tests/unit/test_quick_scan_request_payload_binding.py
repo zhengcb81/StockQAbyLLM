@@ -5,12 +5,9 @@ import json
 
 import pytest
 
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
 from src.utils.quick_scan_work_store import QuickScanWorkStore
-from src.utils.quick_scan_work_transport import (
-    begin_quick_scan_send,
-    bind_quick_scan_route,
-    bind_quick_scan_work,
-)
+from src.utils.quick_scan_work_transport import begin_quick_scan_send
 
 
 def _claimed(tmp_path):
@@ -44,10 +41,13 @@ def test_actual_payload_digest_is_part_of_durable_request_key(tmp_path, payload_
     store, work_id, lease = _claimed(tmp_path)
     prompt, system = "one frozen question", "final answer JSON only"
     kwargs = {} if payload_sha is None else {"request_payload_sha256": payload_sha}
-    with bind_quick_scan_work(store, work_id, lease), bind_quick_scan_route(
-        route_id="fixture-route", provider="mimo", model_requested="fixture-model"
-    ):
-        handle = begin_quick_scan_send(prompt, system, **kwargs)
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        route=RouteBinding(
+            route_id="fixture-route", provider="mimo", model_requested="fixture-model"
+        ),
+    )
+    handle = begin_quick_scan_send(prompt, system, dispatch_context=dispatch, **kwargs)
     assert handle is not None
     identity = json.dumps(
         {
@@ -80,7 +80,9 @@ def test_invalid_payload_digest_is_rejected_before_even_owner_guard(monkeypatch,
     import src.utils.quick_scan_work_transport as transport
 
     owner_calls = []
-    monkeypatch.setattr(transport, "_check_owner_refresh_guard", lambda: owner_calls.append(True))
+    monkeypatch.setattr(
+        transport, "_check_owner_refresh_guard", lambda _ctx=None: owner_calls.append(True)
+    )
     with pytest.raises(ValueError, match="request_payload_sha256"):
         begin_quick_scan_send("question", "system", request_payload_sha256=bad)
     assert owner_calls == []

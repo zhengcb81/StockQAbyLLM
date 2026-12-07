@@ -352,8 +352,7 @@ def test_shared_recovery_requires_original_send_intent_evidence(tmp_path, monkey
 
 def test_non_inheriting_stub_dispatches_with_only_required_capabilities():
     """Only the capabilities the execution needs are injected — no inheritance."""
-    import contextlib
-
+    from src.interfaces.dispatch_context import DispatchContext
     from src.runners.company_model_execution import execute_company_model_dispatch
 
     class StubEngine:  # not a QAEngine subclass
@@ -384,15 +383,17 @@ def test_non_inheriting_stub_dispatches_with_only_required_capabilities():
         complete_transport=False,
     )
 
-    def bind_budget(*_args, **_kwargs):
+    def configure_budget(*_args, **_kwargs):
         raise AssertionError("an unconfigured policy must not bind a budget")
 
     batch = execute_company_model_dispatch(
         execution,
-        bind_quick_scan_budget=bind_budget,
-        standard_answer_transport=lambda _enabled: contextlib.nullcontext(),
+        configure_budget_binding=configure_budget,
     )
     assert engine.processed is not None
+    assert isinstance(engine.processed[1]["dispatch_context"], DispatchContext)
+    assert engine.processed[1]["dispatch_context"].budget is None
+    assert engine.processed[1]["dispatch_context"].prompt.complete_standard_transport is False
     assert batch.total_questions == 1
 
 

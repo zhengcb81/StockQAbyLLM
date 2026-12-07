@@ -9,6 +9,7 @@ from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
 
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
 from src.utils.quick_scan_work_store import (
     BudgetAdmissionError,
     QuickScanWorkStore,
@@ -17,9 +18,7 @@ from src.utils.quick_scan_work_store import (
 from src.utils.quick_scan_work_transport import (
     QuickScanWorkPersistenceError,
     begin_quick_scan_send,
-    bind_owner_refresh_guard,
-    bind_quick_scan_budget,
-    bind_quick_scan_route,
+    configure_budget_binding,
 )
 from tests.unit.owner_refresh_port_test_support import approved_owner_refresh_port
 
@@ -221,18 +220,19 @@ class IsolationTests(unittest.TestCase):
         self.unknown()
         self.seal()
         calls = []
-        with bind_quick_scan_budget(
-            self.store, self.policy, independent_task=task("S2")
-        ), bind_quick_scan_route(
-            route_id="route",
-            provider="fixture",
-            model_requested="fixture-model",
-            quota_group="group",
-        ):
-            permit = begin_quick_scan_send("public prompt", "public system")
+        dispatch = DispatchContext(
+            budget=configure_budget_binding(self.store, self.policy, independent_task=task("S2")),
+            route=RouteBinding(
+                route_id="route",
+                provider="fixture",
+                model_requested="fixture-model",
+                quota_group="group",
+            ),
+        )
+        permit = begin_quick_scan_send("public prompt", "public system", dispatch_context=dispatch)
+        permit.consume_for_post()
+        with self.assertRaises(QuickScanWorkPersistenceError):
             permit.consume_for_post()
-            with self.assertRaises(QuickScanWorkPersistenceError):
-                permit.consume_for_post()
         self.assertEqual(calls, [])
         with closing(sqlite3.connect(self.path)) as c:
             row = c.execute(
@@ -252,15 +252,14 @@ class IsolationTests(unittest.TestCase):
             raise ValueError("fixture revoked owner guard")
 
         before = self.rows()
-        with bind_quick_scan_budget(
-            self.store, self.policy, independent_task=task("S3")
-        ), bind_owner_refresh_guard(
-            approved_owner_refresh_port(store=self.store, check=deny, work_item_ids=())
-        ):
-            with self.assertRaisesRegex(
-                QuickScanWorkPersistenceError, "owner_refresh_guard_rejected"
-            ):
-                begin_quick_scan_send("prompt", "system")
+        denied_dispatch = DispatchContext(
+            budget=configure_budget_binding(self.store, self.policy, independent_task=task("S3")),
+            owner_refresh=approved_owner_refresh_port(
+                store=self.store, check=deny, work_item_ids=()
+            ),
+        )
+        with self.assertRaisesRegex(QuickScanWorkPersistenceError, "owner_refresh_guard_rejected"):
+            begin_quick_scan_send("prompt", "system", dispatch_context=denied_dispatch)
         self.assertEqual(before, self.rows())
 
     def test_capacity_count_excludes_only_sealed_unknown(self):
@@ -463,24 +462,27 @@ class IsolationTests(unittest.TestCase):
         return item["work_item_id"], lease
 
     def test_independent_binding_never_bypasses_owner_work_path(self):
-        from src.utils.quick_scan_work_transport import bind_quick_scan_work
-
         self.unknown()
         self.seal()
         work_id, lease = self.new_owner_work()
         before = self.rows()
-        with bind_quick_scan_work(self.store, work_id, lease), bind_quick_scan_budget(
+        budget_binding = configure_budget_binding(
             self.store, self.policy, independent_task=task("S2")
-        ), bind_quick_scan_route(
-            route_id="route",
-            provider="fixture",
-            model_requested="fixture-model",
-            quota_group="group",
+        )
+        with self.assertRaisesRegex(
+            QuickScanWorkPersistenceError, "research_continuation_cannot_bind_owner_work"
         ):
-            with self.assertRaisesRegex(
-                QuickScanWorkPersistenceError, "research_continuation_cannot_bind_owner_work"
-            ):
-                begin_quick_scan_send("public", "system")
+            dispatch = DispatchContext(
+                work=WorkBinding(store=self.store, work_item_id=work_id, lease=lease),
+                budget=budget_binding,
+                route=RouteBinding(
+                    route_id="route",
+                    provider="fixture",
+                    model_requested="fixture-model",
+                    quota_group="group",
+                ),
+            )
+            begin_quick_scan_send("public", "system", dispatch_context=dispatch)
         self.assertEqual(before, self.rows())
 
     def test_amendment_never_changes_policy_of_owner_work_store(self):
@@ -517,16 +519,21 @@ class IsolationTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(BudgetAdmissionError, "budget_pricing_changed"):
             self.reserve("stale_after_amendment")
-        with bind_quick_scan_budget(
-            self.store, kwargs["new_policy"], independent_task=task("S2")
-        ), bind_quick_scan_route(
-            route_id="route2",
-            provider="fixture2",
-            model_requested="fixture-model2",
-            quota_group="group2",
-        ):
-            permit = begin_quick_scan_send("public new experiment", "public new system")
-            self.assertIsNotNone(permit)
+        amended_dispatch = DispatchContext(
+            budget=configure_budget_binding(
+                self.store, kwargs["new_policy"], independent_task=task("S2")
+            ),
+            route=RouteBinding(
+                route_id="route2",
+                provider="fixture2",
+                model_requested="fixture-model2",
+                quota_group="group2",
+            ),
+        )
+        permit = begin_quick_scan_send(
+            "public new experiment", "public new system", dispatch_context=amended_dispatch
+        )
+        self.assertIsNotNone(permit)
         with closing(sqlite3.connect(self.path)) as c:
             self.assertEqual(
                 c.execute("SELECT COUNT(*) FROM quick_scan_research_budget_amendment").fetchone()[

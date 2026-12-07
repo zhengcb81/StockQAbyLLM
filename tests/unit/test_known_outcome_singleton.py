@@ -2,23 +2,18 @@
 
 import copy
 import sqlite3
-from contextlib import nullcontext
 
 import pytest
 
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
 from src.providers.llm_research_client import ResearchChatSession
-from src.utils.quick_scan_research_intent import bind_intent
+from src.utils.quick_scan_research_intent import build_intent_binding
 from src.utils.quick_scan_work_decision_inspect import (
     derive_work_decision,
     inspect_work_decision,
 )
 from src.utils.quick_scan_work_store import QuickScanWorkStore
-from src.utils.quick_scan_work_transport import (
-    bind_quick_scan_budget,
-    bind_quick_scan_route,
-    bind_quick_scan_work,
-    bind_subject_dispatch_registrar,
-)
+from src.utils.quick_scan_work_transport import configure_budget_binding
 from tests.unit.test_c06_subject_send import receipt as subject_receipt
 from tests.unit.test_c06_subject_send import v2
 from tests.unit.test_llm_research_client import TOOLS, client
@@ -60,139 +55,141 @@ def single(
             return None
         return dict(actual_cost=0.001, pricing_ref="fixture-price-v1", source_ref="fixture-only")
 
-    with bind_quick_scan_budget(store, policy, cost_resolver=resolver):
-        owner = _binding(
-            protocol="stockqa.owner_refresh_binding/2.0.0",
-            subject_context_schema="stockqa.quick_scan_observation_context/2.0.0",
-            target_generation=1,
-            question_id=qid,
-            scope=metadata["scope"],
-            scope_id=metadata["entity_id"],
-            entity_id=metadata["entity_id"],
-            identity_revision=1,
-            provider="mimo",
-            model="mimo-v2.6-pro",
-            **(
-                dict(
-                    information_cutoff=metadata["information_cutoff"],
-                    subject_key=ctx["questions"][qid]["subject_binding"]["subject_ref"][
-                        "analysis_subject_id"
-                    ]
-                    + "@1",
-                    perimeter_sha256=ctx["questions"][qid]["subject_binding"]["subject_ref"][
-                        "perimeter_sha256"
-                    ],
-                )
-                if provided
-                else {}
-            ),
-        )
-        item = store.create_or_attach(
-            entity_id=metadata["entity_id"],
-            question_id=qid,
-            generation=1,
-            scope=metadata["scope"],
-            scope_id=metadata["entity_id"],
-            identity_revision=1,
-            source_binding_version=1,
-            identity_state="verified",
-            source_binding_ref="BND_FIXTURE",
-            source_binding_refs=["BND_FIXTURE"],
-            identity_snapshot_sha256=ctx["identity_snapshot_sha256"],
-            question_fingerprint=ctx["questions"][qid]["work_prompt_sha256"],
-            routing_fingerprint="e" * 64,
-            run_id="RUN_SINGLE",
-            scan_id="SCAN_SINGLE",
-            **({"owner_refresh_binding": owner} if bound and context else {}),
-        )
-        lease = store.claim(item["work_item_id"], lease_seconds=120)
-        if context:
-            store.freeze_observation_context_before_send(item["work_item_id"], lease, ctx)
-        current = client()
-        current.provider_name, current.model = "mimo", "mimo-v2.6-pro"
-        current.base_url = "https://api.xiaomimimo.com/v1/chat/completions"
-        prepared, user_context = None, "one"
-        if provided:
-            import hashlib
-            from types import SimpleNamespace
-
-            from src.utils.quick_scan_provided_context import (
-                canonical,
-                prepare_provided_context,
-            )
-
-            company_ref = dict(path="native-derived/company.json", bytes=10, sha256="a" * 64)
-            record = dict(
-                evidence_id="original-short-source",
-                source_url="https://issuer.example.invalid/annual",
-                published_at=metadata["information_cutoff"],
-                period_start=None,
-                period_end=None,
-                excerpt="Original same-company short evidence.",
-                issuer_ref=company_ref,
-            )
-            record["excerpt_sha256"] = hashlib.sha256(record["excerpt"].encode()).hexdigest()
-            board = {"records": [record]}
-            board_raw = canonical(board).encode()
-            task = SimpleNamespace(
-                raw=dict(
-                    protocol="iqs.company-scan-task/1.0.0",
-                    information_cutoff=metadata["information_cutoff"],
-                    evidence_epoch_ref=dict(
-                        path="native-derived/evidence-board.json",
-                        bytes=len(board_raw),
-                        sha256=hashlib.sha256(board_raw).hexdigest(),
-                    ),
-                ),
-                evidence_board_doc=board,
-                company_ref=company_ref,
-            )
-            dynamic = dict(
-                company_ref=company_ref,
+    budget_binding = configure_budget_binding(store, policy, cost_resolver=resolver)
+    owner = _binding(
+        protocol="stockqa.owner_refresh_binding/2.0.0",
+        subject_context_schema="stockqa.quick_scan_observation_context/2.0.0",
+        target_generation=1,
+        question_id=qid,
+        scope=metadata["scope"],
+        scope_id=metadata["entity_id"],
+        entity_id=metadata["entity_id"],
+        identity_revision=1,
+        provider="mimo",
+        model="mimo-v2.6-pro",
+        **(
+            dict(
                 information_cutoff=metadata["information_cutoff"],
-                evidence=[record],
+                subject_key=ctx["questions"][qid]["subject_binding"]["subject_ref"][
+                    "analysis_subject_id"
+                ]
+                + "@1",
+                perimeter_sha256=ctx["questions"][qid]["subject_binding"]["subject_ref"][
+                    "perimeter_sha256"
+                ],
             )
-            prepared = prepare_provided_context(
-                task,
-                dynamic,
-                store=store,
-                work_item_ids=[item["work_item_id"]],
-                subject=ctx["questions"][qid]["subject_binding"]["subject_ref"],
-            )
-            user_context = canonical(dynamic)
-        with bind_quick_scan_route(
+            if provided
+            else {}
+        ),
+    )
+    item = store.create_or_attach(
+        entity_id=metadata["entity_id"],
+        question_id=qid,
+        generation=1,
+        scope=metadata["scope"],
+        scope_id=metadata["entity_id"],
+        identity_revision=1,
+        source_binding_version=1,
+        identity_state="verified",
+        source_binding_ref="BND_FIXTURE",
+        source_binding_refs=["BND_FIXTURE"],
+        identity_snapshot_sha256=ctx["identity_snapshot_sha256"],
+        question_fingerprint=ctx["questions"][qid]["work_prompt_sha256"],
+        routing_fingerprint="e" * 64,
+        run_id="RUN_SINGLE",
+        scan_id="SCAN_SINGLE",
+        **({"owner_refresh_binding": owner} if bound and context else {}),
+    )
+    lease = store.claim(item["work_item_id"], lease_seconds=120)
+    if context:
+        store.freeze_observation_context_before_send(item["work_item_id"], lease, ctx)
+    current = client()
+    current.provider_name, current.model = "mimo", "mimo-v2.6-pro"
+    current.base_url = "https://api.xiaomimimo.com/v1/chat/completions"
+    prepared, user_context = None, "one"
+    if provided:
+        import hashlib
+        from types import SimpleNamespace
+
+        from src.utils.quick_scan_provided_context import (
+            canonical,
+            prepare_provided_context,
+        )
+
+        company_ref = dict(path="native-derived/company.json", bytes=10, sha256="a" * 64)
+        record = dict(
+            evidence_id="original-short-source",
+            source_url="https://issuer.example.invalid/annual",
+            published_at=metadata["information_cutoff"],
+            period_start=None,
+            period_end=None,
+            excerpt="Original same-company short evidence.",
+            issuer_ref=company_ref,
+        )
+        record["excerpt_sha256"] = hashlib.sha256(record["excerpt"].encode()).hexdigest()
+        board = {"records": [record]}
+        board_raw = canonical(board).encode()
+        task = SimpleNamespace(
+            raw=dict(
+                protocol="iqs.company-scan-task/1.0.0",
+                information_cutoff=metadata["information_cutoff"],
+                evidence_epoch_ref=dict(
+                    path="native-derived/evidence-board.json",
+                    bytes=len(board_raw),
+                    sha256=hashlib.sha256(board_raw).hexdigest(),
+                ),
+            ),
+            evidence_board_doc=board,
+            company_ref=company_ref,
+        )
+        dynamic = dict(
+            company_ref=company_ref,
+            information_cutoff=metadata["information_cutoff"],
+            evidence=[record],
+        )
+        prepared = prepare_provided_context(
+            task,
+            dynamic,
+            store=store,
+            work_item_ids=[item["work_item_id"]],
+            subject=ctx["questions"][qid]["subject_binding"]["subject_ref"],
+        )
+        user_context = canonical(dynamic)
+    dispatch = DispatchContext(
+        budget=budget_binding,
+        route=RouteBinding(
             route_id="research", provider="mimo", model_requested="mimo-v2.6-pro", quota_group="A"
-        ), bind_quick_scan_work(
-            store, item["work_item_id"], lease
-        ), bind_subject_dispatch_registrar(
-            subject_receipt
-        ), (
-            bind_intent(
+        ),
+        work=WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease),
+        subject_dispatch_registrar=subject_receipt,
+        research_intent=(
+            build_intent_binding(
                 store, "a" * 64, "b" * 64, [item["work_item_id"]], provided_context=prepared
             )
             if anchored
-            else nullcontext()
-        ):
-            output = ResearchChatSession(current, system_prefix="stable", tools=TOOLS).step(
-                user_context=user_context
-            )
-        attempt = store.list_attempts(item["work_item_id"])[0]
-        saved = store.get_attempt_response(attempt["attempt_id"])
-        kwargs = dict(
-            attempt_id=attempt["attempt_id"],
-            expected_lease=lease,
-            receipt_sha256=saved["receipt_sha256"],
-            request_payload_sha256=saved["receipt"]["request_payload_sha256"],
-            reason="answer_validation_rejected",
-            owner_authority=authority(),
-            idempotency_key="resolve-single",
-            diagnostic=dict(
-                code="standard_answer_invalid",
-                artifact_ref="single-validation.json",
-                artifact_sha256="a" * 64,
-                response_sha256=saved["response_sha256"],
-            ),
-        )
+            else None
+        ),
+    )
+    output = ResearchChatSession(current, system_prefix="stable", tools=TOOLS).step(
+        user_context=user_context, dispatch_context=dispatch
+    )
+    attempt = store.list_attempts(item["work_item_id"])[0]
+    saved = store.get_attempt_response(attempt["attempt_id"])
+    kwargs = dict(
+        attempt_id=attempt["attempt_id"],
+        expected_lease=lease,
+        receipt_sha256=saved["receipt_sha256"],
+        request_payload_sha256=saved["receipt"]["request_payload_sha256"],
+        reason="answer_validation_rejected",
+        owner_authority=authority(),
+        idempotency_key="resolve-single",
+        diagnostic=dict(
+            code="standard_answer_invalid",
+            artifact_ref="single-validation.json",
+            artifact_sha256="a" * 64,
+            response_sha256=saved["response_sha256"],
+        ),
+    )
     return store, clock, item, kwargs, policy, output
 
 

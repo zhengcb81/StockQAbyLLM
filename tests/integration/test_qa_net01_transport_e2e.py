@@ -355,10 +355,10 @@ def test_transport_checkpoint_refuses_mutated_binding_without_re_recording(
     manager = CLI.HARNESS.Mock()
     manager.get_sync_session.return_value = session
     monkeypatch.setattr("src.providers.llm_client.http_client_manager", manager)
-    with lifecycle.dispatch_context(handle):
+    with lifecycle.dispatch_context(handle) as dispatch_context:
         received = LLMClient(
             "offline-key", "primary-model", "https://api.openai.com/v1/chat/completions"
-        ).send_search_request("synthetic")
+        ).send_search_request("synthetic", dispatch_context=dispatch_context)
     original_attempts = store.list_attempts(handle["work_item_id"])
     execution = received.execution_metadata
     private = execution["work_transport"]

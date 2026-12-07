@@ -36,7 +36,6 @@ from stockwiki.quick_scan_routes import QuickScanRouteStore
 from stockwiki.quick_scan_subject_authority import IqsSubjectContract
 from stockwiki.quick_scan_subject_dispatch import SubjectBoundObservationStore
 
-from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_c06_authority import load_c06_authority
 from src.utils.quick_scan_question_manifest import load_question_manifest
 from src.utils.quick_scan_result_outbox import canonical_sha256
@@ -437,14 +436,24 @@ def test_actual_public_authority_owner_registration_client_checkpoint_and_import
         ),
         provider_name=provider,
     )
-    with transport.bind_quick_scan_work(
-        store, item["work_item_id"], lease
-    ), transport.bind_quick_scan_route(
-        route_id="primary", provider="configured-provider-ref", model_requested=model
-    ), transport.bind_subject_dispatch_registrar(
-        lambda request: register(config, current, request, process_env=dict(os.environ))
-    ):
-        result = client.send_search_request(q["prompt"], "Synthetic system prompt")
+    from src.interfaces.dispatch_context import (
+        DispatchContext,
+        RouteBinding,
+        WorkBinding,
+    )
+
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease),
+        route=RouteBinding(
+            route_id="primary", provider="configured-provider-ref", model_requested=model
+        ),
+        subject_dispatch_registrar=lambda request: register(
+            config, current, request, process_env=dict(os.environ)
+        ),
+    )
+    result = client.send_search_request(
+        q["prompt"], "Synthetic system prompt", dispatch_context=dispatch
+    )
     assert session.post.call_count == 1
     if vendor_profile:
         posted = session.post.call_args.kwargs["json"]

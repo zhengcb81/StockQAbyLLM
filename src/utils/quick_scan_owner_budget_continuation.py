@@ -51,7 +51,7 @@ from src.storage.owner_exposure_repo import risk_hold_total as risk_hold_total
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine
 from src.storage.work_schema_external import DDL_V24_ADDITIONS as DDL_V24_ADDITIONS
 from src.storage.work_schema_program import validate_read_only_layout
-from src.utils.quick_scan_refresh_authority_scope import current_refresh_owner
+from src.utils import quick_scan_owner_refresh_api
 
 
 def future_request_core(request):
@@ -510,13 +510,12 @@ def register_cells(connection, proof, items, specifications, bundles, *, ledger_
         raise ValueError("owner_exposure_approved_cell_scope_incomplete")
 
 
-def _current_session():
-    from .quick_scan_owner_refresh_api import is_owner_refresh_port
-
-    owner = current_refresh_owner()
-    if not is_owner_refresh_port(owner):
+def _approved_session(
+    owner_refresh: QuickScanOwnerRefreshPort | None = None,
+) -> QuickScanOwnerRefreshPort | None:
+    if not quick_scan_owner_refresh_api.is_owner_refresh_port(owner_refresh):
         return None
-    owner = cast(QuickScanOwnerRefreshPort, owner)
+    owner = cast(QuickScanOwnerRefreshPort, owner_refresh)
     snapshot = owner.snapshot()
     return owner if snapshot.kind == "approved" else None
 
@@ -533,6 +532,7 @@ def reserve_projection(
     quota_group,
     now,
     work_item_id=None,
+    owner_refresh=None,
 ):
     """Native original send transaction: only its original bound owner may opt in."""
     if budget_attempt_id.startswith("DISPATCH_"):
@@ -541,12 +541,15 @@ def reserve_projection(
         # Only the journal's explicit work-item-bound search path may take this
         # exemption: a model send minted with a DISPATCH_ id must never bypass the
         # owner exposure projection.
-        if work_item_id is None and _current_session() is not None:
+        if work_item_id is None and _approved_session(owner_refresh) is not None:
             raise ValueError("owner_exposure_search_dispatch_work_item_required")
         return None
-    session = _current_session()
-    snapshot = None if session is None else session.snapshot()
-    if snapshot is None or snapshot.proof["request"].get("protocol") not in {
+    session = _approved_session(owner_refresh)
+    if session is None:
+        return None
+    snapshot = session.snapshot()
+    proof = snapshot.proof
+    if proof is None or proof["request"].get("protocol") not in {
         "iqs.refresh_request/1.4.0",
         "iqs.refresh_request/1.5.0",
     }:
@@ -557,7 +560,7 @@ def reserve_projection(
     if not session.is_bound_to_path(actual_path):
         raise ValueError("owner_exposure_original_ledger_mismatch")
     ref, control = accepted_control(
-        snapshot.proof["owner_policy"], snapshot.proof["request"], Path(actual_path), now=now
+        proof["owner_policy"], proof["request"], Path(actual_path), now=now
     )
     refs = validate_retained_rows(connection, control, policy_id)
     members = read_native_send_members(connection, budget_attempt_id, work_attempt_id)
@@ -573,8 +576,8 @@ def reserve_projection(
         )
         if (
             stored_control != control
-            or row["owner_policy_sha256"] != digest(snapshot.proof["owner_policy"])
-            or row["confirmation_id"] != snapshot.proof["confirmation"]["confirmation_id"]
+            or row["owner_policy_sha256"] != digest(proof["owner_policy"])
+            or row["confirmation_id"] != proof["confirmation"]["confirmation_id"]
             or row["cell_key"] != cell_key(cell)
         ):
             raise ValueError("owner_exposure_registered_action_changed")
@@ -585,8 +588,8 @@ def reserve_projection(
         raise ValueError("owner_exposure_send_not_one_exact_approved_cell")
     cell = found[0]
     if (
-        provider != snapshot.proof["owner_policy"]["qa"]["provider_config_ref"]
-        or cell["provider"] != snapshot.proof["owner_policy"]["provider"]
+        provider != proof["owner_policy"]["qa"]["provider_config_ref"]
+        or cell["provider"] != proof["owner_policy"]["provider"]
         or any(
             cell[k] != v
             for k, v in {
@@ -609,23 +612,24 @@ def reserve_projection(
     }
 
 
-def assert_payload(store, work_ids, payload, *, provider, protocol):
+def assert_payload(store, work_ids, payload, *, provider, protocol, owner_refresh=None):
     """The first public carrier is the already supported MiMo one-shot cell."""
-    session = _current_session()
-    snapshot = None if session is None else session.snapshot()
-    if snapshot is None or snapshot.proof["request"].get("protocol") not in {
+    session = _approved_session(owner_refresh)
+    if session is None:
+        return
+    snapshot = session.snapshot()
+    proof = snapshot.proof
+    if proof is None or proof["request"].get("protocol") not in {
         "iqs.refresh_request/1.4.0",
         "iqs.refresh_request/1.5.0",
     }:
         return
     session.check()
     ref, control = accepted_control(
-        snapshot.proof["owner_policy"], snapshot.proof["request"], store.path, now=store.now()
+        proof["owner_policy"], proof["request"], store.path, now=store.now()
     )
     with ReadOnlySQLiteEngine(store.path, validate_read_only_layout).snapshot() as db:
-        rows = registered_cells_for_confirmation(
-            db, ref, snapshot.proof["confirmation"]["confirmation_id"]
-        )
+        rows = registered_cells_for_confirmation(db, ref, proof["confirmation"]["confirmation_id"])
     cells = [
         json.loads(row["cell_json"])
         for row in rows
@@ -633,7 +637,7 @@ def assert_payload(store, work_ids, payload, *, provider, protocol):
     ]
     if len(cells) != 1 or cells[0] not in control["cells"]:
         raise ValueError("owner_exposure_actual_payload_cell_mismatch")
-    owner_policy = snapshot.proof["owner_policy"]
+    owner_policy = proof["owner_policy"]
     if (
         not isinstance(provider, str)
         or not provider.strip()

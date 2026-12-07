@@ -13,6 +13,7 @@ import pytest
 
 from src.core.models import Question
 from src.core.qa_engine import QAEngine
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding
 from src.runners.llm_runner import QuickScanWorkLifecycle
 from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_owner_refresh import OwnerRefreshRejected, OwnerRefreshSession
@@ -210,6 +211,8 @@ def session(tmp_path):
 
 @contextmanager
 def _start(session, qids, **changes):
+    import dataclasses
+
     questions = [session.questions[qid] for qid in qids]
     lifecycle = session.lifecycle
     lifecycle.assert_question_pack_ready(questions)
@@ -219,37 +222,48 @@ def _start(session, qids, **changes):
         handle = lifecycle.before_question(question)
         assert handle["claimed"] is True, handle
         handles.append(handle)
-    with lifecycle.dispatch_question_pack_context(handles), transport.bind_quick_scan_budget(
-        session.store,
-        _policy(),
-        cost_resolver=lambda _: {
-            "actual_cost": 0.03,
-            "pricing_ref": "fixture-price",
-            "source_ref": "fixture-rate",
-        },
-    ):
-        yield _begin(**changes)
+    with lifecycle.dispatch_question_pack_context(handles) as pack_ctx:
+        dispatch = dataclasses.replace(
+            pack_ctx,
+            budget=transport.configure_budget_binding(
+                session.store,
+                _policy(),
+                cost_resolver=lambda _: {
+                    "actual_cost": 0.03,
+                    "pricing_ref": "fixture-price",
+                    "source_ref": "fixture-rate",
+                },
+            ),
+        )
+        yield _begin(dispatch_context=dispatch, **changes)
 
 
 @contextmanager
 def _single(session, *, handle=None, **changes):
+    import dataclasses
+
     handle = handle or session.lifecycle.before_question(session.questions["IQS_01"])
     assert handle["claimed"] is True, handle
-    with session.lifecycle.dispatch_context(handle), transport.bind_quick_scan_route(
-        route_id="pack-route",
-        provider="mimo-fixture",
-        model_requested="mimo-v2.6-flash",
-        quota_group="pack-quota",
-    ), transport.bind_quick_scan_budget(
-        session.store,
-        _policy(),
-        cost_resolver=lambda _: {
-            "actual_cost": 0.03,
-            "pricing_ref": "fixture-price",
-            "source_ref": "fixture-rate",
-        },
-    ):
-        yield _begin(**changes)
+    with session.lifecycle.dispatch_context(handle) as work_ctx:
+        dispatch = dataclasses.replace(
+            work_ctx,
+            route=RouteBinding(
+                route_id="pack-route",
+                provider="mimo-fixture",
+                model_requested="mimo-v2.6-flash",
+                quota_group="pack-quota",
+            ),
+            budget=transport.configure_budget_binding(
+                session.store,
+                _policy(),
+                cost_resolver=lambda _: {
+                    "actual_cost": 0.03,
+                    "pricing_ref": "fixture-price",
+                    "source_ref": "fixture-rate",
+                },
+            ),
+        )
+        yield _begin(dispatch_context=dispatch, **changes)
 
 
 def test_two_question_pack_registers_both_members_without_legacy_permission(session):
@@ -518,13 +532,14 @@ def test_mixed_original_paid_checkpoint_and_pending_resume(
         company_name="Synthetic Co",
         entity_id=before["work"]["entity_id"],
     )
-    with transport.bind_quick_scan_budget(session.store, _policy()):
-        batch = QAEngine(
-            provider, progress_reporter=Mock(), work_item_lifecycle=session.lifecycle
-        ).process_questions(
-            list(session.questions.values()),
-            question_pack_size=2,
-        )
+    dispatch = DispatchContext(budget=transport.configure_budget_binding(session.store, _policy()))
+    batch = QAEngine(
+        provider, progress_reporter=Mock(), work_item_lifecycle=session.lifecycle
+    ).process_questions(
+        list(session.questions.values()),
+        question_pack_size=2,
+        dispatch_context=dispatch,
+    )
     assert [result.answer.score for result in batch.results] == [8, 8]
     assert (
         batch.results[0].metadata["answer_checkpoint"]["attempt_id"]

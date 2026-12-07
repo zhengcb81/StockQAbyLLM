@@ -182,11 +182,11 @@ def test_reopen_v27_policy_and_paid_receipt_without_implicit_migration(tmp_path)
 
 
 def test_budget_only_send_recovers_execution_identity_without_deduplicating_prompts(tmp_path):
+    from src.interfaces.dispatch_context import DispatchContext, RouteBinding
     from src.utils.quick_scan_work_transport import (
         QuickScanWorkPersistenceError,
         begin_quick_scan_send,
-        bind_quick_scan_budget,
-        bind_quick_scan_route,
+        configure_budget_binding,
     )
 
     db = tmp_path / "execution.sqlite"
@@ -195,20 +195,24 @@ def test_budget_only_send_recovers_execution_identity_without_deduplicating_prom
     def open_send(execution, route_id):
         store = QuickScanWorkStore(db)
         route = next(item for item in policy["routes"] if item["id"] == route_id)
-        with bind_quick_scan_budget(store, policy), bind_quick_scan_route(
-            route_id=route_id,
-            provider=route["provider_config_ref"],
-            model_requested=route["model"],
-            quota_group=route["quota_group"],
-        ):
-            handle = begin_quick_scan_send(
-                "same prompt",
-                "same system",
+        dispatch = DispatchContext(
+            budget=configure_budget_binding(store, policy),
+            route=RouteBinding(
+                route_id=route_id,
+                provider=route["provider_config_ref"],
                 model_requested=route["model"],
-                execution_attempt_id=execution,
-            )
-            handle.consume_for_post()
-            return handle.attempt_id
+                quota_group=route["quota_group"],
+            ),
+        )
+        handle = begin_quick_scan_send(
+            "same prompt",
+            "same system",
+            model_requested=route["model"],
+            execution_attempt_id=execution,
+            dispatch_context=dispatch,
+        )
+        handle.consume_for_post()
+        return handle.attempt_id
 
     execution = "041a61e7-3600-4e87-86c9-ca751792742b"
     original = open_send(execution, "route-a1")

@@ -162,6 +162,7 @@ def _settle_mcp_controls(
     group_id: str,
     unknown_reset_cooldown_seconds: int,
     rate_limit_cooldown_seconds: int,
+    owner_refresh: Any = None,
 ) -> bool:
     """Journal every control HTTP using Q09; return False only for paid known failure."""
     from src.providers.external_search_provider import ExternalSearchTransportError
@@ -169,8 +170,12 @@ def _settle_mcp_controls(
     from src.utils.quick_scan_work_transport import (
         QuickScanBudgetBinding,
         QuickScanSendAttempt,
+        build_owner_refresh_scope,
     )
 
+    owner_scope = build_owner_refresh_scope(
+        owner_refresh, stores=(store,), work_item_ids=(work_item_id,)
+    )
     for name in STAGES:
         stage = store.begin_mcp_stage(work_item_id, lease, stage=name, **request)
         if stage["send_required"]:
@@ -182,6 +187,7 @@ def _settle_mcp_controls(
                 budget_binding=QuickScanBudgetBinding(store, request["policy"]),
                 budget_attempt_id=attempt_id,
                 mcp_stage_id=stage["stage_id"],
+                owner_refresh_scope=owner_scope,
             )
             try:
                 result = provider.fetch_mcp_control(permit)
@@ -262,6 +268,7 @@ def retrieve_external_question_context(
     unknown_reset_cooldown_seconds: int,
     rate_limit_cooldown_seconds: int,
     probe_lease_seconds: int = 180,
+    owner_refresh: Any = None,
 ) -> dict[str, Any]:
     """Execute frozen queries in search priority, reusing Q08/Q09 and the journal.
 
@@ -284,6 +291,11 @@ def retrieve_external_question_context(
     from src.utils.quick_scan_work_transport import (
         QuickScanBudgetBinding,
         QuickScanSendAttempt,
+        build_owner_refresh_scope,
+    )
+
+    owner_scope = build_owner_refresh_scope(
+        owner_refresh, stores=(store,), work_item_ids=(work_item_id,)
     )
 
     plans = execution_query_plans(policy)
@@ -376,6 +388,7 @@ def retrieve_external_question_context(
                     group_id=group_id,
                     unknown_reset_cooldown_seconds=unknown_reset_cooldown_seconds,
                     rate_limit_cooldown_seconds=rate_limit_cooldown_seconds,
+                    owner_refresh=owner_refresh,
                 ):
                     last_reason = "mcp_control_unusable"
                     continue
@@ -389,6 +402,7 @@ def retrieve_external_question_context(
                         budget_binding=QuickScanBudgetBinding(store, shared),
                         budget_attempt_id=attempt_id,
                         external_operation_id=operation["operation_id"],
+                        owner_refresh_scope=owner_scope,
                     )
                     try:
                         receipt = provider.fetch(

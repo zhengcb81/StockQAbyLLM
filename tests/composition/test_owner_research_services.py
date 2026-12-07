@@ -247,8 +247,11 @@ def test_original_registered_owner_two_sdk_turns_and_scope_recovery(actual, tmp_
     receipts = []
     for n in (1, 2):
         envelope["intent"]["action_id"] = "owner-native-turn-" + str(n)
-        with services.generation_scope(envelope):
-            step = sdk.step(user_context="original question and native subject " + str(n))
+        with services.generation_scope(envelope) as dispatch:
+            step = sdk.step(
+                user_context="original question and native subject " + str(n),
+                dispatch_context=dispatch,
+            )
             ref = services.observe_native_step(step)
             receipts.append((ref, step["receipt"]))
     assert len(posts) == 2
@@ -316,8 +319,8 @@ def test_original_registered_owner_two_sdk_turns_and_scope_recovery(actual, tmp_
 
     with pytest.raises(QuickScanWorkPersistenceError) as blocked:
         envelope["intent"]["action_id"] = "owner-native-turn-3"
-        with services.generation_scope(envelope):
-            sdk.step(user_context="third send must not happen")
+        with services.generation_scope(envelope) as dispatch:
+            sdk.step(user_context="third send must not happen", dispatch_context=dispatch)
     assert "turn_limit" in str(blocked.value.__cause__)
     assert len(posts) == 2
     # Research without a native search/context proof must NOT become a standard checkpoint.

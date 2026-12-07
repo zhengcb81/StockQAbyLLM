@@ -6,13 +6,13 @@ from unittest.mock import Mock
 
 import pytest
 
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding
 from src.providers.llm_client import LLMClient
 from src.utils.quick_scan_cost_resolver import QuickScanCostResolver
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import (
     QuickScanWorkPersistenceError,
-    bind_quick_scan_budget,
-    bind_quick_scan_route,
+    configure_budget_binding,
 )
 
 
@@ -142,35 +142,48 @@ def test_q10_unpriced_alias_actual_retains_budget_reservation_and_pauses_dispatc
         provider_name="openai",
         model_resolution=resolution,
     )
-    with bind_quick_scan_budget(store, policy, cost_resolver=resolver), bind_quick_scan_route(
+    route_binding = RouteBinding(
         route_id=route["id"],
         provider="openai",
         model_requested="requested-model",
         quota_group=route["quota_group"],
         model_resolution=resolution,
-    ):
-        received = client.send_search_request("Synthetic initial cost question")
-        assert received.search_verified
-        assert received.actual_model == "unpriced-resolved-model"
-        assert resolver(received.execution_metadata) is None
-        status = store.get_quick_scan_budget_status(policy["policy_id"])
-        assert status["reserved_micros"] == 2_000_000
-        assert status["spent_micros"] == 0
-        assert status["requests"] == 1
-        assert status["unreconciled_attempts"] == 1
-        # Reopening and replaying the same execution and payload cannot issue a second POST.
-        reopened = QuickScanWorkStore(store.path)
-        with bind_quick_scan_budget(reopened, policy, cost_resolver=resolver):
-            with monkeypatch.context() as replay:
-                original_id = uuid.UUID(received.execution_metadata["attempt_id"])
-                replay.setattr("src.providers.llm_client.uuid.uuid4", lambda: original_id)
-                with pytest.raises(QuickScanWorkPersistenceError):
-                    client.send_search_request("Synthetic initial cost question")
-            session.post.assert_called_once()
-            later = client.send_search_request("Synthetic later cost question")
-            assert later.search_verified and session.post.call_count == 2
-            final = reopened.get_quick_scan_budget_status(policy["policy_id"])
-            assert final["requests"] == 2 and final["reserved_micros"] == 4_000_000
+    )
+    dispatch = DispatchContext(
+        budget=configure_budget_binding(store, policy, cost_resolver=resolver),
+        route=route_binding,
+    )
+    received = client.send_search_request(
+        "Synthetic initial cost question", dispatch_context=dispatch
+    )
+    assert received.search_verified
+    assert received.actual_model == "unpriced-resolved-model"
+    assert resolver(received.execution_metadata) is None
+    status = store.get_quick_scan_budget_status(policy["policy_id"])
+    assert status["reserved_micros"] == 2_000_000
+    assert status["spent_micros"] == 0
+    assert status["requests"] == 1
+    assert status["unreconciled_attempts"] == 1
+    # Reopening and replaying the same execution and payload cannot issue a second POST.
+    reopened = QuickScanWorkStore(store.path)
+    reopened_dispatch = DispatchContext(
+        budget=configure_budget_binding(reopened, policy, cost_resolver=resolver),
+        route=route_binding,
+    )
+    with monkeypatch.context() as replay:
+        original_id = uuid.UUID(received.execution_metadata["attempt_id"])
+        replay.setattr("src.providers.llm_client.uuid.uuid4", lambda: original_id)
+        with pytest.raises(QuickScanWorkPersistenceError):
+            client.send_search_request(
+                "Synthetic initial cost question", dispatch_context=reopened_dispatch
+            )
+    session.post.assert_called_once()
+    later = client.send_search_request(
+        "Synthetic later cost question", dispatch_context=reopened_dispatch
+    )
+    assert later.search_verified and session.post.call_count == 2
+    final = reopened.get_quick_scan_budget_status(policy["policy_id"])
+    assert final["requests"] == 2 and final["reserved_micros"] == 4_000_000
 
 
 def _policy(*, pricing_ref="fixture-rates-v1", currency="USD"):

@@ -162,7 +162,9 @@ def test_question_pack_one_call_exact_prompt_and_trusted_logical_projection(pack
     assert [item["text"] for item in items] == [q.text for q in questions]
     assert items[0]["anchors"] == questions[0].metadata["anchors"]
     assert "FULL standard answer" in prompt
-    asserted.assert_called_once_with(tuple(q.question_id for q in questions), "ENT_SYNTHETIC")
+    asserted.assert_called_once_with(
+        tuple(q.question_id for q in questions), "ENT_SYNTHETIC", dispatch_context=None
+    )
     projector.assert_called_once()
     for index, result in enumerate(reply.results):
         assert result.metadata["question_id"] == questions[index].question_id
@@ -234,7 +236,9 @@ def test_extra_root_acceptance_claim_never_authorizes_or_discards_valid_answers(
     reply = provider.search_question_pack(questions)
     assert len(reply.results) == 3
     assert reply.invalid_question_ids == reply.missing_question_ids == ()
-    asserted.assert_called_once_with(tuple(q.question_id for q in questions), "ENT_SYNTHETIC")
+    asserted.assert_called_once_with(
+        tuple(q.question_id for q in questions), "ENT_SYNTHETIC", dispatch_context=None
+    )
     projector.assert_called_once()
     for index, result in enumerate(reply.results):
         binding = result.metadata["execution"]["question_pack_member"]
@@ -369,7 +373,8 @@ def test_question_pack_uncertain_send_is_propagated_without_retry(pack_fixture):
 def test_question_pack_external_scope_is_rejected_before_dispatch(pack_fixture, monkeypatch):
     provider, questions, asserted, _projector = pack_fixture
     monkeypatch.setattr(
-        "src.providers.llm_provider.external_answer_search_mode", lambda: "external_context_only"
+        "src.providers.llm_provider.external_answer_search_mode",
+        lambda _ctx=None: "external_context_only",
     )
     with pytest.raises(transport.QuickScanWorkPersistenceError):
         provider.search_question_pack(questions)
