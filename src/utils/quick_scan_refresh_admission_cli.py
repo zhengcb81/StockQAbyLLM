@@ -10,6 +10,12 @@ from src.utils.logger import (
     record_execution_failure,
 )
 
+from .quick_scan_refresh_admission import (
+    AdmissionRejected,
+    RefreshAdmissionService,
+    execution_input_paths,
+    safe_read,
+)
 from .quick_scan_refresh_execution import prepare_execution
 
 
@@ -32,13 +38,6 @@ def main(argv=None):
     args = parser.parse_args(argv)
     # Original JSONConfigManager initializes stdout log handlers at import.
     # Import AND execute under the stderr boundary; stdout is one JSON object.
-    from .quick_scan_refresh_admission import (
-        AdmissionRejected,
-        RefreshAdmissionService,
-        execution_input_paths,
-        safe_read,
-    )
-
     try:
         if args.native_work_selection is not None and args.question_manifest is None:
             raise AdmissionRejected("native_work_selection_manifest_required")

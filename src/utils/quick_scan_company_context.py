@@ -9,13 +9,20 @@ from __future__ import annotations
 import copy
 from types import SimpleNamespace
 
+from src.core.models import Question
 from src.interfaces.quick_scan_company import (
     COMPANY_SCAN_CONTRACT_PROTOCOL,
     CompanyScanContract,
 )
 from src.interfaces.quick_scan_lifecycle import RegisteredWorkPort
+from src.providers import llm_research_client
+from src.utils import (
+    quick_scan_owner_budget_continuation,
+    quick_scan_owner_refresh_api,
+)
 from src.utils.quick_scan_component_api import supports_public_api
 from src.utils.quick_scan_owner_refresh_api import owner_input_sources
+from src.utils.quick_scan_result_outbox import canonical_sha256
 
 COMPANY_SCAN_TASK_PORT_PROTOCOL = "stockqa.company_scan_task_port/1.0.0"
 
@@ -56,11 +63,9 @@ def _admitted_work(lifecycle):
     owner = getattr(work, "owner", None)
     store = getattr(work, "store", None)
     try:
-        from src.utils.quick_scan_owner_refresh_api import is_owner_refresh_port
-
         # is_owner_refresh_port is a structural bool check only; the port
         # operations stay unreachable for a non-port owner.
-        if not is_owner_refresh_port(owner) or owner is None:
+        if not quick_scan_owner_refresh_api.is_owner_refresh_port(owner) or owner is None:
             raise ValueError("original_admitted_native_owner_required")
         if not owner.is_bound_to(store) or owner.snapshot().kind not in {"registered", "approved"}:
             raise ValueError("original_admitted_native_owner_required")
@@ -77,8 +82,6 @@ def assert_company_scan_admission(lifecycle):
 
 
 def company_scan_inputs(lifecycle):
-    from src.utils.quick_scan_result_outbox import canonical_sha256
-
     if isinstance(lifecycle, CompanyScanTaskPort):
         return lifecycle.inputs()
     work = _admitted_work(lifecycle)
@@ -114,8 +117,6 @@ def company_scan_contract(lifecycle):
     work = _admitted_work(lifecycle)
     owner, context = work.owner, work.observation_context
     snapshot = owner.snapshot()
-    from src.utils.quick_scan_result_outbox import canonical_sha256
-
     if (
         not isinstance(context, dict)
         or context.get("schema") != "stockqa.quick_scan_observation_context/2.0.0"
@@ -171,8 +172,6 @@ def company_scan_contract(lifecycle):
 
 def company_scan_pack_group_key(lifecycle, question_id, prompt):
     """Use the original provider grouping without exposing the StockQA Question type."""
-    from src.core.models import Question
-
     if isinstance(lifecycle, CompanyScanTaskPort):
         return lifecycle.pack_group_key(question_id, prompt)
     return lifecycle.question_pack_group_key(Question(prompt, question_id=question_id))
@@ -180,8 +179,6 @@ def company_scan_pack_group_key(lifecycle, question_id, prompt):
 
 def company_scan_capabilities(client, *, native_search=True):
     """Report the implemented research channel, not generic SDK web search."""
-    from src.providers import llm_research_client
-
     if not supports_public_api(
         getattr(llm_research_client, "MODULE_API_PROTOCOL", None),
         "stockqa.llm-research-client-module",
@@ -209,6 +206,6 @@ def validate_company_scan_task(lifecycle, task):
     owner = work.owner
     proof = owner.snapshot().proof or {}
     if proof.get("request", {}).get("protocol") == "iqs.refresh_request/1.5.0":
-        from src.utils.quick_scan_owner_budget_continuation import assert_research_task
-
-        assert_research_task(owner, task, store=work.store, search_service=None)
+        quick_scan_owner_budget_continuation.assert_research_task(
+            owner, task, store=work.store, search_service=None
+        )

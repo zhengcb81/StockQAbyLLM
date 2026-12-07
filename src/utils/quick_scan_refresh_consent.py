@@ -18,6 +18,7 @@ from pathlib import Path
 from src.interfaces.quick_scan_work_values import (
     budget_policy_projection as _budget_policy_projection,
 )
+from src.storage.owner_refresh_binding_repo import ordered_targets
 from src.storage.refresh_owner_wire import read_owner_response
 from src.utils.logger import get_package_logger
 
@@ -278,10 +279,6 @@ class RefreshConsentClient:
         ):
             raise ValueError("native consent executor policy mismatch")
         if dialect == "iqs.refresh_request/1.6.0":
-            from .quick_scan_owner_refresh_journal import (
-                api_owner_refresh_journal_ordered_targets as ordered_targets,
-            )
-
             selected = ordered_targets(
                 preview["ordered_route_targets"],
                 provider=preview["provider"],

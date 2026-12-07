@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
+from src.core.exceptions import ValidationError
 from src.utils.logger import get_logger, log_caught_failure
 
 
@@ -171,8 +172,6 @@ class OutputValidator:
             with open(output_path, "r", encoding="utf-8") as f:
                 return cast(Dict[str, Any], json.load(f))
         except json.JSONDecodeError as e:
-            from src.core.exceptions import ValidationError
-
             raise ValidationError(message=f"JSON 格式错误: {str(e)}", field="output_file") from e
 
     def repair(

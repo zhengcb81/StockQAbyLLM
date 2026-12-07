@@ -1,0 +1,170 @@
+"""Pure search-generation controls and search-endpoint resolution contracts.
+
+This module uses standard library code only with zero runtime imports from
+storage, provider, utils, runner, sqlite3, or HTTP packages.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Optional, Tuple
+from urllib.parse import urlsplit, urlunsplit
+
+# This is an application-side bound for an explicit experimental request, not
+# a claimed provider maximum. Callers must reserve the corresponding budget.
+SEARCH_MAX_OUTPUT_TOKENS = 1_000_000
+
+_CANONICAL_PROVIDER_NAMES = frozenset(
+    {"openai", "minimax", "deepseek", "mimo", "anthropic", "glm", "kimi", "doubao"}
+)
+_SUPPORTED_PROTOCOLS = frozenset(
+    {"responses", "anthropic_messages", "mimo_chat_completions", "chat_completions"}
+)
+
+
+class SearchCapabilityUnavailable(RuntimeError):
+    """Raised before transport when the configured endpoint cannot execute web search."""
+
+
+def validate_search_generation_controls(
+    thinking_enabled: Optional[bool], max_output_tokens: Optional[int]
+) -> None:
+    if thinking_enabled is not None and type(thinking_enabled) is not bool:
+        raise ValueError("thinking_enabled must be a boolean or None")
+    if max_output_tokens is not None and (
+        type(max_output_tokens) is not int or max_output_tokens < 1
+    ):
+        raise ValueError("max_output_tokens must be a positive integer or None")
+
+
+def normalize_capabilities(value: Any) -> Dict[str, Any]:
+    if isinstance(value, dict):
+        return {str(k): bool(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return {str(item).strip(): True for item in value if isinstance(item, str) and item.strip()}
+    return {}
+
+
+def _infer_gateway_protocol(path: str, configured_provider: Optional[str]) -> str:
+    lower = path.lower()
+    if lower.endswith("/responses") or lower == "/responses":
+        return "responses"
+    if lower.endswith("/messages") or lower == "/messages":
+        return "anthropic_messages"
+    if (configured_provider or "").casefold() == "mimo":
+        return "mimo_chat_completions"
+    return "chat_completions"
+
+
+def resolve_search_endpoint(
+    base_url: str,
+    model: str,
+    configured_provider: Optional[str] = None,
+    *,
+    external_context_only: bool = False,
+    protocol: Optional[str] = None,
+    capabilities: Any = None,
+) -> Tuple[str, str, str]:
+    """Resolve search/answer endpoint from known hosts or declared llm_apis.json protocol/capabilities."""
+    if not isinstance(model, str) or not model.strip():
+        raise SearchCapabilityUnavailable("web_search requires a non-empty model name")
+    try:
+        parsed = urlsplit(base_url)
+        port = parsed.port
+    except (TypeError, ValueError) as exc:
+        raise SearchCapabilityUnavailable("web_search requires a valid API URL") from exc
+    declared_protocol = protocol.strip() if isinstance(protocol, str) and protocol.strip() else None
+    declared_caps = normalize_capabilities(capabilities)
+    has_declared_config = bool(declared_protocol or declared_caps)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or (not has_declared_config and port not in (None, 443))
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise SearchCapabilityUnavailable("web_search requires an HTTPS API URL")
+
+    if declared_protocol is not None and declared_protocol not in _SUPPORTED_PROTOCOLS:
+        raise SearchCapabilityUnavailable(f"unsupported declared protocol: {declared_protocol}")
+
+    if has_declared_config:
+        resolved_protocol = declared_protocol or _infer_gateway_protocol(
+            parsed.path, configured_provider
+        )
+        if not external_context_only and declared_caps and declared_caps.get("web_search") is False:
+            raise SearchCapabilityUnavailable("web_search is disabled by provider capabilities")
+        path = parsed.path or "/"
+        if resolved_protocol == "mimo_chat_completions" and path == "/v1":
+            path = "/v1/chat/completions"
+        elif resolved_protocol == "responses" and path == "/v1/chat/completions":
+            path = "/v1/responses"
+        endpoint = urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+        provider = (
+            configured_provider.strip()
+            if isinstance(configured_provider, str) and configured_provider.strip()
+            else parsed.hostname
+        )
+        return endpoint, provider, resolved_protocol
+
+    if parsed.hostname == "api.openai.com":
+        if parsed.path not in {"/v1/chat/completions", "/v1/responses"}:
+            raise SearchCapabilityUnavailable(
+                "configured OpenAI URL has no supported Responses API path"
+            )
+        endpoint, provider, resolved_protocol = (
+            urlunsplit((parsed.scheme, parsed.netloc, "/v1/responses", "", "")),
+            "openai",
+            "responses",
+        )
+    elif parsed.hostname in {"api.minimaxi.com", "api.minimax.io"}:
+        if parsed.path == "/v1/responses":
+            resolved_protocol = "responses"
+        elif parsed.path == "/anthropic/v1/messages":
+            resolved_protocol = "anthropic_messages"
+        else:
+            raise SearchCapabilityUnavailable("MiniMax web_search URL path is not supported")
+        endpoint, provider = (
+            urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")),
+            "minimax",
+        )
+    elif parsed.hostname in {"api.xiaomimimo.com", "token-plan-cn.xiaomimimo.com"}:
+        if parsed.path not in {"/v1", "/v1/chat/completions"}:
+            raise SearchCapabilityUnavailable("MiMo web_search URL path is not supported")
+        endpoint, provider, resolved_protocol = (
+            urlunsplit((parsed.scheme, parsed.netloc, "/v1/chat/completions", "", "")),
+            "mimo",
+            "mimo_chat_completions",
+        )
+    elif parsed.hostname == "api.deepseek.com" and external_context_only:
+        if parsed.path in {"/responses", "/v1/responses"}:
+            resolved_protocol = "responses"
+        elif parsed.path in {"/chat/completions", "/v1/chat/completions"}:
+            resolved_protocol = "chat_completions"
+        else:
+            raise SearchCapabilityUnavailable(
+                "DeepSeek external answer requires a supported Responses or Chat path"
+            )
+        endpoint, provider = (
+            urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")),
+            "deepseek",
+        )
+    else:
+        raise SearchCapabilityUnavailable("web_search is unavailable on this endpoint")
+
+    canonical_name = (
+        configured_provider.casefold() if isinstance(configured_provider, str) else None
+    )
+    if canonical_name in _CANONICAL_PROVIDER_NAMES and canonical_name != provider:
+        raise SearchCapabilityUnavailable("configured provider does not match the search API host")
+    return endpoint, provider, resolved_protocol
+
+
+__all__ = [
+    "SEARCH_MAX_OUTPUT_TOKENS",
+    "SearchCapabilityUnavailable",
+    "normalize_capabilities",
+    "resolve_search_endpoint",
+    "validate_search_generation_controls",
+]

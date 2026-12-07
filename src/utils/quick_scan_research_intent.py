@@ -21,6 +21,10 @@ from src.storage.research_intent_repo import (
     ResearchIntentLink,
 )
 
+from .quick_scan_provided_context import (
+    api_provided_context_assert_sent as assert_sent_context,
+)
+
 _ENDPOINT_PROFILE_PREFIX = "stockqa.endpoint-profile/1.0.0:"
 _ENDPOINT_PROFILE_RE = re.compile(r"^stockqa\.endpoint-profile/1\.0\.0:[a-f0-9]{64}$")
 
@@ -100,10 +104,6 @@ def prepare_native_send_intent(
     if get_intent_response(intent.store, intent.task_sha256, intent.intent_sha256) is not None:
         raise ValueError("native_research_intent_already_sent_inspect_original")
     if intent.provided_context is not None:
-        from .quick_scan_provided_context import (
-            api_provided_context_assert_sent as assert_sent_context,
-        )
-
         assert_sent_context(intent.provided_context, prompt)
     return _sha256(request_payload_sha256, "research request hash")
 

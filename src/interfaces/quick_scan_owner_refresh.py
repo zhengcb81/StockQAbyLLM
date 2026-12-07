@@ -65,6 +65,15 @@ class OwnerRefreshRuntimeProjection:
 
 
 @runtime_checkable
+class OwnerRefreshResultPort(Protocol):
+    """Render an owner refresh result without exposing concrete session internals."""
+
+    def build_refresh_result(
+        self, batch_result: Any, quick_scan_context: Mapping[str, Any]
+    ) -> Dict[str, Any]: ...
+
+
+@runtime_checkable
 class QuickScanOwnerRefreshRuntimePort(Protocol):
     """Optional additive capability; older refresh ports remain valid."""
 
@@ -158,6 +167,7 @@ __all__ = [
     "OwnerRefreshSnapshot",
     "OwnerRefreshInputPort",
     "OwnerRefreshRecoveryPort",
+    "OwnerRefreshResultPort",
     "OwnerRefreshRoutingPort",
     "OwnerRefreshRuntimeProjection",
     "QuickScanOwnerRefreshRuntimePort",

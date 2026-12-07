@@ -10,7 +10,6 @@ import json
 import os
 import re
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, cast
 
@@ -19,6 +18,9 @@ import requests
 from src.config.settings import DISPLAY_QUERY_TRUNCATE, DISPLAY_TITLE_TRUNCATE
 from src.core.models import Question, SearchResult
 from src.interfaces.dispatch_context import DispatchContext
+from src.interfaces.search_provider import (
+    QuestionPackSearchResult as QuestionPackSearchResult,
+)
 from src.utils import quick_scan_work_transport
 from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_work_transport import (
@@ -330,16 +332,6 @@ def _capture_final_answer_diagnostic(
         }
     except (OSError, ValueError, KeyError, TypeError, UnicodeError):
         return {"status": "unavailable", "reason": "final_answer_diagnostic_unavailable"}
-
-
-@dataclass(frozen=True)
-class QuestionPackSearchResult:
-    """One physical response and its independently parsed logical answers."""
-
-    results: Tuple[SearchResult, ...]
-    missing_question_ids: Tuple[str, ...]
-    invalid_question_ids: Tuple[str, ...]
-    execution_metadata: Dict[str, Any]
 
 
 class LLMProvider(BaseLLMProvider):

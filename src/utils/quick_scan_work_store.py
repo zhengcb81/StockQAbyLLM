@@ -115,14 +115,36 @@ from src.storage.work_schema_base import (
     READ_ONLY_SCHEMA_VERSIONS as READ_ONLY_SCHEMA_VERSIONS,
 )
 from src.storage.work_schema_base import SCHEMA_VERSION as SCHEMA_VERSION
+from src.utils import quick_scan_external_journal as external_journal
+from src.utils import quick_scan_owner_refresh_api
+from src.utils.quick_scan_external_continuation import (
+    register as register_external_continuation,
+)
 from src.utils.quick_scan_external_journal import (
     assert_scope_resolved,
     build_external_request_context,
+)
+from src.utils.quick_scan_observation_context import (
+    bind_context_to_work_item,
+    frozen_question_contract,
+    validate_context_document,
+    validate_standard_answer,
 )
 from src.utils.quick_scan_owner_budget_continuation import (
     reserve_projection,
     risk_hold_total,
 )
+from src.utils.quick_scan_question_pack_journal import (
+    api_question_pack_journal_get,
+    api_question_pack_journal_guard_individual,
+    api_question_pack_journal_mark,
+    api_question_pack_journal_prepare,
+    api_question_pack_journal_record,
+    api_question_pack_journal_validate_for_post,
+    api_question_pack_journal_validates_operation_capability,
+)
+from src.utils.quick_scan_result_outbox import canonical_bytes, canonical_sha256
+from src.utils.quick_scan_subject_context import CONTEXT_SCHEMA
 
 if TYPE_CHECKING:
     import sqlite3
@@ -131,8 +153,6 @@ WORK_STORE_API_PROTOCOL = "stockqa.quick_scan_work_store/1.4.0"
 
 
 def _bind_checkpoint_context(context: dict, *, work_item: dict, question_id: str) -> None:
-    from .quick_scan_observation_context import bind_context_to_work_item
-
     bind_context_to_work_item(context, work_item=work_item, question_id=question_id)
 
 
@@ -187,11 +207,7 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         return self.now()
 
     def _guard_individual_pack(self, connection: sqlite3.Connection, attempt_id: str) -> None:
-        from src.utils.quick_scan_question_pack_journal import (
-            api_question_pack_journal_guard_individual as guard_individual,
-        )
-
-        guard_individual(connection, self, attempt_id)
+        api_question_pack_journal_guard_individual(connection, self, attempt_id)
 
     def now(self) -> float:
         return validate_positive_number(self.clock(), "clock", maximum=10**12)
@@ -290,11 +306,9 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         self, *, policy: dict, independent_task: dict, registration: dict
     ) -> dict:
         """Admit only the reviewed undispatched difference of a sealed research task."""
-        from src.utils.quick_scan_external_continuation import register
-
         return cast(
             dict,
-            register(
+            register_external_continuation(
                 self,
                 policy=policy,
                 independent_task=independent_task,
@@ -318,9 +332,7 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         independent_task: Optional[dict] = None,
     ) -> dict:
         """Reserve a linked external intent in the existing Q09 transaction."""
-        from src.utils.quick_scan_external_journal import begin
-
-        return begin(
+        return external_journal.begin(
             self,
             work_item_id,
             lease,
@@ -391,9 +403,7 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         independent_task: Optional[dict] = None,
     ) -> Optional[dict]:
         """Read a matching intent/result without reserving another request."""
-        from src.utils.quick_scan_external_journal import lookup
-
-        return lookup(
+        return external_journal.lookup(
             self,
             work_item_id,
             lease,
@@ -409,26 +419,18 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         )
 
     def consume_external_search(self, operation_id: str, *, budget_attempt_id: str) -> None:
-        from src.utils.quick_scan_external_journal import consume
-
-        consume(self, operation_id, budget_attempt_id=budget_attempt_id)
+        external_journal.consume(self, operation_id, budget_attempt_id=budget_attempt_id)
 
     def record_external_context_use_intent(
         self, work_item_id: str, lease: Lease, attempt_id: str, **context: Any
     ) -> dict:
-        from src.utils.quick_scan_external_journal import record_use
-
-        return record_use(self, work_item_id, lease, attempt_id, **context)
+        return external_journal.record_use(self, work_item_id, lease, attempt_id, **context)
 
     def get_external_context_use(self, attempt_id: str) -> Optional[dict]:
-        from src.utils.quick_scan_external_journal import get_use
-
-        return get_use(self, attempt_id)
+        return external_journal.get_use(self, attempt_id)
 
     def get_external_search(self, operation_id: str) -> dict:
-        from src.utils.quick_scan_external_journal import get
-
-        return get(self, operation_id)
+        return external_journal.get(self, operation_id)
 
     def record_external_search(
         self,
@@ -438,9 +440,7 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         actual_cost: Optional[object] = None,
         cost_source_ref: Optional[str] = None,
     ) -> dict:
-        from src.utils.quick_scan_external_journal import record_result
-
-        return record_result(
+        return external_journal.record_result(
             self,
             operation_id,
             receipt=receipt,
@@ -785,10 +785,8 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         if _recovery_session is not None:
             if observation_context is None or standard_answer is None:
                 raise ValueError("received_checkpoint_full_standard_inputs_required")
-            from .quick_scan_owner_refresh_api import adapt_owner_refresh
-
             try:
-                owner_port = adapt_owner_refresh(_recovery_session)
+                owner_port = quick_scan_owner_refresh_api.adapt_owner_refresh(_recovery_session)
             except ValueError as error:
                 raise TypeError("received_checkpoint_approved_owner_required") from error
             snapshot = owner_port.snapshot()
@@ -896,13 +894,6 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         """Validate the frozen context and (when present) the body BEFORE any write."""
         if observation_context is None:
             raise ValueError("a complete standard answer requires the frozen observation context")
-        from .quick_scan_observation_context import (
-            frozen_question_contract,
-            validate_context_document,
-            validate_standard_answer,
-        )
-        from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
-
         context_document = validate_context_document(
             observation_context,
             expected_sha256=canonical_sha256(observation_context),
@@ -958,10 +949,6 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         self, work_item_id: str, lease: Lease, context: dict
     ) -> dict:
         """Freeze context2 before the first transport attempt; no answer required."""
-        from .quick_scan_observation_context import validate_context_document
-        from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
-        from .quick_scan_subject_context import CONTEXT_SCHEMA
-
         document = validate_context_document(context, expected_sha256=canonical_sha256(context))
         if document["schema"] != CONTEXT_SCHEMA:
             raise ValueError("subject_dispatch_context2_required")
@@ -1064,13 +1051,9 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         search_mode: str = "native_search",
     ) -> dict:
         """Freeze native physical request membership; never dispatch or charge here."""
-        from src.utils.quick_scan_question_pack_journal import (
-            api_question_pack_journal_prepare as prepare,
-        )
-
         return cast(
             dict,
-            prepare(
+            api_question_pack_journal_prepare(
                 self,
                 members,
                 route_id=route_id,
@@ -1095,13 +1078,9 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         owner_refresh: Optional[QuickScanOwnerRefreshPort] = None,
     ) -> dict:
         """Atomically mark every member and reserve exactly one physical budget."""
-        from src.utils.quick_scan_question_pack_journal import (
-            api_question_pack_journal_mark as mark,
-        )
-
         return cast(
             dict,
-            mark(
+            api_question_pack_journal_mark(
                 self,
                 pack_id,
                 budget_policy=budget_policy,
@@ -1113,11 +1092,7 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
 
     def validate_question_pack_for_post(self, pack_id: str) -> dict:
         """Re-read all current leases, owner refreshes and subject receipts at POST."""
-        from src.utils.quick_scan_question_pack_journal import (
-            api_question_pack_journal_validate_for_post as validate_for_post,
-        )
-
-        return cast(dict, validate_for_post(self, pack_id))
+        return cast(dict, api_question_pack_journal_validate_for_post(self, pack_id))
 
     def record_question_pack_outcome(
         self,
@@ -1133,13 +1108,9 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         cost_source_ref: Optional[str] = None,
     ) -> dict:
         """Preserve the physical original once and update independent logical attempts."""
-        from src.utils.quick_scan_question_pack_journal import (
-            api_question_pack_journal_record as record,
-        )
-
         return cast(
             dict,
-            record(
+            api_question_pack_journal_record(
                 self,
                 pack_id,
                 outcome=outcome,
@@ -1155,11 +1126,7 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
 
     def get_question_pack(self, pack_id: str) -> Optional[dict]:
         """Read immutable membership plus the physical send/outcome projection."""
-        from src.utils.quick_scan_question_pack_journal import (
-            api_question_pack_journal_get as get,
-        )
-
-        return cast(Optional[dict], get(self, pack_id))
+        return cast(Optional[dict], api_question_pack_journal_get(self, pack_id))
 
     def resolve_known_response(
         self,
@@ -1230,10 +1197,6 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         The question-pack journal supplies its opaque module capability. This prevents
         callers from selecting an arbitrary pack scope and receiving a raw connection.
         """
-        from src.utils.quick_scan_question_pack_journal import (
-            api_question_pack_journal_validates_operation_capability,
-        )
-
         if not api_question_pack_journal_validates_operation_capability(capability):
             raise WorkConflictError("question_pack_operation_capability_required")
         previous_id = getattr(self._transaction_state, "question_pack_id", None)
@@ -1250,10 +1213,6 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
     @property
     def current_question_pack_id(self) -> Optional[str]:
         """Return the active pack only while its journal capability is present."""
-        from src.utils.quick_scan_question_pack_journal import (
-            api_question_pack_journal_validates_operation_capability,
-        )
-
         capability = getattr(self._transaction_state, "question_pack_capability", None)
         if not api_question_pack_journal_validates_operation_capability(capability):
             return None

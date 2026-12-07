@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import copy
 
+from src.core.models import Question
 from src.interfaces.quick_scan_lifecycle import CompanyRoutingPort
+from src.providers import llm_research_client
+from src.utils import quick_scan_shared_company
 from src.utils.quick_scan_component_api import company_agent_public_api
 
 KNOWN_FAILURES = frozenset(
@@ -86,14 +89,6 @@ def _saved_scope_summary(lifecycle):
 
 
 def run_ordered_company_scan(lifecycle, route_clients, *, config, questions, **options):
-    from src.utils.quick_scan_shared_company import (
-        SharedCompanyIncomplete,
-        load_original_company_task,
-        ordered_task_root,
-        original_task_checkpoint,
-        run_shared_company_scan,
-    )
-
     work = lifecycle.registered_research_work()
     owner = work.owner
     owner_snapshot = owner.snapshot()
@@ -109,10 +104,10 @@ def run_ordered_company_scan(lifecycle, route_clients, *, config, questions, **o
         if len(matching) != 1:
             raise ValueError("shared_company_original_route_client_required")
         try:
-            outcome = run_shared_company_scan(
+            outcome = quick_scan_shared_company.run_shared_company_scan(
                 lifecycle, matching[0], config=config, questions=questions, **options
             )
-        except SharedCompanyIncomplete:
+        except quick_scan_shared_company.SharedCompanyIncomplete:
             if not options.get("recovery_only"):
                 raise
         else:
@@ -134,10 +129,12 @@ def run_ordered_company_scan(lifecycle, route_clients, *, config, questions, **o
     # Recover the original resource ceiling even if current UI config changed.
     cap = None
     for target in targets:
-        root = ordered_task_root(config, owner, scope, target["route_id"])
-        checkpoint = original_task_checkpoint(root)
+        root = quick_scan_shared_company.ordered_task_root(config, owner, scope, target["route_id"])
+        checkpoint = quick_scan_shared_company.original_task_checkpoint(root)
         if checkpoint is not None:
-            snapshot = _company_task_snapshot(load_original_company_task(checkpoint))
+            snapshot = _company_task_snapshot(
+                quick_scan_shared_company.load_original_company_task(checkpoint)
+            )
             # The first task holds the original company cap; later tasks only
             # consume its remaining quota, never create another full allowance.
             cap = snapshot["limits"]["max_model_requests_per_session"]
@@ -163,19 +160,21 @@ def run_ordered_company_scan(lifecycle, route_clients, *, config, questions, **o
             raise ValueError("shared_recovery_original_route_unavailable")
         route, client = matched[0]
         current = routed_lifecycle(lifecycle, route, client)
-        checkpoint = original_task_checkpoint(ordered_task_root(config, owner, scope, route["id"]))
+        checkpoint = quick_scan_shared_company.original_task_checkpoint(
+            quick_scan_shared_company.ordered_task_root(config, owner, scope, route["id"])
+        )
         if checkpoint is None:
             raise ValueError("shared_company_original_checkpoint_required")
-        snapshot = _company_task_snapshot(load_original_company_task(checkpoint))
-        from src.core.models import Question
-
+        snapshot = _company_task_snapshot(
+            quick_scan_shared_company.load_original_company_task(checkpoint)
+        )
         original_questions = [
             Question(q["question"]["prompt"], question_id=q["question_id"])
             for q in snapshot["questions"]
         ]
         recovery_options = {**options, "recovery_only": True}
         try:
-            run_shared_company_scan(
+            quick_scan_shared_company.run_shared_company_scan(
                 current,
                 client,
                 config=config,
@@ -183,7 +182,7 @@ def run_ordered_company_scan(lifecycle, route_clients, *, config, questions, **o
                 ordered_scope=scope,
                 **recovery_options,
             )
-        except SharedCompanyIncomplete:
+        except quick_scan_shared_company.SharedCompanyIncomplete:
             # The original engine can stop after exporting completed safe slots;
             # unasked members remain in the same task and receive no new request.
             pass
@@ -204,10 +203,8 @@ def run_ordered_company_scan(lifecycle, route_clients, *, config, questions, **o
             # They never turn an unresolved existing send into another request.
             continue
         route, client = matched[0]
-        from src.providers.llm_research_client import research_channel_capabilities
-
         native_search = lifecycle.company_scan_uses_native_search()
-        capabilities = research_channel_capabilities(client)
+        capabilities = llm_research_client.research_channel_capabilities(client)
         # Every shared scan, including one question, needs the final_json
         # channel. Generic vendor search alone is insufficient.
         if (
@@ -220,7 +217,7 @@ def run_ordered_company_scan(lifecycle, route_clients, *, config, questions, **o
         if cap is not None:
             route_config.setdefault("limits", {})["max_model_requests_per_session"] = cap
         try:
-            run_shared_company_scan(
+            quick_scan_shared_company.run_shared_company_scan(
                 current,
                 client,
                 config=route_config,
@@ -229,14 +226,16 @@ def run_ordered_company_scan(lifecycle, route_clients, *, config, questions, **o
                 request_scope=(work_ids, cap),
                 **options,
             )
-        except SharedCompanyIncomplete:
+        except quick_scan_shared_company.SharedCompanyIncomplete:
             # The native ledger, not a model answer or broad exception, decides
             # whether another approved model can continue the remaining scope.
             pass
-        root = ordered_task_root(config, owner, scope, route["id"])
-        checkpoint = original_task_checkpoint(root)
+        root = quick_scan_shared_company.ordered_task_root(config, owner, scope, route["id"])
+        checkpoint = quick_scan_shared_company.original_task_checkpoint(root)
         if cap is None and checkpoint is not None:
-            snapshot = _company_task_snapshot(load_original_company_task(checkpoint))
+            snapshot = _company_task_snapshot(
+                quick_scan_shared_company.load_original_company_task(checkpoint)
+            )
             cap = snapshot["limits"]["max_model_requests_per_session"]
     progress = lifecycle.company_scan_progress(scope)
     if any(row["checkpoint_id"] is None for row in progress["rows"]):

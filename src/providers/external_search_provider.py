@@ -40,6 +40,7 @@ from src.providers.external_search_parsers import (
 )
 from src.utils.http_client import http_client_manager
 from src.utils.logger import get_package_logger
+from src.utils.quick_scan_external_journal import validate_fetch_parent
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import QuickScanSendAttempt
 
@@ -247,8 +248,6 @@ class ExternalSearchProvider:
             raise ValueError("external operation does not match route kind")
         parent_entry = None
         if self.route["kind"] == "deepseek_fetch":
-            from src.utils.quick_scan_external_journal import validate_fetch_parent
-
             parent_entry = validate_fetch_parent(permit.budget_binding.store, operation)
         mcp_binding = None
         if self.route["kind"] == "zai_mcp_streamable":

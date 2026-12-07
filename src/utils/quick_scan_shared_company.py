@@ -7,10 +7,14 @@ import importlib
 import sys
 from pathlib import Path
 
+from src.utils import quick_scan_owner_research
 from src.utils.quick_scan_component_api import (
     companion_import_roots,
     company_agent_public_api,
     supports_public_api,
+)
+from src.utils.quick_scan_research_intent import (
+    api_research_intent_is_endpoint_profile_id as is_opaque_profile_id,
 )
 from src.utils.quick_scan_result_outbox import canonical_sha256, strict_json_loads
 
@@ -289,10 +293,6 @@ def original_endpoint_profiles(checkpoint, task, task_contract, *, legacy_prefix
     if isinstance(pending, dict) and isinstance(pending.get("runtime_attempt_ref"), str):
         # The checkpoint receipt can be ahead of the journal projection.
         references.add(pending["runtime_attempt_ref"])
-    from src.utils.quick_scan_research_intent import (
-        api_research_intent_is_endpoint_profile_id as is_opaque_profile_id,
-    )
-
     profiles: dict[str, str] = {}
     runtime_profile = task_contract.get("runtime_profile", {})
     allowed_legacy_prefixes = {
@@ -510,9 +510,7 @@ def run_shared_company_scan(
             raise ValueError("shared_company_native_search_endpoint_not_qualified")
         if question_pack_size > 1 and not capabilities["question_packs"]:
             raise ValueError("shared_company_question_packs_not_supported")
-    from src.utils.quick_scan_owner_research import OwnerResearchServices
-
-    services = OwnerResearchServices(
+    services = quick_scan_owner_research.OwnerResearchServices(
         lifecycle,
         client,
         task=task,
@@ -537,8 +535,10 @@ def run_shared_company_scan(
         proven_profiles = set(original_endpoint_profile_map.values())
         endpoint_profile_id = next(iter(proven_profiles)) if len(proven_profiles) == 1 else None
     else:
-        endpoint_profile_id = OwnerResearchServices.endpoint_profile_id_for(
-            client, work, native_search=native_search
+        endpoint_profile_id = (
+            quick_scan_owner_research.OwnerResearchServices.endpoint_profile_id_for(
+                client, work, native_search=native_search
+            )
         )
     session_config = {
         "protocol": "iqs.agent-runtime-lab.session-config/1.1.0",

@@ -6,6 +6,7 @@ import re
 import sys
 from pathlib import Path
 
+from src.config.llm_config import LLMConfig
 from src.utils._quick_scan_owner_io import deny_network, read_request
 from src.utils.logger import (
     ObservedArgumentParser,
@@ -23,8 +24,6 @@ FIELDS = {
 
 
 def _policy_projection(path: Path, request: dict) -> dict:
-    from src.config.llm_config import LLMConfig
-
     raw = path.read_bytes()
     document = json.loads(raw.decode("utf-8-sig"))
     operation = request["operation"]

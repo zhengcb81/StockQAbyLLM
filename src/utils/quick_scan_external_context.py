@@ -19,13 +19,30 @@ from src.core.quick_scan_external_match import (
     external_outcome_pending,
 )
 from src.core.quick_scan_mcp_protocol import STAGES, is_mcp_stage_ready
+from src.providers.external_search_provider import (
+    ADAPTER_VERSION,
+    ExternalSearchProvider,
+    ExternalSearchTransportError,
+)
+from src.utils.quick_scan_cost_resolver import ExternalSearchCostResolver
+from src.utils.quick_scan_external_journal import (
+    can_resume_unsent_external_operation,
+)
 from src.utils.quick_scan_external_read import (
     build_external_question_context as build_external_question_context,
 )
+from src.utils.quick_scan_provider_health import QuickScanProviderHealth
 from src.utils.quick_scan_work_store import (
+    BudgetAdmissionError,
     Lease,
     QuickScanWorkStore,
+    SendPermit,
     budget_policy_projection,
+)
+from src.utils.quick_scan_work_transport import (
+    QuickScanBudgetBinding,
+    QuickScanSendAttempt,
+    build_owner_refresh_scope,
 )
 
 
@@ -128,9 +145,6 @@ class ExternalRetrievalBlocked(RuntimeError):
 
 
 def _eligible_external_record(record: dict[str, Any], policy: SearchPolicy, now: float) -> bool:
-    from src.utils.quick_scan_cost_resolver import ExternalSearchCostResolver
-    from src.utils.quick_scan_work_store import BudgetAdmissionError
-
     result = record["result"]
     if external_outcome_pending(record):
         raise ExternalRetrievalBlocked("external_search_unresolved")
@@ -165,14 +179,6 @@ def _settle_mcp_controls(
     owner_refresh: Any = None,
 ) -> bool:
     """Journal every control HTTP using Q09; return False only for paid known failure."""
-    from src.providers.external_search_provider import ExternalSearchTransportError
-    from src.utils.quick_scan_work_store import SendPermit
-    from src.utils.quick_scan_work_transport import (
-        QuickScanBudgetBinding,
-        QuickScanSendAttempt,
-        build_owner_refresh_scope,
-    )
-
     owner_scope = build_owner_refresh_scope(
         owner_refresh, stores=(store,), work_item_ids=(work_item_id,)
     )
@@ -277,23 +283,6 @@ def retrieve_external_question_context(
     stops the whole question. No model dispatch or native receipt is made here.
     Only a matching, live-owner intent without a durable dispatch is resumable.
     """
-    from src.providers.external_search_provider import (
-        ADAPTER_VERSION,
-        ExternalSearchProvider,
-        ExternalSearchTransportError,
-    )
-    from src.utils.quick_scan_cost_resolver import ExternalSearchCostResolver
-    from src.utils.quick_scan_external_journal import (
-        can_resume_unsent_external_operation,
-    )
-    from src.utils.quick_scan_provider_health import QuickScanProviderHealth
-    from src.utils.quick_scan_work_store import BudgetAdmissionError, SendPermit
-    from src.utils.quick_scan_work_transport import (
-        QuickScanBudgetBinding,
-        QuickScanSendAttempt,
-        build_owner_refresh_scope,
-    )
-
     owner_scope = build_owner_refresh_scope(
         owner_refresh, stores=(store,), work_item_ids=(work_item_id,)
     )

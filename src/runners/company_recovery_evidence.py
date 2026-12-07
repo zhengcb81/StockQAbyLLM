@@ -21,14 +21,12 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, cast
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Protocol, cast
 
 from src.core.models import QABatchResult, Question
 from src.core.qa_engine import QAEngine
-from src.providers import llm_client
 from src.runners.company_run_request import CompanyRunRequest
 from src.storage.atomic_output import atomic_write_text
-from src.utils import quick_scan_shared_routes
 from src.utils.logger import current_execution_references, record_execution_failure
 from src.utils.quick_scan_owner_refresh_api import runtime_projection
 
@@ -39,6 +37,12 @@ if TYPE_CHECKING:
         QuickScanResultProofPort,
     )
     from src.utils.quick_scan_work_store import QuickScanWorkStore
+
+
+class RecoveryClientFactory(Protocol):
+    """Construct a credential-free route client for original paid recovery."""
+
+    def __call__(self, *, model: str, provider_name: str) -> Any: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +205,10 @@ def recover_original_shared_company_answers(
     company,
     entity_id,
     output,
+    recovery_client_factory: Optional[RecoveryClientFactory] = None,
+    run_ordered_company_scan: Optional[Callable[..., Any]] = None,
+    refresh_result_builder: Optional[Callable[..., Dict[str, Any]]] = None,
+    project_runtime: Optional[Callable[[Any], Any]] = None,
     logger: logging.Logger | None = None,
     references: Mapping[str, Any] | None = None,
     run_id: str | None = None,
@@ -224,6 +232,10 @@ def recover_original_shared_company_answers(
             company=company,
             entity_id=entity_id,
             output=output,
+            recovery_client_factory=recovery_client_factory,
+            run_ordered_company_scan=run_ordered_company_scan,
+            refresh_result_builder=refresh_result_builder,
+            project_runtime=project_runtime,
             logger=logger,
             refs=refs,
         )
@@ -249,6 +261,10 @@ def _recover_original_shared_company_answers_impl(
     company,
     entity_id,
     output,
+    recovery_client_factory: Optional[RecoveryClientFactory],
+    run_ordered_company_scan: Optional[Callable[..., Any]],
+    refresh_result_builder: Optional[Callable[..., Dict[str, Any]]],
+    project_runtime: Optional[Callable[[Any], Any]],
     logger: logging.Logger | None,
     refs: dict[str, Any],
 ) -> int:
@@ -258,7 +274,8 @@ def _recover_original_shared_company_answers_impl(
             refs.get("run_id", ""),
             refs.get("attempt_id", ""),
         )
-    snapshot = runtime_projection(session)
+    projector = runtime_projection if project_runtime is None else project_runtime
+    snapshot = projector(session)
     pairs = []
     recovery_route_work_ids = set(snapshot.recovery_work_item_ids)
     unknown_route_work_ids = set()
@@ -338,13 +355,13 @@ def _recover_original_shared_company_answers_impl(
                 raise ValueError("paid_recovery_original_response_vendor_required")
             if route.get("provider") not in (None, next(iter(vendors))):
                 raise ValueError("shared_recovery_original_route_unavailable")
+            if recovery_client_factory is None:
+                raise RuntimeError("recovery_client_factory is not bound")
             pairs.append(
                 (
                     route,
-                    llm_client.LLMClient(
-                        api_key="",
+                    recovery_client_factory(
                         model=cast(str, route["model"]),
-                        base_url="",
                         provider_name=next(iter(vendors)),
                     ),
                 ),
@@ -371,8 +388,10 @@ def _recover_original_shared_company_answers_impl(
                 if entry["kind"] == "work"
             },
         )
+        if run_ordered_company_scan is None:
+            raise RuntimeError("ordered company scan dispatcher is not bound")
         try:
-            quick_scan_shared_routes.run_ordered_company_scan(
+            run_ordered_company_scan(
                 lifecycle, pairs, config=shared_config, questions=questions, recovery_only=True
             )
         except ValueError as error:
@@ -399,6 +418,7 @@ def _recover_original_shared_company_answers_impl(
         entity_id=entity_id,
         company=company,
         output=output,
+        refresh_result_builder=refresh_result_builder,
     )
     return 0
 
@@ -415,6 +435,7 @@ def publish_original_recovery_state(
     entity_id,
     company,
     output,
+    refresh_result_builder: Optional[Callable[..., Dict[str, Any]]] = None,
 ) -> None:
     """Build and publish the original recovery report from saved records only."""
     unavailable = [
@@ -436,6 +457,7 @@ def publish_original_recovery_state(
             result_proof_port=result_proof,
         ),
         owner_refresh_session=session,
+        refresh_result_builder=refresh_result_builder,
     )
     unknown_question_ids = []
     unknown_intent_question_ids = []

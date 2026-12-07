@@ -53,6 +53,8 @@ from src.storage.work_schema_external import DDL_V24_ADDITIONS as DDL_V24_ADDITI
 from src.storage.work_schema_program import validate_read_only_layout
 from src.utils import quick_scan_owner_refresh_api
 
+from . import quick_scan_owner_budget_continuation_v15 as continuation_v15
+
 
 def future_request_core(request):
     if (
@@ -108,11 +110,7 @@ def exposure_snapshot(
             raise ValueError("owner_exposure_fresh_refs_forbidden")
         return _fresh_exposure_snapshot(path, policy, owner_ack_ref=owner_ack_ref)
     if dialect == "1.5.0":
-        from .quick_scan_owner_budget_continuation_v15 import (
-            exposure_snapshot as project,
-        )
-
-        return project(path, policy, attempt_ids)
+        return continuation_v15.exposure_snapshot(path, policy, attempt_ids)
     if dialect != "1.4.0":
         raise ValueError("owner_exposure_snapshot_dialect_unsupported")
     if (
@@ -172,9 +170,7 @@ def exposure_snapshot(
 
 def cell_key(cell):
     if "execution_profile" in cell:
-        from .quick_scan_owner_budget_continuation_v15 import semantic_cell
-
-        return digest(semantic_cell(cell))
+        return digest(continuation_v15.semantic_cell(cell))
     # Task/work/generation/label cannot make the same approved comparison new.
     semantic = {
         k: v for k, v in cell.items() if k not in {"cell_id", "generation", "manifest_raw_sha256"}
@@ -188,11 +184,7 @@ def validate_control(value):
         isinstance(value, dict)
         and value.get("protocol") == "stockqa.owner_budget_continuation/1.1.0"
     ):
-        from .quick_scan_owner_budget_continuation_v15 import (
-            validate_control as validate,
-        )
-
-        return validate(value)
+        return continuation_v15.validate_control(value)
     fields = {
         "protocol",
         "mode",
@@ -376,11 +368,7 @@ def accepted_control(owner_policy, request, ledger_path, *, now):
 def validate_retained_rows(connection, control, policy_id):
     """Never erase old cash/request/reservation facts or accept a future unknown."""
     if control.get("protocol") == "stockqa.owner_budget_continuation/1.1.0":
-        from .quick_scan_owner_budget_continuation_v15 import (
-            validate_retained_rows as validate,
-        )
-
-        return validate(connection, control, policy_id)
+        return continuation_v15.validate_retained_rows(connection, control, policy_id)
     source = control["snapshot"]
     if source["policy_id"] != policy_id:
         raise ValueError("owner_exposure_policy_mismatch")
@@ -457,9 +445,7 @@ def register_cells(connection, proof, items, specifications, bundles, *, ledger_
     ref, control = accepted_control(proof["owner_policy"], request, ledger_path, now=now)
     validate_retained_rows(connection, control, control["snapshot"]["policy_id"])
     if request["protocol"] == "iqs.refresh_request/1.5.0":
-        from .quick_scan_owner_budget_continuation_v15 import assert_independent
-
-        assert_independent(
+        continuation_v15.assert_independent(
             connection, control, confirmation_id=proof["confirmation"]["confirmation_id"]
         )
     qmap = {q["id"]: q for bundle in bundles.values() for q in bundle["manifest"]["questions"]}
@@ -468,9 +454,7 @@ def register_cells(connection, proof, items, specifications, bundles, *, ledger_
     if len(itemmap) != len(items) or len(specmap) != len(specifications):
         raise ValueError("owner_exposure_single_subject_action_required")
     if request["protocol"] == "iqs.refresh_request/1.5.0":
-        from .quick_scan_owner_budget_continuation_v15 import validate_original_bindings
-
-        validate_original_bindings(control["cells"][0], qmap, bundles)
+        continuation_v15.validate_original_bindings(control["cells"][0], qmap, bundles)
     covered = set()
     for cell in control["cells"]:
         members = []
@@ -665,9 +649,7 @@ def assert_research_task(owner, task, *, store, search_service):
         now=store.now(),
     )
     if snapshot.proof["request"]["protocol"] == "iqs.refresh_request/1.5.0":
-        from .quick_scan_owner_budget_continuation_v15 import assert_profile_task
-
-        assert_profile_task(control["cells"][0], task)
+        continuation_v15.assert_profile_task(control["cells"][0], task)
     cells = control["cells"]
     no_search = digest(NO_EXTERNAL_SEARCH_POLICY)
     hashes = {c["controls"]["search_policy_sha256"] for c in cells}

@@ -13,6 +13,10 @@ from src.storage.budget_ledger_repo import validate_original_decision_policy
 from src.storage.work_decision_evidence_repo import SQLiteWorkDecisionEvidenceSource
 
 from .quick_scan_result_outbox import canonical_sha256
+from .quick_scan_saved_publication_inspect import (
+    derive_publication_inspection,
+    inspect_publication,
+)
 
 RESOLUTION_INTENT = {
     "kind",
@@ -95,8 +99,6 @@ def inspect_work_decision(
     if request.get("kind") == "publish_saved_research":
         if comparison_target is not None or saved_research_task is None:
             raise ValueError("saved_research_fixed_task_required")
-        from .quick_scan_saved_research_publication import inspect_publication
-
         return inspect_publication(
             path,
             request,
@@ -122,8 +124,6 @@ def derive_work_decision(
     if intent.get("kind") == "publish_saved_research":
         if set(intent) != {"kind", "sdk_id", "idempotency_key"} or saved_research_task is None:
             raise ValueError("saved_research_exact_intent_required")
-        from .quick_scan_saved_research_publication import derive_publication_inspection
-
         return derive_publication_inspection(
             path,
             intent,

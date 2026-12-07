@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Callable, Sequence, cast
 
 from src.storage.sqlite_engine import open_owned_read_connection
+from src.storage.work_ledger_queries import ReadOnlyWorkView
 
 
 class OwnerStateWriteView:
@@ -45,6 +46,10 @@ class FeedbackRepository:
     # ------------------------------------------------------------------
     # Native ledger fact projections (read-only owner snapshot connection)
     # ------------------------------------------------------------------
+
+    def open_read_only_work_view(self, ledger_path: Path) -> ReadOnlyWorkView:
+        """Open a read-only work ledger view through the storage boundary."""
+        return ReadOnlyWorkView(ledger_path)
 
     def ledger_user_version(self, connection) -> int:
         """Read the ledger schema version visible in this snapshot."""

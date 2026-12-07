@@ -20,6 +20,10 @@ from src.interfaces.quick_scan_work_values import (
     Lease,
     LeaseFencedError,
     WorkConflictError,
+    quick_scan_receipt_sha256,
+    sanitize_transport_receipt,
+    validate_safe_identifier,
+    validate_sha256,
 )
 from src.storage.native_send_admission_repo import (
     guard_owner_refresh_send,
@@ -121,9 +125,6 @@ def prepare(
     search_mode="native_search",
     repo: QuestionPackStoragePort | None = None,
 ):
-    from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
-    from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
-
     storage = question_pack_storage() if repo is None else repo
     if search_mode != "native_search":
         raise ValueError(
@@ -139,7 +140,7 @@ def prepare(
             or not isinstance(member["lease"], Lease)
         ):
             raise ValueError("question pack member requires exact work_item_id and Lease")
-        ids.append(_safe(member["work_item_id"], "work_item_id"))
+        ids.append(validate_safe_identifier(member["work_item_id"], "work_item_id"))
     if len(set(ids)) != len(ids):
         raise ValueError("duplicate question pack work item")
     for key, value in (
@@ -148,13 +149,13 @@ def prepare(
         ("model_requested", model_requested),
         ("execution_attempt_id", execution_attempt_id),
     ):
-        _safe(value, key)
+        validate_safe_identifier(value, key)
     for key, value in (
         ("prompt_sha256", prompt_sha256),
         ("provider_prompt_sha256", provider_prompt_sha256),
         ("request_payload_sha256", request_payload_sha256),
     ):
-        _sha256(value, key)
+        validate_sha256(value, key)
     resolution = normalize_model_resolution(model_resolution)
     pack_id = "PACK_" + uuid.uuid4().hex
     with _operation(store, pack_id) as connection:
@@ -301,13 +302,6 @@ def record(
     cost_source_ref=None,
     repo: QuestionPackStoragePort | None = None,
 ):
-    from src.interfaces.quick_scan_work_values import (
-        quick_scan_receipt_sha256,
-    )
-    from src.interfaces.quick_scan_work_values import (
-        sanitize_transport_receipt as _sanitized_receipt,
-    )
-
     storage = question_pack_storage() if repo is None else repo
     with _operation(store, pack_id) as connection:
         pack = storage.read_pack(connection, pack_id)
@@ -315,7 +309,7 @@ def record(
             raise WorkConflictError("question pack has no unresolved send intent")
         if not isinstance(execution_receipt, dict):
             raise ValueError("question pack requires original physical provider receipt")
-        receipt = _sanitized_receipt(execution_receipt)
+        receipt = sanitize_transport_receipt(execution_receipt)
         if (
             any(
                 receipt.get(k) != pack[v]
@@ -412,10 +406,8 @@ def record(
 
 
 def get(store, pack_id, *, repo: QuestionPackStoragePort | None = None):
-    from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
-
     storage = question_pack_storage() if repo is None else repo
-    _safe(pack_id, "pack_id")
+    validate_safe_identifier(pack_id, "pack_id")
     return storage.run_read_transaction(
         store, lambda connection: storage.read_pack(connection, pack_id)
     )

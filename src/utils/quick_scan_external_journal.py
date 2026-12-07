@@ -74,6 +74,7 @@ from src.storage.uncertain_budget_repo import (
 )
 from src.storage.work_schema_external import DDL_V9_ADDITIONS as DDL_V9_ADDITIONS
 from src.storage.work_schema_external import DDL_V10_ADDITIONS as DDL_V10_ADDITIONS
+from src.utils.quick_scan_external_continuation import validate_context
 from src.utils.quick_scan_external_read import build_external_question_context
 
 if TYPE_CHECKING:
@@ -119,8 +120,6 @@ def read_record(
         raise ValueError("external operation context hash mismatch")
     validate_external_plan(context["plan"])
     if "research_task" in context:
-        from src.utils.quick_scan_external_continuation import validate_context
-
         # Admission is the continuation owner's rule, so it resolves that
         # owner's own repository; this journal holds no continuation port.
         validate_context(
@@ -256,8 +255,6 @@ def build_external_request_context(
         now=store.now,
     )
     if independent_task is not None:
-        from src.utils.quick_scan_external_continuation import validate_context
-
         context["research_task"] = normalize_independent_task(independent_task)
         # The same deliberate fallback as ``read_record``.
         validate_context(

@@ -13,15 +13,40 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
-
-from jsonschema import Draft202012Validator, FormatChecker, ValidationError
-from referencing import Registry, Resource
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from src.core.models import SUCCESSFUL_ANSWER_STATUSES
+from src.interfaces.quick_scan_work_values import (
+    canonical_source_urls,
+    quick_scan_receipt_sha256,
+    sensitive_query_parameter,
+)
 from src.interfaces.visible_answer_json import load_visible_answer_json
 
 from .quick_scan_metric_coordinates import validate_metric_coordinates
 from .quick_scan_result_outbox import canonical_sha256, strict_json_loads
+from .quick_scan_subject_context import CONTEXT_SCHEMA as SUBJECT_CONTEXT_SCHEMA
+from .quick_scan_subject_context import QUESTION_SCHEMA as SUBJECT_QUESTION_SCHEMA
+from .quick_scan_subject_context import validate_subject_binding
+
+try:
+    from jsonschema import Draft202012Validator as _ImportedDraft202012Validator
+    from jsonschema import FormatChecker as _ImportedFormatChecker
+    from jsonschema import ValidationError as _ImportedJsonSchemaValidationError
+    from referencing import Registry as _ImportedRegistry
+    from referencing import Resource as _ImportedResource
+
+    _Draft202012Validator: Any = _ImportedDraft202012Validator
+    _FormatChecker: Any = _ImportedFormatChecker
+    _JsonSchemaValidationError: type[Exception] | None = _ImportedJsonSchemaValidationError
+    _Registry: Any = _ImportedRegistry
+    _Resource: Any = _ImportedResource
+except ModuleNotFoundError:
+    _Draft202012Validator = None
+    _FormatChecker = None
+    _JsonSchemaValidationError = None
+    _Registry = None
+    _Resource = None
 
 CONTEXT_SCHEMA = "stockqa.quick_scan_observation_context/1.0.0"
 QUESTION_CONTEXT_SCHEMA = "stockqa.quick_scan_question_context/1.0.0"
@@ -44,10 +69,7 @@ _BOUND_FIELDS = (_CONTEXT_FIELDS - {"questions"}) | {
 
 
 def _subject_version(context, *, bound=False):
-    from .quick_scan_subject_context import CONTEXT_SCHEMA as V2
-    from .quick_scan_subject_context import QUESTION_SCHEMA as Q2
-
-    return context.get("schema") == (Q2 if bound else V2)
+    return context.get("schema") == (SUBJECT_QUESTION_SCHEMA if bound else SUBJECT_CONTEXT_SCHEMA)
 
 
 def _visible_answer_schema(schema):
@@ -116,9 +138,11 @@ def _resources(version="1.1.0"):
     observation = strict_json_loads((root / observation_name).read_text(encoding="utf-8"))
     answer = strict_json_loads((root / answer_name).read_text(encoding="utf-8"))
     metrics = strict_json_loads((root / metrics_name).read_text(encoding="utf-8"))
-    registry = Registry().with_resources(
+    if _Registry is None or _Resource is None:
+        raise ModuleNotFoundError("referencing is required for observation schema validation")
+    registry = _Registry().with_resources(
         [
-            (schema["$id"], Resource.from_contents(schema))
+            (schema["$id"], _Resource.from_contents(schema))
             for schema in (observation, _visible_answer_schema(answer))
         ]
     )
@@ -132,12 +156,18 @@ def _hash(value, label):
 
 
 def _validate(value, schema, registry):
+    if (
+        _Draft202012Validator is None
+        or _FormatChecker is None
+        or _JsonSchemaValidationError is None
+    ):
+        raise ModuleNotFoundError("jsonschema is required for observation schema validation")
     try:
-        Draft202012Validator(schema, registry=registry, format_checker=FormatChecker()).validate(
+        _Draft202012Validator(schema, registry=registry, format_checker=_FormatChecker()).validate(
             value
         )
         canonical_sha256(value)  # finite JSON only
-    except (ValidationError, TypeError) as error:
+    except (_JsonSchemaValidationError, TypeError) as error:
         raise ValueError("value differs from the frozen standard schema") from error
 
 
@@ -243,8 +273,6 @@ def _check_context_document_fields(context: dict[str, Any]) -> None:
         if question["metadata"]["question_id"] != qid:
             raise ValueError("question map ID differs from metadata")
         if _subject_version(context):
-            from .quick_scan_subject_context import validate_subject_binding
-
             validate_subject_binding(question["subject_binding"], question["metadata"])
 
 
@@ -489,8 +517,6 @@ def bind_context_to_work_item(
     bound = {key: value for key, value in context.items() if key != "questions"}
     bound.update(selected)
     if _subject_version(context):
-        from .quick_scan_subject_context import validate_subject_binding
-
         if type(work_item.get("identity_revision")) is not int:
             raise ValueError("subject context requires durable identity revision")
         validate_subject_binding(
@@ -553,22 +579,13 @@ def split_standard_answer_transport(description: str) -> tuple[str, dict[str, An
 
 def _evidence_url_identity(url: str) -> str:
     """Use the receipt's URL identity without laundering stripped credentials."""
-    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-
-    from src.interfaces.quick_scan_work_values import (
-        canonical_source_urls as _canonical_source_urls,
-    )
-    from src.interfaces.quick_scan_work_values import (
-        sensitive_query_parameter as _sensitive_query_parameter,
-    )
-
     try:
         query = urlsplit(url).query
         if any(
-            _sensitive_query_parameter(key) for key, _ in parse_qsl(query, keep_blank_values=True)
+            sensitive_query_parameter(key) for key, _ in parse_qsl(query, keep_blank_values=True)
         ):
             raise ValueError("sensitive evidence source URL")
-        canonical = _canonical_source_urls([url])[0]
+        canonical = canonical_source_urls([url])[0]
         parts = urlsplit(canonical)
         # Only a complete fixed article path makes these known referral fields
         # irrelevant to resource selection. All other query keys stay intact.
@@ -738,8 +755,6 @@ def _vendor_receipt_execution(checkpoint: dict, response: dict | None) -> dict:
     it again inside its sealing transaction. Hash consistency alone does not
     authenticate an arbitrary caller's record or grant owner/financial status.
     """
-    from src.interfaces.quick_scan_work_values import quick_scan_receipt_sha256
-
     if not isinstance(response, dict) or not isinstance(response.get("receipt"), dict):
         raise ValueError("vendor identity profile requires the durable response")
     provenance = checkpoint["provenance"]
@@ -818,8 +833,6 @@ def build_observation(
     metadata = context["metadata"]
     _metadata(metadata)
     if _subject_version(context, bound=True):
-        from .quick_scan_subject_context import validate_subject_binding
-
         if type(checkpoint_payload.get("work", {}).get("identity_revision")) is not int:
             raise ValueError("subject context requires checkpoint identity revision")
         validate_subject_binding(

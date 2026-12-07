@@ -14,6 +14,7 @@ from src.config.config_manager import ConfigManager
 from src.config.config_provider import ConfigProvider
 from src.config.json_config_manager import JSONConfigManager
 from src.config.settings import DEFAULT_MAX_RETRIES, DEFAULT_RETRY_DELAY
+from src.core.models import Answer, QAResult, Question
 from src.core.qa_engine import QAEngine
 from src.providers.llm_provider import LLMProvider
 from src.services.answer_generator import AnswerGenerator
@@ -293,8 +294,6 @@ def merge_existing_answers(
     Returns:
         合并后的批处理结果
     """
-    from src.core.models import Answer, QAResult, Question
-
     for question_text, answer_data in existing_answers.items():
         question = Question(text=question_text)
         answer = Answer(text=answer_data.get("description", ""), score=answer_data.get("score"))

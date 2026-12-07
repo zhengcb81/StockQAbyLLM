@@ -5,6 +5,7 @@
 提供基础模式的运行逻辑，不依赖LLM API。
 """
 
+import argparse
 import logging
 import sys
 from typing import Optional
@@ -18,6 +19,7 @@ if __name__ == "__main__":
 
 
 from src.config.config_manager import ConfigManager
+from src.config.settings import DEFAULT_CONFIG_FILE
 from src.core.exceptions import StockQAError
 from src.core.qa_engine import QAEngine
 from src.services.answer_generator import AnswerGenerator
@@ -117,10 +119,6 @@ def main() -> int:
     Returns:
         退出码（0 表示成功，1 表示失败）
     """
-    import argparse
-
-    from src.config.settings import DEFAULT_CONFIG_FILE
-
     parser = ObservedArgumentParser(
         description="StockQAbyLLM - 基础模式", formatter_class=argparse.RawDescriptionHelpFormatter
     )

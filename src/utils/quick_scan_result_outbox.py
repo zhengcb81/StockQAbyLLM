@@ -16,6 +16,8 @@ import re
 from datetime import datetime
 from typing import Any
 
+from src.interfaces.json_fields import reject_duplicate_json_keys
+
 OUTBOX_SCHEMA = "quick-scan-result-outbox"
 OUTBOX_SCHEMA_VERSION = 1
 ACK_SCHEMA_VERSION = "1.0.0"
@@ -88,7 +90,6 @@ def strict_json_loads(text: str | bytes | bytearray) -> Any:
     authority-loader and standard-answer-body entries must never silently take
     the last value of an ambiguous key or a non-finite number.
     """
-    from src.interfaces.json_fields import reject_duplicate_json_keys
 
     def _reject_constant(value: str) -> None:
         raise ValueError(f"non-finite JSON number is not allowed: {value}")

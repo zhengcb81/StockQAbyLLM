@@ -11,12 +11,14 @@ from src.interfaces.quick_scan_owner_refresh import (
     QUICK_SCAN_OWNER_REFRESH_RUNTIME_PORT_PROTOCOL,
     OwnerRefreshInputPort,
     OwnerRefreshRecoveryPort,
+    OwnerRefreshResultPort,
     OwnerRefreshRoutingPort,
     OwnerRefreshRuntimeProjection,
     OwnerRefreshSnapshot,
     QuickScanOwnerRefreshPort,
     QuickScanOwnerRefreshRuntimePort,
 )
+from src.utils.quick_scan_result_outbox import canonical_sha256
 
 PUBLIC_API_PROTOCOL = "stockqa.quick_scan_owner_refresh_public_api/1.2.0"
 
@@ -31,6 +33,8 @@ def adapt_owner_refresh(owner):
 
 
 def is_owner_refresh_port(value) -> bool:
+    if not isinstance(value, QuickScanOwnerRefreshPort):
+        return False
     return bool(_implementation().is_owner_refresh_port(value))
 
 
@@ -49,8 +53,6 @@ def _runtime_projection_from_snapshot(
     snapshot: OwnerRefreshSnapshot,
 ) -> OwnerRefreshRuntimeProjection:
     """Adapt an older public facade's detached snapshot to the additive DTO."""
-    from src.utils.quick_scan_result_outbox import canonical_sha256
-
     proof = snapshot.proof or {}
     request = proof.get("request", {}) if isinstance(proof, dict) else {}
     protocol = request.get("protocol") if isinstance(request, dict) else None
@@ -167,6 +169,7 @@ __all__ = [
     "OwnerRefreshSnapshot",
     "OwnerRefreshInputPort",
     "OwnerRefreshRecoveryPort",
+    "OwnerRefreshResultPort",
     "OwnerRefreshRoutingPort",
     "OwnerRefreshRuntimeProjection",
     "QuickScanOwnerRefreshRuntimePort",

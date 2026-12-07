@@ -9,7 +9,7 @@ import json
 import sqlite3
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from src.utils._quick_scan_owner_io import deny_network, read_request
 from src.utils.logger import (
@@ -18,9 +18,8 @@ from src.utils.logger import (
     observed_command,
     record_execution_failure,
 )
-
-if TYPE_CHECKING:
-    from src.utils.quick_scan_work_store import QuickScanWorkStore
+from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
+from src.utils.quick_scan_work_store import LeaseFencedError, QuickScanWorkStore
 
 REQUEST_PROTOCOL = "stockqa.delivery_control_request/1.0.0"
 RESPONSE_PROTOCOL = "stockqa.delivery_control_response/1.0.0"
@@ -31,8 +30,6 @@ _FIELDS = {
 
 
 def _acknowledge(store: "QuickScanWorkStore", mapping, acks) -> dict[str, Any]:
-    from src.utils.quick_scan_work_store import LeaseFencedError
-
     rows = []
     present = set()
     for ack in acks:
@@ -130,9 +127,6 @@ def main(argv: list[str] | None = None) -> int:
                 payload["source_ref"], str
             ):
                 raise ValueError("original_consumer_binding_invalid")
-
-        from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
-        from src.utils.quick_scan_work_store import QuickScanWorkStore
 
         # Apply the same owner path checks as the read command before opening a writer.
         existing = ReadOnlyWorkView(args.ledger)

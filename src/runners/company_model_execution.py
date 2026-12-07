@@ -24,13 +24,9 @@ from src.interfaces.dispatch_context import (
     DispatchContext,
     PromptPolicyContext,
 )
-from src.providers import llm_client
+from src.interfaces.search_controls import resolve_search_endpoint
 from src.runners.company_run_request import CompanyRunCoordinates, CompanyRunRequest
-from src.utils import (
-    quick_scan_owner_refresh,
-    quick_scan_question_manifest,
-    quick_scan_shared_routes,
-)
+from src.utils import quick_scan_question_manifest
 from src.utils.quick_scan_owner_refresh_api import owner_routing_policy
 
 if TYPE_CHECKING:
@@ -159,6 +155,7 @@ def bind_company_run_lifecycle(
     result_proof_port_for_store: Callable[[Any], "QuickScanResultProofPort"],
     open_work_store: Callable[[Path], "QuickScanWorkStore"],
     make_lifecycle: Callable[..., Any],
+    prepare_owner_refresh: Optional[Callable[..., Any]] = None,
 ) -> tuple[
     Optional[Any], Optional["QuickScanOwnerRefreshPort"], Optional["QuickScanResultProofPort"]
 ]:
@@ -225,7 +222,7 @@ def bind_company_run_lifecycle(
         provider_config = llm_config.get_provider_config(coordinates.budget_route["provider"])
         if provider_config is None:
             raise ValueError("owner_refresh_provider_config_missing")
-        _, refresh_provider, _ = llm_client.resolve_search_endpoint(
+        _, refresh_provider, _ = resolve_search_endpoint(
             provider_config["base_url"],
             coordinates.budget_route["model_requested"],
             coordinates.budget_route["provider"],
@@ -240,10 +237,11 @@ def bind_company_run_lifecycle(
             validate_owner_refresh_session(evidence.approved_session)
             owner_session = evidence.approved_session
         else:
+            if prepare_owner_refresh is None:
+                raise RuntimeError("owner refresh client factory is not bound")
             owner_session = adapt_owner_refresh(
-                quick_scan_owner_refresh.OwnerRefreshClient(
-                    Path(request.owner_refresh_config)
-                ).prepare(
+                prepare_owner_refresh(
+                    Path(request.owner_refresh_config),
                     manifest,
                     work_store,
                     identity=request.identity_payload,
@@ -362,6 +360,7 @@ def execute_company_model_dispatch(
     execution: CompanyModelExecution,
     *,
     configure_budget_binding: Optional[Callable[..., BudgetBinding]] = None,
+    run_ordered_company_scan: Optional[Callable[..., Any]] = None,
 ) -> "QABatchResult":
     """Run the bound dispatch exactly once and return its batch result."""
     prompt = PromptPolicyContext(complete_standard_transport=bool(execution.complete_transport))
@@ -391,7 +390,9 @@ def execute_company_model_dispatch(
         or not execution.quick_scan_policy["configured"]
     ):
         raise ValueError("shared_company_original_configured_owner_required")
-    quick_scan_shared_routes.run_ordered_company_scan(
+    if run_ordered_company_scan is None:
+        raise RuntimeError("ordered company scan dispatcher is not bound")
+    run_ordered_company_scan(
         execution.work_lifecycle,
         [
             (route, provider.client if provider is not None else None)

@@ -11,8 +11,28 @@ import inspect
 import json
 from typing import Any
 
-from src.utils import quick_scan_company_context
+from src.core.models import Answer
+from src.providers.llm_research_client import ResearchChatSession
+from src.utils import (
+    quick_scan_company_context,
+    quick_scan_owner_refresh_api,
+    quick_scan_owner_research,
+)
 from src.utils.quick_scan_component_api import company_agent_public_api
+from src.utils.quick_scan_delivery_seal import get_matching_sealed_delivery
+from src.utils.quick_scan_observation_context import (
+    frozen_question_contract,
+    split_standard_answer_transport,
+    validate_standard_answer,
+)
+from src.utils.quick_scan_research_intent import (
+    api_research_intent_is_endpoint_profile_id as is_profile_id,
+)
+from src.utils.quick_scan_result_outbox import canonical_sha256
+from src.utils.quick_scan_work_store import LeaseFencedError, WorkConflictError
+from src.utils.quick_scan_work_transport import (
+    project_quick_scan_answer_sources,
+)
 
 COMPANY_SCAN_RUNTIME_PORT_PROTOCOL = "stockqa.company_scan_runtime_port/2.3.0"
 RUNTIME_SERVICES_PROTOCOL = "iqs.agent-runtime-services/1.0.0"
@@ -47,9 +67,7 @@ class _RuntimeSessionHandle:
 
 
 def is_admitted_research_service(services):
-    from src.utils.quick_scan_owner_research import OwnerResearchServices
-
-    return isinstance(services, OwnerResearchServices)
+    return isinstance(services, quick_scan_owner_research.OwnerResearchServices)
 
 
 def _service_task_contract(services):
@@ -103,8 +121,6 @@ class CompanyResearchRuntime:
 
     def describe(self):
         services = self.__services
-        from src.providers.llm_research_client import ResearchChatSession
-
         step_parameters = inspect.signature(ResearchChatSession.step).parameters
         return {
             "protocol": RUNTIME_SERVICES_PROTOCOL,
@@ -130,10 +146,6 @@ class CompanyResearchRuntime:
         value = operation()
         if value is None:
             return None
-        from src.utils.quick_scan_research_intent import (
-            api_research_intent_is_endpoint_profile_id as is_profile_id,
-        )
-
         if not is_profile_id(value):
             raise ValueError("runtime_endpoint_profile_invalid")
         return value
@@ -160,8 +172,6 @@ class CompanyResearchRuntime:
         }.issubset(session_spec):
             raise ValueError("runtime_session_spec_invalid")
         services = self.__services
-        from src.providers.llm_research_client import ResearchChatSession
-
         client = services.client_for(copy.deepcopy(envelope))
         options = copy.deepcopy(session_spec)
         session = ResearchChatSession(
@@ -255,9 +265,9 @@ class CompanyResearchRuntime:
         """Resolve the semantic package using this task's registered owner."""
         services = self.__services
         context = self.original_scan_context().observation_context
-        from src.utils.quick_scan_owner_refresh_api import original_semantic_resources
-
-        return copy.deepcopy(original_semantic_resources(services.owner, context))
+        return copy.deepcopy(
+            quick_scan_owner_refresh_api.original_semantic_resources(services.owner, context)
+        )
 
     def pack_group_key(self, question_id):
         services = self.__services
@@ -303,11 +313,6 @@ class CompanyResearchRuntime:
         )
 
     def answer_source_context(self, question_id, reference, context):
-        from src.utils.quick_scan_result_outbox import canonical_sha256
-        from src.utils.quick_scan_work_transport import (
-            project_quick_scan_answer_sources,
-        )
-
         services = self.__services
         inspected = services.inspect_attempt(reference)
         if (
@@ -344,8 +349,6 @@ class CompanyResearchRuntime:
         projection = project_quick_scan_answer_sources(
             execution, work_store=services.store, work_item_id=work_id
         )
-        from src.utils.quick_scan_observation_context import frozen_question_contract
-
         question_context = context["questions"][question_id]
         verified_search = projection.get("search_status") == "executed" and bool(
             projection.get("search_source_urls")
@@ -361,12 +364,6 @@ class CompanyResearchRuntime:
 
     @staticmethod
     def validate_answer_transport(answer, question_id, sources):
-        from src.core.models import Answer
-        from src.utils.quick_scan_observation_context import (
-            split_standard_answer_transport,
-            validate_standard_answer,
-        )
-
         raw = json.dumps(answer, ensure_ascii=False)
         if sources["verified_search"]:
             # Match the native checkpoint's exact status and score types.
@@ -409,8 +406,6 @@ class CompanyResearchRuntime:
         }
 
     def publish_answer(self, question_id, answer, reference, *, checkpoint_exists):
-        from src.utils.quick_scan_work_store import LeaseFencedError, WorkConflictError
-
         services = self.__services
         stage = "restore"
         try:
@@ -423,8 +418,6 @@ class CompanyResearchRuntime:
         return None
 
     def delivery(self, work_id):
-        from src.utils.quick_scan_delivery_seal import get_matching_sealed_delivery
-
         services = self.__services
         saved = services.store.get_result_delivery(work_id)
         matching = get_matching_sealed_delivery(

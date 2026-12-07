@@ -12,19 +12,26 @@ import copy
 import hashlib
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol, cast
 
+from src.core.models import Answer, QABatchResult, QAResult
+from src.storage.owner_refresh_binding_repo import ordered_targets
 from src.storage.refresh_owner_wire import OwnerRefreshRejected as OwnerRefreshRejected
 from src.storage.refresh_owner_wire import read_owner_response
+from src.storage.subject_dispatch_repo import validate_receipt
+from src.utils import quick_scan_subject_owner
 from src.utils.logger import get_package_logger, log_native_refusal
+from src.utils.quick_scan_observation_context import validate_context_document
 from src.utils.quick_scan_owner_process_env import (
     consent_subprocess_env,
     route_subprocess_env,
     run_owner_subprocess,
 )
 from src.utils.quick_scan_result_outbox import canonical_sha256
+from src.utils.quick_scan_subject_context import CONTEXT_SCHEMA
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 
 _logger = get_package_logger(__name__)
@@ -142,9 +149,9 @@ class OwnerRefreshClient:
         )
 
     def register_subject_dispatch(self, current: dict, request: dict) -> dict:
-        from src.utils.quick_scan_subject_owner import register
-
-        return register(self.config, current, request, process_env=self._process_env)
+        return quick_scan_subject_owner.register(
+            self.config, current, request, process_env=self._process_env
+        )
 
     def _call(self, operation: str, extra: list[str]) -> dict:
         c = self.config
@@ -248,10 +255,6 @@ class OwnerRefreshClient:
         if cache_clock not in {"information_as_of", "successful_scan"}:
             raise OwnerRefreshRejected("owner_refresh_cache_clock_invalid")
         if ordered_route_targets is not None:
-            from .quick_scan_owner_refresh_journal import (
-                api_owner_refresh_journal_ordered_targets as ordered_targets,
-            )
-
             ordered_route_targets = ordered_targets(
                 ordered_route_targets, provider=provider, model=model
             )
@@ -292,11 +295,6 @@ class OwnerRefreshClient:
             raise OwnerRefreshRejected("owner_refresh_current_invalid") from error
         subject_context_active = False
         if observation_context is not None:
-            from src.utils.quick_scan_observation_context import (
-                validate_context_document,
-            )
-            from src.utils.quick_scan_subject_context import CONTEXT_SCHEMA
-
             validate_context_document(
                 observation_context,
                 expected_sha256=canonical_sha256(observation_context),
@@ -691,10 +689,6 @@ class OwnerRefreshSession:
         return item
 
     def reference(self, question):
-        from datetime import datetime
-
-        from src.core.models import Answer, QAResult
-
         qid = question.question_id
         row = self.fields[qid]
         if row["decision"] != "reuse":
@@ -722,10 +716,6 @@ class OwnerRefreshSession:
         )
         if self.observation_context is not None:
             try:
-                from datetime import timezone
-
-                from src.utils.quick_scan_subject_journal import validate_receipt
-
                 descriptor = original["reuse_subject_binding"]
                 sidecar = descriptor["binding"]
                 pre = descriptor["dispatch_receipt"]
@@ -835,8 +825,6 @@ class OwnerRefreshSession:
         }
         if answer["status"] not in {"scored", "answered", "not_applicable"}:
             raise OwnerRefreshRejected("owner_refresh_reference_status_unsupported")
-        from datetime import timedelta, timezone
-
         observed = datetime.fromisoformat(payload["observed_at"].replace("Z", "+00:00"))
         if self.plan.get("cache_clock", "information_as_of") == "successful_scan":
             try:
@@ -922,8 +910,6 @@ class _RefreshResultSource(Protocol):
 
 def build_refresh_result(batch, session: _RefreshResultSource, quick_scan_context: dict) -> dict:
     """Do not repackage an old answer as a current-manifest provider response."""
-    from src.core.models import QABatchResult
-
     references = {}
     dispatch = QABatchResult(total_questions=0)
     for result in batch.results:
