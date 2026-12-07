@@ -18,10 +18,10 @@ from src.utils import quick_scan_work_store as store
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
 
-#: Modules that own a raw SQLite connection or an owner transaction seam.
+#: Modules that own a raw SQLite connection or drive the owner store's
+#: transaction/connection seam directly. A consumer that leases the seam through
+#: a declared storage port (``repo.owner_transaction(store)``) is not listed.
 STORE_SQL_ADAPTERS = {
-    "utils/quick_scan_external_continuation.py",
-    "utils/quick_scan_external_journal.py",
     "utils/quick_scan_owner_research.py",
     "utils/quick_scan_question_pack_journal.py",
     "utils/quick_scan_refresh_admission.py",

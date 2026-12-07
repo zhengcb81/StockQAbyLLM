@@ -81,6 +81,8 @@
     "src/runner_entries.py:LLM_RUNNER": "b75c49d106b2498a2d2c5cb9ed2714f25187af3cfeafffd4974fff1372e633fb",
     "src/storage/c06_observation_repo.py:_COMPACT_OBSERVATION_FIELDS": "033dd4aa9f685c711639ce74dc34c5a18411992a711260369d137cd19a09a430",
     "src/storage/delivery_outbox_repo.py:_DELIVERY_NOT_SENT_REASONS": "03a61d7d88af69e260a2cd465b2d4fddebab0c4b09344649b09d331b3e7a800d",
+    "src/storage/external_continuation_repo.py:_REPOSITORY": "3d79d68997be59c38f082e6a62923d598f21ee0a8ec42efe3b6d41402aa3f1ae",
+    "src/storage/external_search_repo.py:_REPOSITORY": "238222c3877d710a89a419cc5d1ccc17842a25b23cfa526698df5e2cbdd96ee8",
     "src/storage/feedback_repo.py:_FEEDBACK_REPOSITORY": "4769112e7ce1407fa7eecc884bb7757ea7b15aeb8ed270ea56110b41d7056af9",
     "src/storage/owner_refresh_binding_repo.py:_KEYS": "caa12b456a3810a51b514f015457fd3368f16b3ddd78b4c6e488f6047b04a705",
     "src/storage/question_pack_repo.py:COMMON_MEMBER_FIELDS": "435d813fd16ba592a4738f4223eda1b255d5a3088af82ab7655e7d552151356c",
@@ -1201,18 +1203,6 @@
       "signal": "deferred-import:src.utils.quick_scan_subject_journal"
     },
     {
-      "count": 13,
-      "path": "src/utils/quick_scan_external_continuation.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 22,
-      "path": "src/utils/quick_scan_external_journal.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
       "count": 1,
       "path": "src/utils/quick_scan_owner_budget_continuation.py",
       "rule": "AT-07",
@@ -1273,7 +1263,7 @@
       "signal": "literal-sql-outside-owner"
     }
   ],
-  "internal_import_edges": 915,
+  "internal_import_edges": 921,
   "schema": "s6-static-baseline/2",
   "source_files": [
     "main.py",
@@ -1367,9 +1357,11 @@
     "src/storage/delivery_outbox_repo.py",
     "src/storage/delivery_preparation_repo.py",
     "src/storage/execution_evidence_repo.py",
+    "src/storage/external_continuation_repo.py",
     "src/storage/external_journal_reads.py",
     "src/storage/external_request_repo.py",
     "src/storage/external_search_receipt_repo.py",
+    "src/storage/external_search_repo.py",
     "src/storage/feedback_repo.py",
     "src/storage/identity_snapshot.py",
     "src/storage/mcp_stage_repo.py",

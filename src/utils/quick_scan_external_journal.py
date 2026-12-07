@@ -47,19 +47,17 @@ from src.interfaces.quick_scan_work_values import (
     validate_transport_text,
 )
 from src.interfaces.sqlite_reader import SQLiteReadConnection
-from src.storage.attempt_repo import response_record
 from src.storage.budget_journal import (
     current_budget_route,
     ensure_policy,
     record_outcome,
 )
-from src.storage.external_journal_reads import (
-    operation_by_id,
-    operation_for_request,
-    use_by_attempt,
-)
 from src.storage.external_request_repo import (
     build_external_request_context as read_external_request_context,
+)
+from src.storage.external_search_repo import (
+    ExternalSearchPort,
+    external_search_repository,
 )
 from src.storage.mcp_stage_repo import (
     assert_no_pending_control,
@@ -68,7 +66,6 @@ from src.storage.mcp_stage_repo import (
     read_search_binding,
 )
 from src.storage.prepaid_quota_repo import (
-    projection,
     record_tx,
     reserve_tx,
 )
@@ -84,6 +81,10 @@ if TYPE_CHECKING:
 
     from src.storage.budget_ledger_repo import BudgetLedgerRepository
     from src.utils.quick_scan_work_store import QuickScanWorkStore
+
+
+def _resolution(repo: ExternalSearchPort | None) -> ExternalSearchPort:
+    return external_search_repository() if repo is None else repo
 
 
 def _corpus_key(context: dict) -> str:
@@ -106,7 +107,10 @@ def _corpus_key(context: dict) -> str:
     )
 
 
-def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
+def read_record(
+    connection: SQLiteReadConnection, row: "sqlite3.Row", *, repo: ExternalSearchPort | None = None
+) -> dict:
+    repo = _resolution(repo)
     context = strict_search_json(row["context_json"])
     if (
         canonical_external_json(context) != row["context_json"]
@@ -117,8 +121,13 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     if "research_task" in context:
         from src.utils.quick_scan_external_continuation import validate_context
 
+        # Admission is the continuation owner's rule, so it resolves that
+        # owner's own repository; this journal holds no continuation port.
         validate_context(
-            connection, context, context["research_task"], existing_operation_id=row["operation_id"]
+            connection,
+            context,
+            context["research_task"],
+            existing_operation_id=row["operation_id"],
         )
     route = context["route"]
     if route["endpoint"] != ENDPOINTS.get(route["provider"]):
@@ -132,13 +141,8 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         "budget_attempt_id"
     ] != "DISPATCH_" + digest_external_json({"external_operation": row["operation_id"]}):
         raise ValueError("external operation identity mismatch")
-    work = connection.execute(
-        "SELECT * FROM work_item WHERE work_item_id=?", (row["work_item_id"],)
-    ).fetchone()
-    budget = connection.execute(
-        "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id=?",
-        (row["budget_attempt_id"],),
-    ).fetchone()
+    work = repo.work_item_row(connection, row["work_item_id"])
+    budget = repo.budget_attempt_row(connection, row["budget_attempt_id"])
     if (
         work is None
         or budget is None
@@ -156,13 +160,9 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     mcp = None
     if route["provider"] == "zai_mcp_streamable":
         mcp = read_search_binding(connection, row, context)
-    raw = connection.execute(
-        "SELECT * FROM quick_scan_external_result WHERE operation_id=?", (row["operation_id"],)
-    ).fetchone()
+    raw = repo.result_row(connection, row["operation_id"])
     result = None
-    dispatch = connection.execute(
-        "SELECT * FROM quick_scan_external_dispatch WHERE operation_id=?", (row["operation_id"],)
-    ).fetchone()
+    dispatch = repo.dispatch_row(connection, row["operation_id"])
     if raw is not None:
         receipt = validate_external_receipt(
             strict_search_json(raw["receipt_json"]), context, row["budget_attempt_id"]
@@ -208,7 +208,7 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         "context": context,
         "plan": context["plan"],
         "budget": dict(budget),
-        "quota_accounting": projection(connection, row["budget_attempt_id"]),
+        "quota_accounting": repo.quota_projection(connection, row["budget_attempt_id"]),
         "result": result,
         "dispatch": None if dispatch is None else dict(dispatch),
     }
@@ -217,9 +217,12 @@ def read_record(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
     return record
 
 
-def validate_tables(connection: SQLiteReadConnection) -> None:
-    for row in connection.execute("SELECT * FROM quick_scan_external_operation"):
-        read_record(connection, row)
+def validate_tables(
+    connection: SQLiteReadConnection, *, repo: ExternalSearchPort | None = None
+) -> None:
+    repo = _resolution(repo)
+    for row in repo.iter_operations(connection):
+        read_record(connection, row, repo=repo)
 
 
 def build_external_request_context(
@@ -256,6 +259,7 @@ def build_external_request_context(
         from src.utils.quick_scan_external_continuation import validate_context
 
         context["research_task"] = normalize_independent_task(independent_task)
+        # The same deliberate fallback as ``read_record``.
         validate_context(
             connection,
             context,
@@ -299,24 +303,26 @@ def validate_fetch_parent(store: "QuickScanWorkStore", record: dict) -> dict:
     return cast(dict, entries[0])
 
 
-def assert_scope_resolved(connection: SQLiteReadConnection, context: dict) -> None:
-    for row in connection.execute(
-        "SELECT * FROM quick_scan_external_operation WHERE work_item_id=?",
-        (context["work_item_id"],),
-    ):
-        old = read_record(connection, row)
+def assert_scope_resolved(
+    connection: SQLiteReadConnection,
+    context: dict,
+    *,
+    repo: ExternalSearchPort | None = None,
+) -> None:
+    repo = _resolution(repo)
+    for row in repo.iter_work_operations(connection, context["work_item_id"]):
+        old = read_record(connection, row, repo=repo)
         if external_outcome_pending(old) and same_external_request(old["plan"], context["plan"]):
             raise BudgetAdmissionError.for_rule("external_search_unresolved")
     assert_no_pending_control(connection, context)
     route = context["route"]
-    for row in connection.execute(
-        "SELECT o.* FROM quick_scan_external_operation o JOIN quick_scan_budget_attempt b "
-        "USING(budget_attempt_id) JOIN quick_scan_external_result r USING(operation_id) "
-        "WHERE b.policy_id=? AND b.provider=? AND b.quota_group=? "
-        "AND json_extract(r.receipt_json,'$.usage_status')='exceeds_verified_bound'",
-        (context["budget"]["policy_id"], route["provider"], route["quota_group"]),
+    for row in repo.iter_over_bound_operations(
+        connection,
+        context["budget"]["policy_id"],
+        route["provider"],
+        route["quota_group"],
     ):
-        old = read_record(connection, row)
+        old = read_record(connection, row, repo=repo)
         previous = old["context"]
         observed = old["result"]["receipt"]["usage"]["count"]
         old_terms = previous["budget"].get("external_metering")
@@ -339,7 +345,13 @@ def assert_scope_resolved(connection: SQLiteReadConnection, context: dict) -> No
 
 
 def lookup(
-    store: "QuickScanWorkStore", work_item_id: str, lease: "Lease", *, policy: dict, **request: Any
+    store: "QuickScanWorkStore",
+    work_item_id: str,
+    lease: "Lease",
+    *,
+    policy: dict,
+    repo: ExternalSearchPort | None = None,
+    **request: Any,
 ) -> dict | None:
     """Find the actual durable result before key/health/reservation side effects.
 
@@ -347,13 +359,16 @@ def lookup(
     this is neither a successful-evidence verdict nor permission to send.
     """
     normalized = budget_policy_projection(policy)
-    return operation_for_request(
+    repo = _resolution(repo)
+    return repo.operation_for_request(
         store.path,
         build_context=lambda connection: build_external_request_context(
             store, connection, work_item_id, lease, normalized=normalized, **request
         ),
-        verify_scope=assert_scope_resolved,
-        decode=read_record,
+        verify_scope=lambda connection, context: assert_scope_resolved(
+            connection, context, repo=repo
+        ),
+        decode=lambda connection, row: read_record(connection, row, repo=repo),
     )
 
 
@@ -372,10 +387,12 @@ def begin(
     search_policy_sha256: str,
     endpoint: str,
     independent_task: dict | None = None,
+    repo: ExternalSearchPort | None = None,
 ) -> dict:
     normalized = budget_policy_projection(policy)
     now = store.now()
-    with store.transaction() as connection:
+    repo = _resolution(repo)
+    with repo.owner_transaction(store) as connection:
         context = build_external_request_context(
             store,
             connection,
@@ -392,16 +409,14 @@ def begin(
             independent_task=independent_task,
         )
         cache_key, corpus_key = external_operation_cache_key(context), _corpus_key(context)
-        previous = connection.execute(
-            "SELECT * FROM quick_scan_external_operation WHERE cache_key=?", (cache_key,)
-        ).fetchone()
+        previous = repo.operation_row_by_cache_key(connection, cache_key)
         if previous is not None:
-            record = read_record(connection, previous)
+            record = read_record(connection, previous, repo=repo)
             if can_resume_unsent_external_operation(record, work_item_id, lease):
                 return {**record, "send_required": True, "resumed_unsent_intent": True}
             assert_external_operation_reusable(record, now)
             return {**record, "send_required": False}
-        assert_scope_resolved(connection, context)
+        assert_scope_resolved(connection, context, repo=repo)
         ensure_policy(connection, normalized, now=now)
         current = current_budget_route(connection, normalized, route_id)
         context["budget"].update(
@@ -425,37 +440,41 @@ def begin(
             independent_task=context.get("research_task"),
         )
         reserve_tx(connection, budget_attempt_id, context, "search_tool")
-        connection.execute(
-            "INSERT INTO quick_scan_external_operation (operation_id,cache_key,corpus_key,work_item_id,budget_attempt_id,lease_epoch,lease_token,context_json,context_sha256,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (
-                operation_id,
-                cache_key,
-                corpus_key,
-                work_item_id,
-                budget_attempt_id,
-                lease.lease_epoch,
-                lease.lease_token,
-                canonical_external_json(context),
-                digest_external_json(context),
-                now,
-            ),
+        repo.insert_operation(
+            connection,
+            operation_id=operation_id,
+            cache_key=cache_key,
+            corpus_key=corpus_key,
+            work_item_id=work_item_id,
+            budget_attempt_id=budget_attempt_id,
+            lease_epoch=lease.lease_epoch,
+            lease_token=lease.lease_token,
+            context_json=canonical_external_json(context),
+            context_sha256=digest_external_json(context),
+            created_at=now,
         )
         if provider == "zai_mcp_streamable":
             bind_search(connection, operation_id, context, now=now)
-        row = connection.execute(
-            "SELECT * FROM quick_scan_external_operation WHERE operation_id=?", (operation_id,)
-        ).fetchone()
-        return {**read_record(connection, row), "send_required": True}
+        row = repo.operation_row(connection, operation_id)
+        return {
+            **read_record(connection, cast("sqlite3.Row", row), repo=repo),
+            "send_required": True,
+        }
 
 
-def consume(store: "QuickScanWorkStore", operation_id: str, *, budget_attempt_id: str) -> None:
-    with store.transaction() as connection:
-        row = connection.execute(
-            "SELECT * FROM quick_scan_external_operation WHERE operation_id=?", (operation_id,)
-        ).fetchone()
+def consume(
+    store: "QuickScanWorkStore",
+    operation_id: str,
+    *,
+    budget_attempt_id: str,
+    repo: ExternalSearchPort | None = None,
+) -> None:
+    repo = _resolution(repo)
+    with repo.owner_transaction(store) as connection:
+        row = repo.operation_row(connection, operation_id)
         if row is None:
             raise KeyError("unknown external operation")
-        record = read_record(connection, row)
+        record = read_record(connection, row, repo=repo)
         if (
             record["budget_attempt_id"] != budget_attempt_id
             or record["dispatch"] is not None
@@ -470,20 +489,19 @@ def consume(store: "QuickScanWorkStore", operation_id: str, *, budget_attempt_id
         if record["context"]["route"]["provider"].startswith("deepseek_"):
             # Account-level gate, independent of key/route aliases. Atomic with
             # dispatch: every process using this existing owner shares it.
-            last = connection.execute(
-                "SELECT MAX(d.sent_at) FROM quick_scan_external_dispatch d JOIN quick_scan_external_operation o USING(operation_id) WHERE json_extract(o.context_json,'$.route.provider')=?",
-                (record["context"]["route"]["provider"],),
-            ).fetchone()[0]
+            last = repo.latest_dispatch_sent_at(connection, record["context"]["route"]["provider"])
             if last is not None and store.now() - last < 0.2:
                 raise BudgetAdmissionError.for_rule("deepseek_account_rate_wait")
-        connection.execute(
-            "INSERT INTO quick_scan_external_dispatch (operation_id,sent_at) VALUES (?,?)",
-            (operation_id, store.now()),
-        )
+        repo.insert_dispatch(connection, operation_id, store.now())
 
 
-def get(store: "QuickScanWorkStore", operation_id: str) -> dict:
-    return operation_by_id(store.path, operation_id, read_record)
+def get(
+    store: "QuickScanWorkStore", operation_id: str, *, repo: ExternalSearchPort | None = None
+) -> dict:
+    repo = _resolution(repo)
+    return repo.operation_by_id(
+        store.path, operation_id, lambda connection, row: read_record(connection, row, repo=repo)
+    )
 
 
 def record_result(
@@ -493,6 +511,7 @@ def record_result(
     receipt: dict,
     actual_cost: Any = None,
     cost_source_ref: str | None = None,
+    repo: ExternalSearchPort | None = None,
 ) -> dict:
     micros = (
         None if actual_cost is None else cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
@@ -503,13 +522,12 @@ def record_result(
         raise ValueError("cost reference without an exact cost")
     charge = {"actual_cost_micros": micros, "cost_source_ref": cost_source_ref}
     now = store.now()
-    with store.transaction() as connection:
-        row = connection.execute(
-            "SELECT * FROM quick_scan_external_operation WHERE operation_id=?", (operation_id,)
-        ).fetchone()
+    repo = _resolution(repo)
+    with repo.owner_transaction(store) as connection:
+        row = repo.operation_row(connection, operation_id)
         if row is None:
             raise KeyError("unknown external operation")
-        record = read_record(connection, row)
+        record = read_record(connection, row, repo=repo)
         safe = validate_external_receipt(receipt, record["context"], row["budget_attempt_id"])
         input_sha256 = digest_external_json(safe)
         if record["result"] is not None:
@@ -542,19 +560,17 @@ def record_result(
             actual_cost_micros=micros,
             cost_source_ref=cost_source_ref,
         )
-        connection.execute(
-            "INSERT INTO quick_scan_external_result (operation_id,receipt_json,receipt_sha256,input_receipt_sha256,charge_json,retained_entry_chars,entries_retention_truncated,recorded_at,late) VALUES (?,?,?,?,?,?,?,?,?)",
-            (
-                operation_id,
-                canonical_external_json(safe),
-                digest_external_json(safe),
-                input_sha256,
-                canonical_external_json(charge),
-                retained,
-                int(truncated),
-                now,
-                int(late),
-            ),
+        repo.insert_result(
+            connection,
+            operation_id=operation_id,
+            receipt_json=canonical_external_json(safe),
+            receipt_sha256=digest_external_json(safe),
+            input_receipt_sha256=input_sha256,
+            charge_json=canonical_external_json(charge),
+            retained_entry_chars=retained,
+            entries_retention_truncated=int(truncated),
+            recorded_at=now,
+            late=int(late),
         )
         record_tx(
             connection,
@@ -564,7 +580,7 @@ def record_result(
             now=now,
             category="search_tool",
         )
-        return read_record(connection, row)
+        return read_record(connection, row, repo=repo)
 
 
 _USE_KEYS = frozenset(
@@ -589,8 +605,11 @@ _USE_KEYS = frozenset(
 )
 
 
-def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
+def read_use(
+    connection: SQLiteReadConnection, row: "sqlite3.Row", *, repo: ExternalSearchPort | None = None
+) -> dict:
     """Read immutable intent, derive proof only from the existing actual response."""
+    repo = _resolution(repo)
     meta = strict_search_json(row["metadata_json"])
     schema = meta.get("schema") if isinstance(meta, dict) else None
     keys = (
@@ -623,12 +642,8 @@ def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         "search_policy_sha256",
     ):
         validate_sha256(meta[key])
-    attempt = connection.execute(
-        "SELECT * FROM attempt WHERE attempt_id=?", (row["attempt_id"],)
-    ).fetchone()
-    item = connection.execute(
-        "SELECT * FROM work_item WHERE work_item_id=?", (row["work_item_id"],)
-    ).fetchone()
+    attempt = repo.attempt_row(connection, row["attempt_id"])
+    item = repo.work_item_row(connection, row["work_item_id"])
     if (
         attempt is None
         or item is None
@@ -664,13 +679,10 @@ def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
         raise ValueError("external context use retrieval references invalid")
     eligible_urls = set()
     for ref in refs:
-        external = connection.execute(
-            "SELECT * FROM quick_scan_external_operation WHERE operation_id=?",
-            (ref["operation_id"],),
-        ).fetchone()
+        external = repo.operation_row(connection, ref["operation_id"])
         if external is None:
             raise ValueError("external context use retrieval missing")
-        record = read_record(connection, external)
+        record = read_record(connection, external, repo=repo)
         result = record["result"]
         if (
             result is None
@@ -703,12 +715,10 @@ def read_use(connection: SQLiteReadConnection, row: "sqlite3.Row") -> dict:
             raise ValueError(
                 "external context use source URLs differ from actual eligible retrieval"
             )
-    response_row = connection.execute(
-        "SELECT * FROM quick_scan_attempt_response WHERE attempt_id=?", (row["attempt_id"],)
-    ).fetchone()
+    response_row = repo.attempt_response_row(connection, row["attempt_id"])
     proof = None
     if response_row is not None and attempt["phase"] in {"response_available", "completed"}:
-        response = response_record(connection, response_row)
+        response = repo.response_record(connection, response_row)
         original = response["receipt"]
         allowed = model_resolution_allowed(
             response["provider"],
@@ -767,6 +777,7 @@ def record_use(
     context_sha256: str,
     prompt_sha256: str,
     prompt_text_sha256: str,
+    repo: ExternalSearchPort | None = None,
 ) -> dict:
     context = build_external_question_context(
         store,
@@ -797,37 +808,37 @@ def record_use(
         "created_at": store.now(),
     }
     meta["source_urls"] = canonical_source_urls([source["url"] for source in context["sources"]])
-    with store.transaction() as connection:
+    repo = _resolution(repo)
+    with repo.owner_transaction(store) as connection:
         store.assert_lease(store.item_in_transaction(connection, work_item_id), lease, store.now())
-        previous = connection.execute(
-            "SELECT * FROM quick_scan_external_use_intent WHERE attempt_id=?", (attempt_id,)
-        ).fetchone()
+        previous = repo.use_intent_row(connection, attempt_id)
         if previous is not None:
-            existing = read_use(connection, previous)
+            existing = read_use(connection, previous, repo=repo)
             if {key: value for key, value in meta.items() if key != "created_at"} != {
                 key: value for key, value in existing["intent"].items() if key != "created_at"
             }:
                 raise WorkConflictError("external context use intent already differs")
             return existing
-        connection.execute(
-            "INSERT INTO quick_scan_external_use_intent (attempt_id,work_item_id,use_id,metadata_json,metadata_sha256,created_at) VALUES (?,?,?,?,?,?)",
-            (
-                attempt_id,
-                work_item_id,
-                "EXTUSE_" + digest_external_json(meta),
-                canonical_external_json(meta),
-                digest_external_json(meta),
-                meta["created_at"],
-            ),
+        repo.insert_use_intent(
+            connection,
+            attempt_id=attempt_id,
+            work_item_id=work_item_id,
+            use_id="EXTUSE_" + digest_external_json(meta),
+            metadata_json=canonical_external_json(meta),
+            metadata_sha256=digest_external_json(meta),
+            created_at=meta["created_at"],
         )
-        row = connection.execute(
-            "SELECT * FROM quick_scan_external_use_intent WHERE attempt_id=?", (attempt_id,)
-        ).fetchone()
-        return read_use(connection, row)
+        row = repo.use_intent_row(connection, attempt_id)
+        return read_use(connection, cast("sqlite3.Row", row), repo=repo)
 
 
-def get_use(store: "QuickScanWorkStore", attempt_id: str) -> dict | None:
-    return use_by_attempt(store.path, attempt_id, read_use)
+def get_use(
+    store: "QuickScanWorkStore", attempt_id: str, *, repo: ExternalSearchPort | None = None
+) -> dict | None:
+    repo = _resolution(repo)
+    return repo.use_by_attempt(
+        store.path, attempt_id, lambda connection, row: read_use(connection, row, repo=repo)
+    )
 
 
 # Versioned cross-module contract. Consumers use these exports, never owner internals.
