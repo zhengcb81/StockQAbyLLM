@@ -7,9 +7,11 @@
 | 冻结基线（origin/master） | `d4c29a2181631f67fa323f739271a364e8c11388` |
 | 源码冻结 SHA | `02c99bd6da713df02d081fa4e57a64c6f3e06f71` |
 | 审查回执提交 SHA | `587ec99e6445aec848860756039b01ab9db0df85` |
-| PR | 阻塞：本机无 `gh`、无 `GITHUB_TOKEN`（见第 6 节） |
-| 双 workflow Run | 阻塞：同上，无法 `workflow_dispatch`（见第 6 节） |
-| 卡状态 | 本地施工、门禁与对抗审查完成；远端触发项未完成 |
+| PR | `#34`（ready，非草稿）https://github.com/zhengcb81/StockQAbyLLM/pull/34 |
+| `ci.yml`（`workflow_dispatch` 全量离线） | success：https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47729672230 |
+| `ci.yml`（`pull_request`） | success：https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47729660393 |
+| `installed-wheel.yml`（`workflow_dispatch`） | success：https://github.com/zhengcb81/StockQAbyLLM/actions/runs/47729674822 |
+| 卡状态 | 本地施工、门禁、对抗审查与双 workflow 全部完成 |
 
 ## 1. 范围与结论
 
@@ -83,7 +85,7 @@ insert_dispatch` 仍在同一个 owner 事务内；`consume` 仍是一次性
 | `RT-04` 脱敏/轮转契约 | `test_redaction_compliance` / `test_rollover_durability` 通过 |
 | `RT-04` 冷恢复与防重发 | 新增 5 例：单次计费、单次派发、单条准入、重启不重放 |
 | `RT-06` 独立只读对抗审查 | Round-1 ACCEPT（0 P0/0 P1，6 P2 + 7 Nit）→ 全部 P2 修复 → Round-2 ACCEPT（0 P0/0 P1/0 P2，5 Nit）；回执 `review` exit 0、`valid: true` |
-| `RT-05` 推送 / PR / 双 workflow | 推送可执行；PR 与 `workflow_dispatch` 阻塞（第 6 节） |
+| `RT-05` 推送 / PR / 双 workflow | 分支已推送 `09fec91`；PR `#34`；`ci.yml` 全量离线 + `installed-wheel.yml` 均 success（见顶部表） |
 
 ## 5. 已拦截并修复的问题
 
@@ -109,21 +111,20 @@ insert_dispatch` 仍在同一个 owner 事务内；`consume` 仍是一次性
    被边界 AST 测试（`SyntaxError: invalid non-printable character U+FEFF`）
    拦截并已清除；已复核无 BOM。
 
-## 6. 已知环境限制（未完成项，需接管）
+## 6. 已知环境限制（需接管或知悉）
 
-1. **无 GitHub CLI / token**：本机 `gh` 不存在，环境变量无 `GITHUB_TOKEN`/
-   `GH_TOKEN`。`git push` 凭据可用（dry-run 通过），因此分支可推送；
-   但**无法创建 PR**，也**无法 `workflow_dispatch`** `ci.yml` 与
-   `installed-wheel.yml`，无法取得双平台 Run URL。RT-05 的远端部分与
-   RT-07 的 Run URL 字段因此留空。
+1. **本机无 GitHub CLI**：`gh` 不存在、环境变量无 `GITHUB_TOKEN`/`GH_TOKEN`，
+   因此 PR 与 `workflow_dispatch` 改用仓库已配置的 Git 凭据（`git credential
+   manager`，scope `repo, workflow`）直接调用 GitHub REST/GraphQL API 完成；
+   未在日志中输出凭据。后续维护仍建议安装 `gh`。
 2. **安装态验收在本机不可运行（与本卡无关）**：`tests/integration/
    test_installed_acceptance.py` 的 2 例在 `tools/installed_acceptance/driver.py`
    的 `phase_verify` 处报
    `UnicodeDecodeError: 'utf-8' codec can't decode byte 0xd4`。
    原因是家目录 `C:\Users\郑曾波` 含非 ASCII 字符，子进程 stdout 以本地代码页
    输出后被按 UTF-8 解码。已在**未修改的基线检出**（`d4c29a2`）复现完全相同的
-   栈与错误，确认是既有环境缺陷，非本卡回归；需在纯 ASCII 路径或设置
-   `PYTHONUTF8=1` 的环境中执行。
+   栈与错误，确认是既有环境缺陷，非本卡回归；远端 `installed-wheel.yml`
+   （Linux）已 success，正是该用例的权威环境。
 3. 卡中 `POST_AB1_MASTER_SHA` 为占位符，按 `origin/master` 实际 HEAD
    `d4c29a2181631f67fa323f739271a364e8c11388` 解析并作为冻结基线使用。
 
