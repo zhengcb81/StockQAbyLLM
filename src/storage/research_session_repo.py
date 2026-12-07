@@ -126,6 +126,37 @@ def register_native_session(
     return session_id, True
 
 
+def register_native_session_in_store(
+    store,
+    work_item_id: str,
+    lease: Lease,
+    snapshot: Callable[[], OwnerRefreshSnapshot],
+    *,
+    task_sha256: str,
+    route_id: str,
+    provider: str,
+    model_requested: str,
+    max_turns: int,
+    model_resolution,
+    provider_actual: str | None,
+) -> tuple[str, bool]:
+    with store.transaction() as connection:
+        return register_native_session(
+            connection,
+            work_item_id,
+            lease,
+            snapshot,
+            clock=store.now,
+            task_sha256=task_sha256,
+            route_id=route_id,
+            provider=provider,
+            model_requested=model_requested,
+            max_turns=max_turns,
+            model_resolution=model_resolution,
+            provider_actual=provider_actual,
+        )
+
+
 def guard_native_turn(
     connection,
     item,

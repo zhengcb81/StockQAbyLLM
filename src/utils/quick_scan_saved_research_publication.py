@@ -9,8 +9,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import uuid
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,6 +25,7 @@ from src.storage.research_intent_repo import (
     read_original_intent_response,
     research_intent_hashes_for_sdk,
 )
+from src.storage.subject_dispatch_repo import receipt_record
 from src.storage.work_ledger_queries import ReadOnlyWorkView
 from src.utils.quick_scan_c06_authority import load_c06_authority
 from src.utils.quick_scan_component_api import (
@@ -76,7 +75,6 @@ def _derive(store, connection, bundle, sdk_id, key, *, reuse_saved=False):
         frozen_question_contract,
         validate_standard_answer,
     )
-    from .quick_scan_subject_journal import receipt_record
 
     task = _task(bundle)
     if not isinstance(key, str) or not key or len(key) > 160:
@@ -124,23 +122,10 @@ def _derive(store, connection, bundle, sdk_id, key, *, reuse_saved=False):
         item = next(i for i in items.values() if i["question_id"] == qid)
         if item["identity_state"] != "verified":
             _reject("original_identity_unverified")
-        later = connection.execute(
-            "SELECT 1 FROM work_item WHERE entity_id=? AND question_id=? AND scope=? AND scope_id=? AND generation>? LIMIT 1",
-            (
-                item["entity_id"],
-                qid,
-                item["scope"],
-                item["scope_id"],
-                item["generation"],
-            ),
-        ).fetchone()
-        attempts = connection.execute(
-            "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC",
-            (item["work_item_id"],),
-        ).fetchall()
-        if not attempts:
+        state = research_checkpoint_repo.read_publication_member_state(connection, item)
+        if not state.attempts:
             _reject("original_attempt_required")
-        attempt = attempts[0]
+        attempt = state.attempts[0]
         physical = derive_original_physical_receipt(connection, item, attempt)
         if physical["execution_attempt_id"] != sdk_id:
             _reject("foreign_native_attempt")
@@ -164,16 +149,9 @@ def _derive(store, connection, bundle, sdk_id, key, *, reuse_saved=False):
             source_urls=urls,
             research_only=True,
         )
-        pre = connection.execute(
-            "SELECT * FROM quick_scan_subject_send_receipt WHERE attempt_id=?",
-            (attempt["attempt_id"],),
-        ).fetchone()
-        dispatch = receipt_record(connection, pre)
-        cp = connection.execute(
-            "SELECT * FROM answer_checkpoint WHERE work_item_id=?",
-            (item["work_item_id"],),
-        ).fetchone()
-        if later and (cp is None or not reuse_saved):
+        dispatch = receipt_record(connection, state.subject_receipt_row)
+        cp = state.checkpoint_row
+        if state.has_later_generation and (cp is None or not reuse_saved):
             _reject("generation_superseded")
         if cp is None:
             if item["status"] not in {"uncertain", "leased"}:
@@ -184,10 +162,7 @@ def _derive(store, connection, bundle, sdk_id, key, *, reuse_saved=False):
                 now = store.current_time() if isinstance(store, ReadOnlyWorkView) else store.now()
                 if item["lease_expires_at"] > now:
                     _reject("active_generation_lease_not_publication")
-            if connection.execute(
-                "SELECT 1 FROM quick_scan_result_delivery WHERE work_item_id=?",
-                (item["work_item_id"],),
-            ).fetchone():
+            if state.has_result_delivery:
                 _reject("existing_delivery_without_checkpoint")
         else:
             saved = strict_json_loads(cp["payload_json"])
@@ -224,10 +199,9 @@ def _derive(store, connection, bundle, sdk_id, key, *, reuse_saved=False):
         execution_profile_sha256=task["raw"]["execution_profile_sha256"],
         native_sdk_id=sdk_id,
         native_intent_sha256=intent_sha256,
-        safe_payload_sha256=connection.execute(
-            "SELECT payload_sha256 FROM quick_scan_research_visible_output WHERE attempt_id=?",
-            (visible["attempt_id"],),
-        ).fetchone()[0],
+        safe_payload_sha256=research_checkpoint_repo.read_visible_output_payload_sha256(
+            connection, visible["attempt_id"]
+        ),
         evidence_epoch_sha256=validation["evidence_epoch_sha256"],
         information_cutoff=task["raw"]["information_cutoff"],
         c06_authority_sha256=task["raw"]["native_inputs"]["authority.json"]["sha256"],
@@ -265,30 +239,15 @@ def _derive(store, connection, bundle, sdk_id, key, *, reuse_saved=False):
 
 
 def derive_publication(store, bundle, *, sdk_id, idempotency_key, reuse_saved=False):
-    inspection_transaction = getattr(store, "inspection_transaction", None)
-    if callable(inspection_transaction):
-        with inspection_transaction() as connection:
-            return _derive(
-                store,
-                connection,
-                bundle,
-                sdk_id,
-                idempotency_key,
-                reuse_saved=reuse_saved,
-            )
-    with closing(store.connect()) as connection:
-        connection.execute("BEGIN")
-        try:
-            return _derive(
-                store,
-                connection,
-                bundle,
-                sdk_id,
-                idempotency_key,
-                reuse_saved=reuse_saved,
-            )
-        finally:
-            connection.rollback()
+    with research_checkpoint_repo.open_publication_read_snapshot(store) as connection:
+        return _derive(
+            store,
+            connection,
+            bundle,
+            sdk_id,
+            idempotency_key,
+            reuse_saved=reuse_saved,
+        )
 
 
 def _original_authority_path(task_path, reference):
@@ -558,7 +517,9 @@ def _publish_original(store, bundle, before, c06_authority, owner_authority):
         if grant is not None
         else research_checkpoint_repo.native_publication_proof(request)
     )
-    with store.transaction() as con:
+
+    def _commit(con):
+        nonlocal request, publication
         current = _derive(
             store,
             con,
@@ -583,9 +544,7 @@ def _publish_original(store, bundle, before, c06_authority, owner_authority):
         for m in current["members"]:
             item = m["item"]
             wid = item["work_item_id"]
-            existing = con.execute(
-                "SELECT * FROM answer_checkpoint WHERE work_item_id=?", (wid,)
-            ).fetchone()
+            existing = research_checkpoint_repo.read_existing_answer_checkpoint(con, wid)
             if existing is not None:
                 old = json.loads(existing["payload_json"])
                 original = old["publication"]
@@ -624,26 +583,15 @@ def _publish_original(store, bundle, before, c06_authority, owner_authority):
                 con, work_item_id=wid, context_encoded=side["context_encoded"], now=now
             )
             encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-            con.execute(
-                "INSERT INTO answer_checkpoint VALUES (?,?,?,?,?,?,?)",
-                (
-                    "CHECKPOINT_" + uuid.uuid4().hex,
-                    wid,
-                    m["attempt"]["attempt_id"],
-                    3,
-                    encoded,
-                    hashlib.sha256(encoded.encode()).hexdigest(),
-                    now,
-                ),
+            research_checkpoint_repo.insert_saved_research_checkpoint(
+                con,
+                work_item_id=wid,
+                attempt_id=m["attempt"]["attempt_id"],
+                expected_status=item["status"],
+                expected_lease_epoch=item["lease_epoch"],
+                encoded_payload=encoded,
+                now=now,
             )
-            if (
-                con.execute(
-                    "UPDATE work_item SET status='result_ready',lease_token=NULL,lease_expires_at=NULL,uncertain_attempt_id=NULL,updated_at=? WHERE work_item_id=? AND status=? AND lease_epoch=?",
-                    (now, wid, item["status"], item["lease_epoch"]),
-                ).rowcount
-                != 1
-            ):
-                _reject("work_changed_before_commit")
             store.record_event(
                 con,
                 wid,
@@ -686,6 +634,8 @@ def _publish_original(store, bundle, before, c06_authority, owner_authority):
                 )
             packages.append(outbox["package_id"])
         return _publication_receipt(current["request"], saved, packages, confirmation_id)
+
+    return research_checkpoint_repo.run_publication_write_transaction(store, _commit)
 
 
 def require_publisher(store, connection, work_item_id, authority, *, preauthorized_grant=None):

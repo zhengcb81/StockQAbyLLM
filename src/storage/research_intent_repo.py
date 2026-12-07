@@ -59,6 +59,10 @@ class ResearchIntentQueries:
         with closing(self.__connect_read()) as connection:
             return original_task_work_ids(connection, task_sha256)
 
+    def hashes_for_sdk(self, task_sha256: str, sdk_id: str) -> tuple[str, ...]:
+        with closing(self.__connect_read()) as connection:
+            return research_intent_hashes_for_sdk(connection, task_sha256, sdk_id)
+
     def receipt_anchor(
         self, task_sha256: str, intent_sha256: str, attempt_id: str
     ) -> sqlite3.Row | None:

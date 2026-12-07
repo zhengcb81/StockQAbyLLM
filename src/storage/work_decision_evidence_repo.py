@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from typing import Callable, Protocol
 
 from src.interfaces.quick_scan_work_values import Lease, budget_policy_projection
 from src.storage.budget_ledger_repo import validate_original_decision_policy
@@ -10,6 +11,7 @@ from src.storage.c06_observation_repo import read_subject_dispatch_receipt
 from src.storage.owner_decision_history_repo import (
     derive_original_physical_receipt,
     read_existing_owner_resolution,
+    read_native_owner_work_decision,
 )
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine
 from src.storage.work_checkpoint_query import read_answer_checkpoint
@@ -111,3 +113,83 @@ class SQLiteWorkDecisionEvidenceSource:
             if receipt is None:
                 raise ValueError("owner_work_dispatch_proof_missing")
             return WorkDecisionEvidence(request, receipt)
+
+
+class WorkDecisionAppliedPort(Protocol):
+    """Storage port checking whether an owner work decision was already applied."""
+
+    def has_applied_owner_work_decision(
+        self,
+        path: Path,
+        *,
+        request: dict,
+        confirmation_id: str,
+        expected_grant: dict | None = None,
+        build_expected_grant: Callable[[], dict] | None = None,
+    ) -> bool: ...
+
+
+def has_applied_owner_work_decision(
+    path: Path,
+    *,
+    request: dict,
+    confirmation_id: str,
+    expected_grant: dict | None = None,
+    build_expected_grant: Callable[[], dict] | None = None,
+) -> bool:
+    """Return True only when the persisted local journal matches this decision."""
+    engine = ReadOnlySQLiteEngine(path, validate_read_only_layout)
+    with engine.snapshot() as con:
+        if con.execute("PRAGMA user_version").fetchone()[0] < 19:
+            return False
+        if request["kind"] == "publish_saved_research":
+            for member in request["publication"]["members"]:
+                checkpoint = read_answer_checkpoint(
+                    con, member["work_item_id"], allow_research=True
+                )
+                if (
+                    checkpoint is None
+                    or checkpoint["checkpoint_schema_version"] != 3
+                    or checkpoint["payload"]["publication"]["request"] != request
+                    or checkpoint["payload"]["publication"]["grant"]["confirmation_id"]
+                    != confirmation_id
+                ):
+                    return False
+            return True
+        row = con.execute(
+            "SELECT * FROM quick_scan_owner_work_decision "
+            "WHERE work_item_id=? AND idempotency_key=?",
+            (request["work_item_id"], request["idempotency_key"]),
+        ).fetchone()
+        if row is None:
+            return False
+        document = read_native_owner_work_decision(con, row)
+        grant = (
+            build_expected_grant()
+            if expected_grant is None and build_expected_grant is not None
+            else expected_grant
+        )
+        if document["request"] != request or document["grant"] != grant:
+            raise ValueError("owner_work_existing_action_conflict")
+        return True
+
+
+class SQLiteWorkDecisionAppliedRepository:
+    """Default SQLite implementation of :class:`WorkDecisionAppliedPort`."""
+
+    def has_applied_owner_work_decision(
+        self,
+        path: Path,
+        *,
+        request: dict,
+        confirmation_id: str,
+        expected_grant: dict | None = None,
+        build_expected_grant: Callable[[], dict] | None = None,
+    ) -> bool:
+        return has_applied_owner_work_decision(
+            path,
+            request=request,
+            confirmation_id=confirmation_id,
+            expected_grant=expected_grant,
+            build_expected_grant=build_expected_grant,
+        )

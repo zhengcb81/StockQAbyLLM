@@ -9,24 +9,16 @@ metadata. A caller must still obtain authoritative identity facts from StockWiki
 from __future__ import annotations
 
 import hashlib
-import math
-import re
-import sqlite3
 import threading
 import time
-import uuid
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Iterator, Optional, Sequence, cast
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional, Sequence, cast
 
 from src.config.quick_scan_search_policy import (
     QUOTA_POLICY_SCHEMA_ID,
     assert_policy_frozen,
-)
-from src.interfaces.model_resolution import (
-    model_resolution_sha256,
-    normalize_model_resolution,
 )
 from src.interfaces.owner_work_decision_authority import authorize_owner_work_decision
 from src.interfaces.quick_scan_work_values import ENTITY_ID as ENTITY_ID
@@ -44,7 +36,7 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.quick_scan_work_values import SendPermit as SendPermit
 from src.interfaces.quick_scan_work_values import WorkConflictError as WorkConflictError
 from src.interfaces.quick_scan_work_values import (
-    budget_policy_projection,
+    budget_policy_projection as budget_policy_projection,
 )
 from src.interfaces.quick_scan_work_values import (
     canonical_native_events as canonical_native_events,
@@ -52,9 +44,7 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.quick_scan_work_values import (
     canonical_source_urls as canonical_source_urls,
 )
-from src.interfaces.quick_scan_work_values import (
-    cost_to_micros,
-)
+from src.interfaces.quick_scan_work_values import cost_to_micros as cost_to_micros
 from src.interfaces.quick_scan_work_values import (
     quick_scan_receipt_sha256 as quick_scan_receipt_sha256,
 )
@@ -66,33 +56,26 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.quick_scan_work_values import (
     validate_positive_number,
-    validate_safe_identifier,
-    validate_sha256,
+)
+from src.interfaces.quick_scan_work_values import (
+    validate_safe_identifier as validate_safe_identifier,
 )
 from src.interfaces.quick_scan_work_values import (
     validate_timestamp as validate_timestamp,
 )
 from src.interfaces.quick_scan_work_values import (
-    validate_transport_text,
+    validate_transport_text as validate_transport_text,
 )
-from src.storage import research_output_repo
+from src.storage import refresh_admission_repo, research_output_repo
 from src.storage.answer_checkpoint_writer import (
     AnswerCheckpointWriter,
     CheckpointRecovery,
     record_frozen_run_refs,
     store_checkpoint_inputs,
 )
-from src.storage.attempt_repo import (
-    freeze_resolution,
-    persist_response,
-    read_attempt_response,
-    read_final_checkpoint_response,
-)
 from src.storage.budget_journal import (
     ReservationChecks,
-    attempt_failure_is_settled,
     ensure_policy,
-    record_outcome,
 )
 from src.storage.budget_ledger_repo import BudgetLedgerRepository
 from src.storage.checkpoint_repo import read_external_checkpoint_projection
@@ -103,35 +86,27 @@ from src.storage.delivery_outbox_repo import (
 )
 from src.storage.delivery_preparation_repo import DeliveryPreparationRepository
 from src.storage.mcp_stage_repo import McpStageRepository
-from src.storage.native_send_admission_repo import (
-    bind_owner_refresh,
-    guard_owner_refresh_send,
-    guard_subject_send,
-)
+from src.storage.native_send_admission_repo import bind_owner_refresh
 from src.storage.native_work_decision_repo import NativeWorkDecisionRepository
-from src.storage.owner_decision_history_repo import read_original_binding
+from src.storage.owner_decision_history_repo import (
+    read_original_binding,
+    read_verified_provided_sources,
+)
 from src.storage.research_delivery_authority import require_checkpoint_publisher
 from src.storage.research_intent_repo import ResearchIntentLink, insert_research_intent
-from src.storage.research_session_repo import guard_native_turn, record_native_turn
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine as ReadOnlySQLiteEngine
-from src.storage.sqlite_engine import (
-    WriteSQLiteEngine,
-    open_owned_read_connection,
-    open_owned_read_snapshot,
-)
-from src.storage.subject_dispatch_repo import (
-    guard_response,
-    persist_subject_dispatch_receipt,
-)
+from src.storage.subject_dispatch_repo import persist_subject_dispatch_receipt
 from src.storage.terminal_evidence_queries import TerminalEvidenceQueries
 from src.storage.uncertain_budget_repo import amend_research_budget, seal_uncertain
+from src.storage.work_attempt_repo import WorkAttemptRepository
 from src.storage.work_item_repo import (
     WorkItemRepository,
     append_work_event,
     assert_work_lease,
-    claim_pending,
-    read_work_item,
+    is_work_released_unsent,
+    unsent_release_blocked,
 )
+from src.storage.work_ledger_owner import WorkLedgerWriteOwner
 from src.storage.work_ledger_queries import (
     WorkLedgerReadQueries as WorkLedgerReadQueries,
 )
@@ -139,7 +114,6 @@ from src.storage.work_schema_base import (
     READ_ONLY_SCHEMA_VERSIONS as READ_ONLY_SCHEMA_VERSIONS,
 )
 from src.storage.work_schema_base import SCHEMA_VERSION as SCHEMA_VERSION
-from src.storage.work_schema_program import initialize_native_work_ledger
 from src.utils.quick_scan_external_journal import (
     assert_scope_resolved,
     build_external_request_context,
@@ -149,8 +123,10 @@ from src.utils.quick_scan_owner_budget_continuation import (
     risk_hold_total,
 )
 
+if TYPE_CHECKING:
+    import sqlite3
+
 WORK_STORE_API_PROTOCOL = "stockqa.quick_scan_work_store/1.4.0"
-_REQUEST_KEY = re.compile(r"^REQ_[a-f0-9]{64}$")
 
 
 def _bind_checkpoint_context(context: dict, *, work_item: dict, question_id: str) -> None:
@@ -159,63 +135,62 @@ def _bind_checkpoint_context(context: dict, *, work_item: dict, question_id: str
     bind_context_to_work_item(context, work_item=work_item, question_id=question_id)
 
 
-class QuickScanWorkStore(WorkLedgerReadQueries):
+class QuickScanWorkStore(WorkLedgerWriteOwner):
     """SQLite ledger for per-question work, answer checkpoints, and attempts."""
 
     def __init__(
         self, path: Path, *, clock: Callable[[], float] = time.time, create: bool = True
     ) -> None:
         self._configure(path, clock=clock, create=create)
-        if create:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._connect()) as connection:
-            if not create and connection.execute("PRAGMA user_version").fetchone()[0] == 0:
-                raise WorkConflictError("original_work_ledger_not_initialized")
-            self._initialize(connection)
+        self._open_and_initialize(create=create)
 
     def _configure(self, path: Path, *, clock: Callable[[], float], create: bool) -> None:
-        def open_snapshot() -> sqlite3.Connection:
-            return open_owned_read_snapshot(self.path)
-
-        super().__init__(lambda: open_owned_read_connection(self.path), open_snapshot)
-        self.__terminal_evidence = TerminalEvidenceQueries(open_snapshot)
-        self.path = Path(path)
+        self._configure_ledger(path, create=create)
+        self.__terminal_evidence = TerminalEvidenceQueries(self._open_snapshot_connection)
         self.clock = clock
-        self.__writer = WriteSQLiteEngine(self.path, create=create)
         self.__budget = BudgetLedgerRepository(
-            self._transaction,
-            self._connect,
-            self.now,
+            self._open_transaction,
+            self._open_connect,
+            self._current_now,
             ReservationChecks(read_original_binding, reserve_projection, risk_hold_total),
         )
-        self.__mcp = McpStageRepository(self.path, self.__writer.existing_transaction, self.now)
+        self.__mcp = McpStageRepository(self.path, self._existing_transaction, self._current_now)
         self.__owner_decisions = NativeWorkDecisionRepository(
-            self.path, self._transaction, self.now
+            self.path, self._open_transaction, self._current_now
         )
-        self.__delivery_preparation = DeliveryPreparationRepository(self._transaction, self.now)
+        self.__delivery_preparation = DeliveryPreparationRepository(
+            self._open_transaction, self._current_now
+        )
         self.__delivery = DeliveryDispatchRepository(
-            self._transaction, self.now, self.__authorize_delivery
+            self._open_transaction, self._current_now, self.__authorize_delivery
         )
-        self.__work_items = WorkItemRepository(self._transaction, self.now, bind_owner_refresh)
+        self.__work_items = WorkItemRepository(
+            self._open_transaction, self._current_now, bind_owner_refresh
+        )
+        self.__attempts = WorkAttemptRepository(
+            self._open_transaction,
+            self._current_now,
+            self.__budget,
+            self._guard_individual_pack,
+        )
         self._transaction_state = threading.local()
         self.__checkpoint_writer = AnswerCheckpointWriter(
-            self.__writer.existing_transaction,
-            self.now,
+            self._existing_transaction,
+            self._current_now,
             prepare_standard_inputs=self.prepare_standard_inputs,
             bind_context=_bind_checkpoint_context,
+            write_transaction=self._open_transaction,
         )
 
-    def _connect(self) -> sqlite3.Connection:
-        return self.__writer.connect()
+    def _current_now(self) -> float:
+        return self.now()
 
-    @classmethod
-    def _initialize(cls, connection: sqlite3.Connection) -> None:
-        initialize_native_work_ledger(connection, cls._validate_schema)
+    def _guard_individual_pack(self, connection: sqlite3.Connection, attempt_id: str) -> None:
+        from src.utils.quick_scan_question_pack_journal import (
+            api_question_pack_journal_guard_individual as guard_individual,
+        )
 
-    @contextmanager
-    def _transaction(self) -> Iterator[sqlite3.Connection]:
-        with self.__writer.transaction(self._connect) as connection:
-            yield connection
+        guard_individual(connection, self, attempt_id)
 
     def now(self) -> float:
         return validate_positive_number(self.clock(), "clock", maximum=10**12)
@@ -224,21 +199,12 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         self, work_item_id: str, attempt_id: str, original_receipt: dict
     ) -> list[dict]:
         """Read provided sources bound to the original, already recorded attempt."""
-        from .quick_scan_provided_context import api_provided_context_read_sources
-
-        with closing(self._connect()) as connection:
-            original = read_attempt_response(connection, attempt_id)
-            if original is None or original["receipt"] != original_receipt:
-                raise WorkConflictError("provided_context_original_receipt_mismatch")
-            return cast(
-                list[dict],
-                api_provided_context_read_sources(
-                    connection,
-                    work_item_id=work_item_id,
-                    attempt_id=attempt_id,
-                    receipt=original["receipt"],
-                ),
-            )
+        return read_verified_provided_sources(
+            self.path,
+            work_item_id=work_item_id,
+            attempt_id=attempt_id,
+            original_receipt=original_receipt,
+        )
 
     def save_received_research(
         self,
@@ -614,117 +580,19 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         settled refusals can retain a live lease or use original expired-lease recovery.
         Original transport still authenticates current permission before every POST.
         """
-        from .quick_scan_refresh_admission_journal import read_record
-        from .quick_scan_result_outbox import canonical_sha256
-
-        if native_bindings is None:
-            validate_safe_identifier(confirmation_id, "confirmation_id")
-            validate_sha256(expected_input_sha256, "expected_input_sha256")
-        validate_safe_identifier(run_id, "run_id")
-        validate_safe_identifier(scan_id, "scan_id")
-        seconds = validate_positive_number(lease_seconds, "lease_seconds", maximum=86400)
-        if (
-            not isinstance(work_item_ids, (list, tuple))
-            or len(work_item_ids) < 1
-            or any(not isinstance(v, str) for v in work_item_ids)
-            or len(set(work_item_ids)) != len(work_item_ids)
-        ):
-            raise ValueError("refresh_batch_exact_work_ids_required")
-        for work_id in work_item_ids:
-            validate_safe_identifier(work_id, "work_item_id")
-        if dispatch_deadline is not None and (
-            type(dispatch_deadline) not in (int, float)
-            or not math.isfinite(dispatch_deadline)
-            or dispatch_deadline <= 0
-        ):
-            raise ValueError("refresh_batch_deadline_invalid")
-        with self._transaction() as connection:
-            if native_bindings is None:
-                record = read_record(connection, confirmation_id)
-                if record is None or canonical_sha256(record["inputs"]) != expected_input_sha256:
-                    raise WorkConflictError("refresh_batch_original_action_changed")
-                admitted = {row["work_item_id"] for row in record["receipt"]["items"]}
-                if not set(work_item_ids) <= admitted:
-                    raise WorkConflictError("refresh_batch_work_not_registered")
-            else:
-                for work_id in work_item_ids:
-                    binding = read_original_binding(connection, work_id)
-                    if binding is None or native_bindings.get(work_id) != canonical_sha256(
-                        binding["binding"]
-                    ):
-                        raise WorkConflictError("refresh_batch_original_binding_changed")
-            pending = []
-            for work_id in work_item_ids:
-                row = read_work_item(connection, work_id)
-                if row["status"] != "pending":
-                    bound = read_original_binding(connection, work_id)
-                    latest = connection.execute(
-                        "SELECT * FROM attempt WHERE work_item_id=? "
-                        "ORDER BY ordinal DESC LIMIT 1",
-                        (work_id,),
-                    ).fetchone()
-                    if (
-                        bound is None
-                        or bound["binding"]["protocol"] != "stockqa.owner_refresh_binding/5.0.0"
-                        or row["status"] != "leased"
-                        or latest is None
-                        or latest["phase"] != "confirmed_failure"
-                        or latest["lease_epoch"] != row["lease_epoch"]
-                        or latest["lease_token"] != row["lease_token"]
-                        or not attempt_failure_is_settled(connection, latest["attempt_id"])
-                        or connection.execute(
-                            "SELECT 1 FROM answer_checkpoint WHERE work_item_id=?", (work_id,)
-                        ).fetchone()
-                        is not None
-                    ):
-                        raise WorkConflictError("refresh_batch_work_not_pending")
-                    if row["lease_expires_at"] <= self.now():
-                        # Original expiry logic fences the old worker. Unknown
-                        # sends are excluded above and remain unreplayable.
-                        self.recover_expired(work_id)
-                        row = read_work_item(connection, work_id)
-                        if row["status"] != "pending":
-                            raise WorkConflictError("refresh_batch_work_not_pending")
-                later = connection.execute(
-                    "SELECT 1 FROM work_item WHERE entity_id=? AND question_id=? "
-                    "AND scope=? AND scope_id=? AND generation>? LIMIT 1",
-                    (
-                        row["entity_id"],
-                        row["question_id"],
-                        row["scope"],
-                        row["scope_id"],
-                        row["generation"],
-                    ),
-                ).fetchone()
-                if later is not None:
-                    raise WorkConflictError("refresh_batch_work_superseded")
-                pending.append(row)
-            if dispatch_deadline is not None and time.monotonic() >= dispatch_deadline:
-                raise WorkConflictError("refresh_batch_dispatch_deadline_reached")
-            now = self.now()
-            result = []
-            for row in pending:
-                added = connection.execute(
-                    "INSERT OR IGNORE INTO work_run_ref (work_item_id,run_id,scan_id,attached_at) VALUES (?,?,?,?)",
-                    (row["work_item_id"], run_id, scan_id, now),
-                ).rowcount
-                if added:
-                    append_work_event(
-                        connection,
-                        row["work_item_id"],
-                        "attached_run",
-                        row["lease_epoch"],
-                        now,
-                    )
-                lease = (
-                    Lease(row["lease_token"], row["lease_epoch"])
-                    if row["status"] == "leased"
-                    else claim_pending(connection, row["work_item_id"], seconds, now)
-                )
-                if lease is None:
-                    raise LeaseFencedError("refresh_batch_claim_lost_race")
-                result.append({"work_item_id": row["work_item_id"], "lease": lease})
-            return result
+        return refresh_admission_repo.claim_refresh_action_batch(
+            self._open_transaction,
+            self.now,
+            self.recover_expired,
+            confirmation_id=confirmation_id,
+            expected_input_sha256=expected_input_sha256,
+            native_bindings=native_bindings,
+            work_item_ids=work_item_ids,
+            run_id=run_id,
+            scan_id=scan_id,
+            lease_seconds=lease_seconds,
+            dispatch_deadline=dispatch_deadline,
+        )
 
     def prepare_attempt(
         self,
@@ -742,211 +610,19 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         research_intent_sha256: Optional[str] = None,
     ) -> dict:
         """Freeze one native send; explicit research turns retain all guards."""
-        if type(allow_format_repair) is not bool:
-            raise ValueError("allow_format_repair must be a boolean")
-        for label, value in (
-            ("route_id", route_id),
-            ("provider", provider),
-            ("model_requested", model_requested),
-        ):
-            validate_safe_identifier(value, label)
-        if not isinstance(request_cache_key, str) or not _REQUEST_KEY.fullmatch(request_cache_key):
-            raise ValueError("invalid request_cache_key")
-        validate_sha256(prompt_sha256, "prompt_sha256")
-        with self._transaction() as connection:
-            now = self.now()
-            item = read_work_item(connection, work_item_id)
-            assert_work_lease(item, lease, now)
-            previous = connection.execute(
-                "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
-                (work_item_id,),
-            ).fetchone()
-            prior_send = previous
-            if previous is not None and previous["phase"] == "abandoned_unsent":
-                prior_send = connection.execute(
-                    "SELECT attempt_id,phase FROM attempt WHERE work_item_id=? AND send_intent_at IS NOT NULL "
-                    "ORDER BY ordinal DESC LIMIT 1",
-                    (work_item_id,),
-                ).fetchone()
-            if (
-                prior_send is not None
-                and prior_send["phase"] == "confirmed_failure"
-                and not attempt_failure_is_settled(
-                    connection, prior_send["attempt_id"], allow_unmetered=True
-                )
-            ):
-                raise BudgetAdmissionError.for_rule("original_request_cost_pending")
-            bound = read_original_binding(connection, work_item_id)
-            if (
-                bound is not None
-                and bound["binding"]["protocol"] == "stockqa.owner_refresh_binding/5.0.0"
-            ):
-                targets = bound["binding"]["ordered_route_targets"]
-
-                def rank(route, ref, model):
-                    found = [
-                        i
-                        for i, t in enumerate(targets)
-                        if (t["route_id"], t["provider_config_ref"], t["model"])
-                        == (route, ref, model)
-                    ]
-                    if len(found) != 1:
-                        raise WorkConflictError("ordered_route_not_approved")
-                    return found[0]
-
-                current_rank = rank(route_id, provider, model_requested)
-                if previous is not None:
-                    previous_rank = rank(
-                        previous["route_id"], previous["provider"], previous["model_requested"]
-                    )
-                    if previous["phase"] == "confirmed_failure" and (
-                        current_rank <= previous_rank
-                        or not attempt_failure_is_settled(connection, previous["attempt_id"])
-                    ):
-                        raise WorkConflictError("ordered_route_must_advance_after_settled_refusal")
-                    if previous["phase"] == "abandoned_unsent" and current_rank < previous_rank:
-                        raise WorkConflictError("ordered_route_cannot_move_backwards")
-            research_turn_index = None
-            if research_session_id is None and research_intent_sha256 is not None:
-                raise WorkConflictError("research intent requires original registration")
-            if research_session_id is not None:
-                if allow_format_repair:
-                    raise WorkConflictError("research session cannot masquerade as format repair")
-                research_turn_index = guard_native_turn(
-                    connection,
-                    item,
-                    lease,
-                    previous,
-                    session_id=research_session_id,
-                    route_id=route_id,
-                    provider=provider,
-                    model_requested=model_requested,
-                    request_cache_key=request_cache_key,
-                    model_resolution=model_resolution,
-                    intent_sha256=research_intent_sha256,
-                )
-            if (
-                research_turn_index is None
-                and previous is not None
-                and previous["phase"]
-                not in {
-                    "confirmed_failure",
-                    "abandoned_unsent",
-                }
-            ):
-                if connection.execute(
-                    "SELECT 1 FROM quick_scan_question_pack_member WHERE attempt_id=?",
-                    (previous["attempt_id"],),
-                ).fetchone():
-                    raise WorkConflictError(
-                        "previous question pack attempt is unresolved; cannot be automatically reasked as a single format repair"
-                    )
-                is_explicit_format_repair = (
-                    allow_format_repair
-                    and previous["phase"] == "response_available"
-                    and previous["lease_epoch"] == lease.lease_epoch
-                    and previous["lease_token"] == lease.lease_token
-                    and previous["route_id"] == route_id
-                    and previous["provider"] == provider
-                    and previous["model_requested"] == model_requested
-                    and previous["prompt_sha256"] != prompt_sha256
-                    and previous["request_cache_key"] != request_cache_key
-                    and connection.execute(
-                        "SELECT COUNT(*) FROM attempt WHERE work_item_id=? "
-                        "AND lease_epoch=? AND lease_token=? AND phase='response_available'",
-                        (work_item_id, lease.lease_epoch, lease.lease_token),
-                    ).fetchone()[0]
-                    == 1
-                )
-                if not is_explicit_format_repair:
-                    raise WorkConflictError("previous attempt is unresolved")
-
-                frozen = connection.execute(
-                    "SELECT * FROM quick_scan_attempt_resolution WHERE attempt_id=?",
-                    (previous["attempt_id"],),
-                ).fetchone()
-                if frozen is None or frozen["policy_sha256"] != model_resolution_sha256(
-                    model_resolution
-                ):
-                    raise WorkConflictError("format repair conflicts with frozen model resolution")
-            same_key = connection.execute(
-                "SELECT attempt_id,work_item_id,provider,model_requested,route_id,prompt_sha256 "
-                "FROM attempt WHERE request_cache_key=? LIMIT 1",
-                (request_cache_key,),
-            ).fetchone()
-            exact_request = {
-                "provider": provider,
-                "model_requested": model_requested,
-                "route_id": route_id,
-                "prompt_sha256": prompt_sha256,
-            }
-            if same_key is not None and (
-                same_key["work_item_id"] != work_item_id
-                or any(same_key[name] != value for name, value in exact_request.items())
-            ):
-                raise WorkConflictError("request key conflicts with frozen attempt inputs")
-            if same_key is not None:
-
-                frozen = connection.execute(
-                    "SELECT * FROM quick_scan_attempt_resolution WHERE attempt_id=?",
-                    (same_key["attempt_id"],),
-                ).fetchone()
-                requested_policy = normalize_model_resolution(model_resolution)
-                if (frozen is None and requested_policy["aliases"]) or (
-                    frozen is not None
-                    and frozen["policy_sha256"] != model_resolution_sha256(requested_policy)
-                ):
-                    raise WorkConflictError("request key conflicts with frozen model resolution")
-            attempt_id = "ATTEMPT_" + uuid.uuid4().hex
-            ordinal = 1 if previous is None else previous["ordinal"] + 1
-            connection.execute(
-                "INSERT INTO attempt (attempt_id,work_item_id,lease_epoch,lease_token,ordinal,"
-                "route_id,provider,model_requested,request_cache_key,prompt_sha256,phase,prepared_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,'prepared',?)",
-                (
-                    attempt_id,
-                    work_item_id,
-                    lease.lease_epoch,
-                    lease.lease_token,
-                    ordinal,
-                    route_id,
-                    provider,
-                    model_requested,
-                    request_cache_key,
-                    prompt_sha256,
-                    now,
-                ),
-            )
-            freeze_resolution(
-                connection,
-                attempt_id,
-                model_requested,
-                model_resolution,
-                budget_only=False,
-                now=now,
-            )
-            if research_turn_index is not None:
-                record_native_turn(
-                    connection,
-                    research_session_id,
-                    research_turn_index,
-                    attempt_id,
-                    request_cache_key,
-                    research_intent_sha256,
-                )
-            append_work_event(
-                connection,
-                work_item_id,
-                "attempt_prepared",
-                lease.lease_epoch,
-                now,
-                attempt_id=attempt_id,
-            )
-            return dict(
-                connection.execute(
-                    "SELECT * FROM attempt WHERE attempt_id=?", (attempt_id,)
-                ).fetchone()
-            )
+        return self.__attempts.prepare_attempt(
+            work_item_id,
+            lease,
+            route_id=route_id,
+            provider=provider,
+            model_requested=model_requested,
+            request_cache_key=request_cache_key,
+            prompt_sha256=prompt_sha256,
+            allow_format_repair=allow_format_repair,
+            model_resolution=model_resolution,
+            research_session_id=research_session_id,
+            research_intent_sha256=research_intent_sha256,
+        )
 
     def mark_send_intent(
         self,
@@ -959,66 +635,14 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         company_request_scope=None,
     ) -> SendPermit:
         """Commit intent with synchronous=FULL before returning permission to POST."""
-        validate_safe_identifier(attempt_id, "attempt_id")
-        if (budget_policy is None) != (budget_route is None):
-            raise ValueError("budget policy and route must be supplied together")
-        normalized_policy = (
-            None if budget_policy is None else budget_policy_projection(budget_policy)
+        return self.__attempts.mark_send_intent(
+            work_item_id,
+            lease,
+            attempt_id,
+            budget_policy=budget_policy,
+            budget_route=budget_route,
+            company_request_scope=company_request_scope,
         )
-        with self._transaction() as connection:
-            now = self.now()
-            from src.utils.quick_scan_question_pack_journal import (
-                api_question_pack_journal_guard_individual as guard_individual,
-            )
-
-            guard_individual(connection, self, attempt_id)
-            item = read_work_item(connection, work_item_id)
-            assert_work_lease(item, lease, now)
-            guard_owner_refresh_send(connection, dict(item), now=self.now())
-            guard_subject_send(connection, dict(item), attempt_id)
-            if normalized_policy is not None:
-                if budget_route is None:
-                    raise RuntimeError("mark_send_intent: budget_route is None")
-                route_id = budget_route.get("route_id")
-                provider = budget_route.get("provider")
-                model_requested = budget_route.get("model_requested")
-                quota_group = budget_route.get("quota_group")
-                if (
-                    route_id is None
-                    or provider is None
-                    or model_requested is None
-                    or quota_group is None
-                ):
-                    raise RuntimeError("mark_send_intent: budget_route fields are missing")
-                self.__budget.reserve_in_transaction(
-                    connection,
-                    normalized_policy=normalized_policy,
-                    budget_attempt_id=attempt_id,
-                    work_attempt_id=attempt_id,
-                    route_id=route_id,
-                    provider=provider,
-                    model_requested=model_requested,
-                    quota_group=quota_group,
-                    now=now,
-                    company_request_scope=company_request_scope,
-                )
-            changed = connection.execute(
-                "UPDATE attempt SET phase='send_intent',send_intent_at=? "
-                "WHERE attempt_id=? AND work_item_id=? AND lease_epoch=? "
-                "AND lease_token=? AND phase='prepared'",
-                (now, attempt_id, work_item_id, lease.lease_epoch, lease.lease_token),
-            ).rowcount
-            if changed != 1:
-                raise WorkConflictError("attempt is not prepared under this lease")
-            append_work_event(
-                connection,
-                work_item_id,
-                "send_intent",
-                lease.lease_epoch,
-                now,
-                attempt_id=attempt_id,
-            )
-        return SendPermit(attempt_id, now, lease.lease_epoch)
 
     def record_attempt_outcome(
         self,
@@ -1037,142 +661,20 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         execution_receipt: Optional[dict] = None,
     ) -> None:
         """Record a sanitized transport outcome; answer checkpoint is Q07."""
-        if outcome not in {"confirmed_failure", "response_available", "unknown"}:
-            raise ValueError("invalid attempt outcome")
-        if http_status_code is not None and (
-            type(http_status_code) is not int or not 100 <= http_status_code <= 599
-        ):
-            raise ValueError("invalid http_status_code")
-        if receipt_sha256 is not None:
-            validate_sha256(receipt_sha256, "receipt_sha256")
-        if failure_category is not None:
-            validate_safe_identifier(failure_category, "failure_category")
-        if provider_error_code is not None:
-            validate_safe_identifier(provider_error_code, "provider_error_code")
-        if request_id is not None:
-            validate_safe_identifier(request_id, "request_id")
-        actual_cost_micros = (
-            None
-            if actual_cost is None
-            else cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
+        self.__attempts.record_attempt_outcome(
+            work_item_id,
+            lease,
+            attempt_id,
+            outcome=outcome,
+            http_status_code=http_status_code,
+            receipt_sha256=receipt_sha256,
+            failure_category=failure_category,
+            provider_error_code=provider_error_code,
+            request_id=request_id,
+            actual_cost=actual_cost,
+            cost_source_ref=cost_source_ref,
+            execution_receipt=execution_receipt,
         )
-        if actual_cost_micros is not None and cost_source_ref is None:
-            raise ValueError("exact actual cost requires a source reference")
-        if cost_source_ref is not None:
-            cost_source_ref = validate_transport_text(
-                cost_source_ref, "cost_source_ref", maximum=300
-            )
-        confirmed_auth_refusal = (
-            http_status_code in {401, 403}
-            and receipt_sha256 is not None
-            and failure_category == "authentication_rejected"
-        )
-        confirmed_model_refusal = (
-            http_status_code == 404
-            and receipt_sha256 is not None
-            and failure_category == "model_or_endpoint_unavailable"
-        )
-        confirmed_quota_refusal = (
-            http_status_code == 429
-            and receipt_sha256 is not None
-            and (
-                (
-                    failure_category == "rate_limited"
-                    and provider_error_code
-                    in {"rate_limit_exceeded", "too_many_requests", "rate_limited"}
-                )
-                or (
-                    failure_category == "quota_exhausted"
-                    and provider_error_code
-                    in {
-                        "insufficient_quota",
-                        "quota_exceeded",
-                        "billing_hard_limit_reached",
-                        "account_quota_exceeded",
-                        "insufficient_funds",
-                    }
-                )
-            )
-        )
-        confirmed_refusal = (
-            confirmed_auth_refusal or confirmed_model_refusal or confirmed_quota_refusal
-        )
-        if outcome == "confirmed_failure" and not confirmed_refusal:
-            raise ValueError("confirmed refusal requires a recognized provider rejection")
-        if outcome == "response_available" and (
-            http_status_code is None or not 200 <= http_status_code < 300 or receipt_sha256 is None
-        ):
-            raise ValueError("response requires successful HTTP status and receipt hash")
-        with self._transaction() as connection:
-            now = self.now()
-            from src.utils.quick_scan_question_pack_journal import (
-                api_question_pack_journal_guard_individual as guard_individual,
-            )
-
-            guard_individual(connection, self, attempt_id)
-            item = read_work_item(connection, work_item_id)
-            assert_work_lease(item, lease, now)
-            if execution_receipt is not None:
-                guard_response(connection, attempt_id, execution_receipt)
-                persist_response(
-                    connection,
-                    attempt_id,
-                    execution_receipt,
-                    receipt_sha256=receipt_sha256,
-                    now=now,
-                )
-            changed = connection.execute(
-                "UPDATE attempt SET phase=?,completed_at=?,http_status_code=?,request_id=?,"
-                "receipt_sha256=?,failure_category=?,provider_error_code=? "
-                "WHERE attempt_id=? AND work_item_id=? "
-                "AND lease_epoch=? AND lease_token=? AND phase='send_intent'",
-                (
-                    "uncertain" if outcome == "unknown" else outcome,
-                    now,
-                    http_status_code,
-                    request_id,
-                    receipt_sha256,
-                    failure_category,
-                    provider_error_code,
-                    attempt_id,
-                    work_item_id,
-                    lease.lease_epoch,
-                    lease.lease_token,
-                ),
-            ).rowcount
-            if changed != 1:
-                raise WorkConflictError("attempt is not in send_intent")
-            if outcome == "unknown":
-                connection.execute(
-                    "UPDATE work_item SET status='uncertain',uncertain_attempt_id=?,"
-                    "lease_token=NULL,lease_expires_at=NULL,updated_at=? WHERE work_item_id=?",
-                    (attempt_id, now, work_item_id),
-                )
-            budget_attempt = connection.execute(
-                "SELECT budget_attempt_id FROM quick_scan_budget_attempt "
-                "WHERE work_attempt_id=?",
-                (attempt_id,),
-            ).fetchone()
-            if budget_attempt is not None:
-                record_outcome(
-                    connection,
-                    budget_attempt["budget_attempt_id"],
-                    outcome=outcome,
-                    http_status_code=http_status_code,
-                    now=now,
-                    actual_cost_micros=actual_cost_micros,
-                    cost_source_ref=cost_source_ref,
-                )
-            append_work_event(
-                connection,
-                work_item_id,
-                outcome,
-                lease.lease_epoch,
-                now,
-                attempt_id=attempt_id,
-                old="leased",
-                new="uncertain" if outcome == "unknown" else "leased",
-            )
 
     def fail_received_without_answer(
         self, work_item_id: str, lease: Lease, attempt_id: str, *, reason_code: str
@@ -1184,135 +686,11 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         by absence of a checkpoint. Physical response/pack/budget rows stay
         immutable, and the owner must separately approve a new generation.
         """
-        if reason_code not in {
-            "missing_question",
-            "invalid_question",
-            "answer_generator_rejected_member",
-        }:
-            raise ValueError("received_without_answer_reason_invalid")
-        event_type = "received_without_answer:" + reason_code
-        with self._transaction() as connection:
-            item = read_work_item(connection, work_item_id)
-            attempt = connection.execute(
-                "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC LIMIT 1",
-                (work_item_id,),
-            ).fetchone()
-            if (
-                attempt is None
-                or attempt["attempt_id"] != attempt_id
-                or attempt["phase"] != "response_available"
-                or attempt["lease_epoch"] != lease.lease_epoch
-                or attempt["lease_token"] != lease.lease_token
-            ):
-                raise WorkConflictError("received_without_answer_final_attempt_mismatch")
-            response = read_final_checkpoint_response(
-                connection, attempt, attempt["receipt_sha256"]
-            )
-            if (
-                response["receipt"].get("http_status_code") != attempt["http_status_code"]
-                or attempt["http_status_code"] is None
-                or not 200 <= attempt["http_status_code"] < 300
-            ):
-                raise WorkConflictError("received_without_answer_response_unavailable")
-            if (
-                connection.execute(
-                    "SELECT 1 FROM answer_checkpoint WHERE work_item_id=?",
-                    (work_item_id,),
-                ).fetchone()
-                or connection.execute(
-                    "SELECT 1 FROM quick_scan_result_delivery WHERE work_item_id=?",
-                    (work_item_id,),
-                ).fetchone()
-            ):
-                raise WorkConflictError("received_without_answer_checkpoint_exists")
-            pack_member = connection.execute(
-                "SELECT pack_id FROM quick_scan_question_pack_member WHERE attempt_id=?",
-                (attempt_id,),
-            ).fetchone()
-            if pack_member is not None:
-                from .quick_scan_question_pack_journal import (
-                    api_question_pack_journal_read as _read,
-                )
-
-                pack = _read(connection, pack_member["pack_id"])
-                if (
-                    pack["physical_outcome"] != "response_available"
-                    or pack["members_uncertain"]
-                    or pack["receipt_sha256"] != response["receipt_sha256"]
-                ):
-                    raise WorkConflictError("received_without_answer_pack_unresolved")
-                budget = connection.execute(
-                    "SELECT b.status,t.terminal_outcome FROM quick_scan_budget_attempt b "
-                    "JOIN quick_scan_budget_terminal t USING(budget_attempt_id) WHERE b.budget_attempt_id=?",
-                    (pack["budget_attempt_id"],),
-                ).fetchone()
-                if budget is None or tuple(budget) != ("settled", "completed"):
-                    raise WorkConflictError("received_without_answer_budget_unresolved")
-            if item["status"] == "failed":
-                prior = connection.execute(
-                    "SELECT event_type,attempt_id,lease_epoch FROM work_event WHERE work_item_id=? AND to_status='failed' ORDER BY event_id DESC LIMIT 1",
-                    (work_item_id,),
-                ).fetchone()
-                if prior is None or tuple(prior) != (
-                    event_type,
-                    attempt_id,
-                    lease.lease_epoch,
-                ):
-                    raise WorkConflictError("received_without_answer_terminal_conflict")
-                return "failed"
-            # Capture time after acquiring the SQLite write lock; waiting
-            # for another writer cannot extend an expired lease.
-            now = self.now()
-            assert_work_lease(item, lease, now)
-            connection.execute(
-                "UPDATE work_item SET status='failed',lease_token=NULL,lease_expires_at=NULL,"
-                "uncertain_attempt_id=NULL,updated_at=? WHERE work_item_id=?",
-                (now, work_item_id),
-            )
-            append_work_event(
-                connection,
-                work_item_id,
-                event_type,
-                lease.lease_epoch,
-                now,
-                attempt_id=attempt_id,
-                old="leased",
-                new="failed",
-            )
-            return "failed"
-
-    @staticmethod
-    def _unsent_release_blocked(
-        connection: sqlite3.Connection, item: sqlite3.Row | dict, *, pure_history: bool = False
-    ) -> bool:
-        work_item_id = item["work_item_id"]
-        unsafe = connection.execute(
-            "SELECT 1 FROM attempt a "
-            "LEFT JOIN quick_scan_attempt_response r ON r.attempt_id=a.attempt_id "
-            "WHERE a.work_item_id=? AND ("
-            "a.phase IN ('send_intent','response_available','uncertain') "
-            "OR ((a.lease_epoch=? OR ?) AND a.phase NOT IN ('prepared','abandoned_unsent')) "
-            "OR r.attempt_id IS NOT NULL) LIMIT 1",
-            (work_item_id, item["lease_epoch"], int(pure_history)),
-        ).fetchone()
-        checkpoint = connection.execute(
-            "SELECT 1 FROM answer_checkpoint WHERE work_item_id=?", (work_item_id,)
-        ).fetchone()
-        unsettled = connection.execute(
-            "SELECT 1 FROM quick_scan_budget_attempt b WHERE "
-            "(b.status!='settled' OR b.in_flight!=0) AND ("
-            "b.work_attempt_id IN (SELECT attempt_id FROM attempt WHERE work_item_id=?) "
-            "OR b.budget_attempt_id IN (SELECT s.budget_attempt_id "
-            "FROM quick_scan_question_pack_send s JOIN quick_scan_question_pack_member m "
-            "ON m.pack_id=s.pack_id WHERE m.work_item_id=?)) LIMIT 1",
-            (work_item_id, work_item_id),
-        ).fetchone()
-        return bool(
-            unsafe is not None
-            or checkpoint is not None
-            or unsettled is not None
-            or item["uncertain_attempt_id"] is not None
+        return self.__attempts.fail_received_without_answer(
+            work_item_id, lease, attempt_id, reason_code=reason_code
         )
+
+    _unsent_release_blocked = staticmethod(unsent_release_blocked)
 
     def is_released_unsent(self, work_item_id: str) -> bool:
         """Observe original never-sent pending work in one read-only snapshot.
@@ -1322,56 +700,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         refusal can permit releasing a fresh lease but cannot turn sent history
         into a never-sent task. No caller-provided status is trusted here.
         """
-        validate_safe_identifier(work_item_id, "work_item_id")
-        if not self.path.is_file():
-            return False
-        with closing(
-            sqlite3.connect(
-                self.path.resolve().as_uri() + "?mode=ro",
-                uri=True,
-                timeout=120,
-                isolation_level=None,
-            )
-        ) as connection:
-            connection.row_factory = sqlite3.Row
-            connection.execute("PRAGMA query_only=ON")
-            connection.execute("BEGIN")
-            try:
-                item = connection.execute(
-                    "SELECT * FROM work_item WHERE work_item_id=?", (work_item_id,)
-                ).fetchone()
-                if (
-                    item is None
-                    or item["status"] != "pending"
-                    or item["lease_token"] is not None
-                    or item["lease_expires_at"] is not None
-                ):
-                    return False
-                released = connection.execute(
-                    "SELECT 1 FROM work_event WHERE work_item_id=? AND lease_epoch=? "
-                    "AND event_type IN ('lease_released_unsent','lease_expired_unsent') "
-                    "AND from_status='leased' AND to_status='pending' LIMIT 1",
-                    (work_item_id, item["lease_epoch"]),
-                ).fetchone()
-                fresh = (
-                    item["lease_epoch"] == 0
-                    and connection.execute(
-                        "SELECT 1 FROM attempt WHERE work_item_id=? LIMIT 1", (work_item_id,)
-                    ).fetchone()
-                    is None
-                )
-                if (released is None and not fresh) or self._unsent_release_blocked(
-                    connection, item, pure_history=True
-                ):
-                    return False
-                native_intent = connection.execute(
-                    "SELECT 1 FROM quick_scan_research_intent i, json_each(i.work_item_ids_json) m "
-                    "WHERE m.value=? LIMIT 1",
-                    (work_item_id,),
-                ).fetchone()
-                return native_intent is None
-            finally:
-                connection.execute("ROLLBACK")
+        return is_work_released_unsent(
+            self.path, work_item_id, is_blocked=self._unsent_release_blocked
+        )
 
     def release_unsent(self, work_item_id: str, lease: Lease) -> str:
         """Relinquish an exact live lease only when no request can be in flight.
@@ -1382,50 +713,9 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         unsent lease. The same transaction fences the old worker before it can
         obtain a send permit; neither the work identity nor its epoch is reset.
         """
-        validate_safe_identifier(work_item_id, "work_item_id")
-        with self._transaction() as connection:
-            now = self.now()
-            item = read_work_item(connection, work_item_id)
-            assert_work_lease(item, lease, now)
-            if self._unsent_release_blocked(connection, item):
-                raise WorkConflictError("unsent release requires no sent or received request")
-            prepared = connection.execute(
-                "SELECT attempt_id FROM attempt WHERE work_item_id=? AND lease_epoch=? "
-                "AND phase='prepared' ORDER BY ordinal",
-                (work_item_id, lease.lease_epoch),
-            ).fetchall()
-            for attempt in prepared:
-                connection.execute(
-                    "UPDATE attempt SET phase='abandoned_unsent',completed_at=? "
-                    "WHERE attempt_id=? AND phase='prepared'",
-                    (now, attempt["attempt_id"]),
-                )
-                append_work_event(
-                    connection,
-                    work_item_id,
-                    "attempt_abandoned_unsent",
-                    lease.lease_epoch,
-                    now,
-                    attempt_id=attempt["attempt_id"],
-                )
-            changed = connection.execute(
-                "UPDATE work_item SET status='pending',lease_token=NULL,lease_expires_at=NULL,"
-                "uncertain_attempt_id=NULL,updated_at=? WHERE work_item_id=? AND status='leased' "
-                "AND lease_epoch=? AND lease_token=?",
-                (now, work_item_id, lease.lease_epoch, lease.lease_token),
-            ).rowcount
-            if changed != 1:
-                raise LeaseFencedError("unsent release lost original lease")
-            append_work_event(
-                connection,
-                work_item_id,
-                "lease_released_unsent",
-                lease.lease_epoch,
-                now,
-                old="leased",
-                new="pending",
-            )
-            return "pending"
+        return self.__work_items.release_unsent(
+            work_item_id, lease, is_blocked=self._unsent_release_blocked
+        )
 
     def release_unsent_group(self, members: Sequence[tuple[str, Lease]]) -> None:
         """Release the entire original selection atomically or leave every lease alone."""
@@ -1450,88 +740,18 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         execution_receipt: Optional[dict] = None,
     ) -> None:
         """Keep a late receipt and close its budget transport slot atomically."""
-        validate_sha256(receipt_sha256, "receipt_sha256")
-        if budget_outcome is None and any(
-            value is not None for value in (http_status_code, actual_cost, cost_source_ref)
-        ):
-            raise ValueError("late budget details require a budget outcome")
-        actual_cost_micros = (
-            None
-            if actual_cost is None
-            else cost_to_micros(actual_cost, "actual_cost", allow_zero=True)
+        self.__attempts.note_late_receipt(
+            work_item_id,
+            lease,
+            attempt_id,
+            receipt_sha256=receipt_sha256,
+            budget_outcome=budget_outcome,
+            http_status_code=http_status_code,
+            actual_cost=actual_cost,
+            cost_source_ref=cost_source_ref,
+            execution_receipt=execution_receipt,
+            append_event=append_work_event,
         )
-        if actual_cost_micros is not None and not cost_source_ref:
-            raise ValueError("exact actual cost requires a source reference")
-        with self._transaction() as connection:
-            now = self.now()
-            item = read_work_item(connection, work_item_id)
-            attempt = connection.execute(
-                "SELECT * FROM attempt WHERE attempt_id=? AND work_item_id=? "
-                "AND lease_epoch=? AND lease_token=?",
-                (attempt_id, work_item_id, lease.lease_epoch, lease.lease_token),
-            ).fetchone()
-            if attempt is None or attempt["phase"] not in {
-                "send_intent",
-                "response_available",
-                "uncertain",
-            }:
-                raise WorkConflictError("late receipt does not match a sent attempt")
-            if (
-                item["status"] == "leased"
-                and item["lease_epoch"] == lease.lease_epoch
-                and item["lease_token"] == lease.lease_token
-                and now < item["lease_expires_at"]
-            ):
-                raise WorkConflictError("attempt still has a current lease")
-            previous = attempt["late_receipt_sha256"]
-            if (
-                attempt["receipt_sha256"] is not None
-                and attempt["receipt_sha256"] != receipt_sha256
-            ):
-                raise WorkConflictError("late receipt hash conflicts with attempt receipt")
-            if previous is not None:
-                if previous != receipt_sha256:
-                    raise WorkConflictError("late receipt hash conflicts with stored receipt")
-            else:
-                connection.execute(
-                    "UPDATE attempt SET late_receipt_sha256=? WHERE attempt_id=?",
-                    (receipt_sha256, attempt_id),
-                )
-                append_work_event(
-                    connection,
-                    work_item_id,
-                    "late_receipt",
-                    lease.lease_epoch,
-                    now,
-                    attempt_id=attempt_id,
-                )
-            if execution_receipt is not None:
-                persist_response(
-                    connection,
-                    attempt_id,
-                    execution_receipt,
-                    receipt_sha256=receipt_sha256,
-                    now=now,
-                )
-            if budget_outcome is not None:
-                budget_attempt = connection.execute(
-                    "SELECT budget_attempt_id,status FROM quick_scan_budget_attempt "
-                    "WHERE work_attempt_id=?",
-                    (attempt_id,),
-                ).fetchone()
-                if budget_attempt is None:
-                    raise WorkConflictError("late budget outcome has no linked reservation")
-                if budget_attempt["status"] != "in_flight" and previous is None:
-                    raise WorkConflictError("late budget reservation is no longer in flight")
-                record_outcome(
-                    connection,
-                    budget_attempt["budget_attempt_id"],
-                    outcome=budget_outcome,
-                    http_status_code=http_status_code,
-                    now=now,
-                    actual_cost_micros=actual_cost_micros,
-                    cost_source_ref=cost_source_ref,
-                )
 
     def save_answer_checkpoint(
         self,
@@ -1723,47 +943,11 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         different context (or a different body) to the same task is a conflict,
         and a checkpoint that does not match the supplied body is refused.
         """
-        validate_safe_identifier(work_item_id, "work_item_id")
-        if not isinstance(observation_context, dict) or not isinstance(standard_answer, dict):
-            raise ValueError("standard inputs must be documents")
-        with self._transaction() as connection:
-            item = read_work_item(connection, work_item_id)
-            row = connection.execute(
-                "SELECT c.*,w.*,a.attempt_id AS bound_attempt_id "
-                "FROM answer_checkpoint c JOIN work_item w ON w.work_item_id=c.work_item_id "
-                "JOIN attempt a ON a.attempt_id=c.attempt_id WHERE c.work_item_id=?",
-                (work_item_id,),
-            ).fetchone()
-            if row is None:
-                raise WorkConflictError("standard inputs require an existing answer checkpoint")
-            checkpoint = self.checkpoint_record(connection, row, validate_status=True)
-            payload = checkpoint["payload"]
-            side_tables = self.prepare_standard_inputs(
-                question_id=item["question_id"],
-                normalized_answer=payload["answer"],
-                source_urls=list(
-                    dict.fromkeys(
-                        list(payload["provenance"].get("source_urls") or [])
-                        + [
-                            r["source_url"]
-                            for r in payload["provenance"].get("provided_context_sources", [])
-                        ]
-                    )
-                ),
-                observation_context=observation_context,
-                standard_answer=standard_answer,
-            )
-            self.store_side_tables(
-                connection,
-                work_item_id=work_item_id,
-                item=dict(item),
-                now=self.now(),
-                **side_tables,
-            )
-            return {
-                "context_sha256": side_tables["context_sha256"],
-                "answer_sha256": side_tables["standard_sha256"],
-            }
+        return self.__checkpoint_writer.attach_standard_inputs(
+            work_item_id,
+            observation_context=observation_context,
+            standard_answer=standard_answer,
+        )
 
     def freeze_observation_context_before_send(
         self, work_item_id: str, lease: Lease, context: dict
@@ -1776,34 +960,12 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         document = validate_context_document(context, expected_sha256=canonical_sha256(context))
         if document["schema"] != CONTEXT_SCHEMA:
             raise ValueError("subject_dispatch_context2_required")
-        with self._transaction() as connection:
-            now = self.now()
-            item = read_work_item(connection, work_item_id)
-            assert_work_lease(item, lease, now)
-            existing = connection.execute(
-                "SELECT context_sha256 FROM quick_scan_work_context WHERE work_item_id=?",
-                (work_item_id,),
-            ).fetchone()
-            if (
-                existing is None
-                and connection.execute(
-                    "SELECT 1 FROM attempt WHERE work_item_id=? LIMIT 1",
-                    (work_item_id,),
-                ).fetchone()
-                is not None
-            ):
-                raise WorkConflictError("subject context must be frozen before any attempt")
-            self.store_side_tables(
-                connection,
-                work_item_id=work_item_id,
-                item=dict(item),
-                now=now,
-                context_encoded=canonical_bytes(document).decode("utf-8"),
-                context_sha256=canonical_sha256(document),
-                standard_encoded=None,
-                standard_sha256=None,
-            )
-        return {"context_sha256": canonical_sha256(document)}
+        return self.__checkpoint_writer.freeze_observation_context_before_send(
+            work_item_id,
+            lease,
+            context_encoded=canonical_bytes(document).decode("utf-8"),
+            context_sha256=canonical_sha256(document),
+        )
 
     def persist_subject_dispatch_receipt(
         self,
@@ -2067,7 +1229,7 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         self._transaction_state.question_pack_capability = capability
         self._transaction_state.question_pack_id = pack_id
         try:
-            with self.transaction() as connection:
+            with self._transaction() as connection:
                 yield connection
         finally:
             self._transaction_state.question_pack_id = previous_id
@@ -2123,16 +1285,6 @@ class QuickScanWorkStore(WorkLedgerReadQueries):
         )
 
     # Stable v1.1 operations shared with journal and transport components.
-    def connect(self):
-        """Open an owner writer connection for an established storage adapter."""
-        return self._connect()
-
-    @contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
-        """Delegate to the active owner transaction implementation."""
-        with self._transaction() as connection:
-            yield connection
-
     record_event = staticmethod(append_work_event)
 
     @staticmethod

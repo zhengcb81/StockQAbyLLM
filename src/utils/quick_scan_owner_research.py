@@ -174,8 +174,6 @@ def _native_batch_scope(store, task_contract, entries, sdk_id):
     """Read original task/intent/receipt/member bindings on every cache intake."""
     if task_contract["raw"].get("protocol") != "iqs.company-scan-task/1.0.0":
         return None
-    from contextlib import closing
-
     batch_response_scope = _runtime_public_api("batch_response_scope").batch_response_scope
 
     from src.utils.quick_scan_research_intent import (
@@ -184,16 +182,11 @@ def _native_batch_scope(store, task_contract, entries, sdk_id):
 
     if batch_response_scope(task_contract) is None:
         return None
-    with closing(store.connect()) as connection:
-        rows = connection.execute(
-            "SELECT i.intent_sha256 FROM quick_scan_research_intent i "
-            "JOIN quick_scan_attempt_response r ON r.attempt_id=i.native_attempt_id "
-            "WHERE i.task_sha256=? AND json_extract(r.receipt_json,'$.attempt_id')=?",
-            (canonical_sha256(task_contract["raw"]), sdk_id),
-        ).fetchall()
+    task_sha256 = canonical_sha256(task_contract["raw"])
+    rows = store.research_intents().hashes_for_sdk(task_sha256, sdk_id)
     if len(rows) != 1:
         raise OwnerResearchRejected("batch_original_native_intent_required")
-    original = get_intent_response(store, canonical_sha256(task_contract["raw"]), rows[0][0])
+    original = get_intent_response(store, task_sha256, rows[0])
     if (
         original is None
         or original.get("native_receipt") is None

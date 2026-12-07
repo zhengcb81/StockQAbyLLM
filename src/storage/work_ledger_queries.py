@@ -37,6 +37,7 @@ from src.storage.owner_decision_history_repo import (
     read_owner_retry_projection,
 )
 from src.storage.question_pack_repo import read_question_pack
+from src.storage.refresh_admission_repo import read_admission_record as read_record
 from src.storage.research_intent_repo import ResearchIntentQueries
 from src.storage.sqlite_engine import ReadOnlySQLiteEngine
 from src.storage.work_archive_repo import WorkArchiveQueries
@@ -47,7 +48,6 @@ from src.storage.work_checkpoint_query import (
 from src.storage.work_item_repo import read_work_item
 from src.storage.work_record_audit import verify_work_ledger_records
 from src.storage.work_schema_program import validate_read_only_layout
-from src.utils.quick_scan_refresh_admission_journal import read_record
 
 
 class WorkLedgerReadQueries:

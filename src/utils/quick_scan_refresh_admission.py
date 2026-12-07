@@ -8,12 +8,9 @@ This service only registers work; the original runner still owns execution.
 import copy
 import hashlib
 import re
-import sqlite3
 import tempfile
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import cast
 
 from src.storage.identity_snapshot import parse_identity_snapshot
 from src.storage.refresh_admission_inputs import (
@@ -32,8 +29,13 @@ from src.storage.refresh_admission_inputs import safe_read as safe_read
 from src.storage.refresh_admission_inputs import (
     verified_admission_path,
 )
+from src.storage.refresh_admission_repo import (
+    assert_admission_ledger_ready,
+    is_storage_error,
+    read_registered_admission,
+    verify_admitted_native_control,
+)
 
-from . import quick_scan_refresh_admission_journal as journal
 from .quick_scan_owner_refresh import OwnerRefreshClient
 from .quick_scan_refresh_batch import register_refresh_action
 from .quick_scan_refresh_consent import OwnerConsentEndpoint, RefreshConsentClient
@@ -42,7 +44,7 @@ from .quick_scan_result_outbox import (
     canonical_sha256,
     strict_json_loads,
 )
-from .quick_scan_work_store import SCHEMA_VERSION, QuickScanWorkStore
+from .quick_scan_work_store import QuickScanWorkStore
 
 _INPUT_FILENAMES = {
     "manifest": "manifest.json",
@@ -194,39 +196,11 @@ class RefreshAdmissionService:
             self._ledger_ready()
 
     def _ledger_ready(self):
-        path = verified_admission_path(self.store.path)
-        # A live SQLite writer legitimately retains WAL/SHM. Read committed
-        # state through SQLite's own snapshot/locking, never immutable=1 or a
-        # copied main file that silently omits the WAL. Path guards still apply.
-        for suffix in ("-wal", "-shm", "-journal"):
-            sidecar = Path(str(path) + suffix)
-            if sidecar.exists() or sidecar.is_symlink():
-                verified_admission_path(sidecar)
-        try:
-            with closing(
-                sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, isolation_level=None)
-            ) as connection:
-                connection.row_factory = sqlite3.Row
-                connection.execute("PRAGMA query_only=ON")
-                connection.execute("BEGIN")
-                if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-                    raise AdmissionRejected("refresh_admission_explicit_setup_required")
-                # Operations validate their current scope, work and budget;
-                # readiness does not re-audit unrelated historical payloads.
-                self.store.validate_schema(
-                    connection, schema_version=SCHEMA_VERSION, audit_records=False
-                )
-        except (OSError, sqlite3.Error) as error:
-            raise AdmissionRejected("refresh_admission_ledger_unavailable") from error
-        except ValueError as error:
-            if isinstance(error, AdmissionRejected):
-                raise
-            raise AdmissionRejected("refresh_admission_ledger_invalid") from error
+        assert_admission_ledger_ready(self.store.path, validate_schema=self.store.validate_schema)
 
     def read_registration(self, confirmation_id: str) -> dict | None:
         """Read the original persisted registration by its confirmation ID."""
-        with closing(self.store.connect()) as connection:
-            return cast(dict | None, journal.read_record(connection, confirmation_id))
+        return read_registered_admission(self.store, confirmation_id)
 
     def bundle(self, ref, policy=None, *, originals=None):
         from src.config.json_config_manager import JSONConfigManager
@@ -471,10 +445,6 @@ class RefreshAdmissionService:
                         "iqs.refresh_request/1.2.0",
                         "iqs.refresh_request/1.3.0",
                     }:
-                        from .quick_scan_owner_refresh_journal import (
-                            api_owner_refresh_journal_native_control as native_control,
-                        )
-
                         control = item["owner_control"]
                         if control["cohort_id"] != proof["request"]["cohort_id"]:
                             raise AdmissionRejected("refresh_admission_control_cohort_mismatch")
@@ -487,14 +457,9 @@ class RefreshAdmissionService:
                             identity_revision=bundle["identity"]["identity_revision"],
                             generation=control["target_generation"],
                         )
-                        with closing(self.store.connect()) as connection:
-                            source = native_control(
-                                connection,
-                                synthetic_target,
-                                controlled_binding,
-                                now=self.store.now(),
-                                require_ready=True,
-                            )
+                        source = verify_admitted_native_control(
+                            self.store, synthetic_target, controlled_binding
+                        )
                         planned = dict(
                             planned,
                             decision="dispatch_new_generation",
@@ -616,10 +581,14 @@ class RefreshAdmissionService:
                 API_requests=0,
                 registration=copy.deepcopy(receipt),
             )
-        except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
+        except (ValueError, KeyError, TypeError, OSError) as error:
             if isinstance(error, AdmissionRejected):
                 raise
             raise AdmissionRejected("refresh_admission_native_or_producer_rejected") from error
+        except Exception as error:
+            if is_storage_error(error):
+                raise AdmissionRejected("refresh_admission_native_or_producer_rejected") from error
+            raise
 
 
 # Additive, versioned owner exports for cross-module consumers.

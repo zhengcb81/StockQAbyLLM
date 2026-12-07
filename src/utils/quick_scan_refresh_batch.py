@@ -10,7 +10,7 @@ No lease, HTTP attempt, budget reservation or schema migration happens here.
 import copy
 
 from src.interfaces.refresh_admission_values import SPEC_FIELDS as SPEC_FIELDS
-from src.storage.work_schema_base import SCHEMA_VERSION
+from src.storage.refresh_admission_repo import run_owner_refresh_batch_transaction
 from src.utils.quick_scan_result_outbox import canonical_bytes
 
 
@@ -68,17 +68,23 @@ def _attach_validated_specs(store, specs, *, run_id, scan_id):
     return items
 
 
-def attach_owner_refresh_batch(store, specifications, *, run_id, scan_id, recheck):
+def attach_owner_refresh_batch(store, specifications, *, run_id, scan_id, recheck, tx_runner=None):
     if not callable(recheck):
         raise ValueError("refresh_batch_invalid")
     specs = _validated_specs(specifications)
-    with store.transaction() as connection:
-        if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-            raise ValueError("refresh_batch_executor_schema_unavailable")
-        store.validate_schema(connection, schema_version=SCHEMA_VERSION)
+    runner = run_owner_refresh_batch_transaction if tx_runner is None else tx_runner
+
+    def _run(_connection):
         recheck()
         items = _attach_validated_specs(store, specs, run_id=run_id, scan_id=scan_id)
         recheck()
+        return items
+
+    items = runner(
+        store,
+        schema_error="refresh_batch_executor_schema_unavailable",
+        body=_run,
+    )
     return dict(
         protocol="stockqa.refresh_batch_registration/1.0.0",
         items=items,
@@ -91,7 +97,17 @@ def attach_owner_refresh_batch(store, specifications, *, run_id, scan_id, rechec
 
 
 def register_refresh_action(
-    store, specifications, *, action, run_id, scan_id, recheck, references=None, continuation=None
+    store,
+    specifications,
+    *,
+    action,
+    run_id,
+    scan_id,
+    recheck,
+    references=None,
+    continuation=None,
+    tx_runner=None,
+    journal_repo=None,
 ):
     """Internal atomic action registration, never an authentication endpoint.
 
@@ -107,11 +123,11 @@ def register_refresh_action(
     value = journal.inputs(action, specifications, run_id, scan_id, references)
     confirmation_id = value["action"]["confirmation_id"]
     original_specs = value["specifications"]
-    with store.transaction() as connection:
-        if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-            raise ValueError("refresh_admission_executor_schema_unavailable")
-        store.validate_schema(connection, schema_version=SCHEMA_VERSION)
-        existing = journal.read_record(connection, confirmation_id)
+    runner = run_owner_refresh_batch_transaction if tx_runner is None else tx_runner
+    repo_kwargs = {} if journal_repo is None else {"repo": journal_repo}
+
+    def _run(connection):
+        existing = journal.read_record(connection, confirmation_id, **repo_kwargs)
         if existing is not None:
             if existing["inputs"] != value:
                 raise ValueError("refresh_admission_idempotency_conflict")
@@ -138,7 +154,9 @@ def register_refresh_action(
             if original_specs
             else []
         )
-        receipt = journal.publish(connection, value, items, registered_at=store.now())
+        receipt = journal.publish(
+            connection, value, items, registered_at=store.now(), **repo_kwargs
+        )
         if continuation is not None:
             from .quick_scan_owner_budget_continuation import register_cells
 
@@ -152,4 +170,10 @@ def register_refresh_action(
                 now=store.now(),
             )
         recheck("current_permissions")
-    return receipt
+        return receipt
+
+    return runner(
+        store,
+        schema_error="refresh_admission_executor_schema_unavailable",
+        body=_run,
+    )

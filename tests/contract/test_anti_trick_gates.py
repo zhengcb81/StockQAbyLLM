@@ -62,7 +62,7 @@ def test_runtime_scan_has_no_new_slack_or_zero_rule_violations():
     result = scan(
         ROOT,
         ("src", "main.py", "main_with_llm.py", "scripts"),
-        ("src/storage", "src/utils/quick_scan_work_store.py"),
+        ("src/storage",),
         MACHINE_ENTRIES,
         ("src/utils/logger.py:_FAILURE_CONTEXT",),
         pyproject=ROOT / "pyproject.toml",

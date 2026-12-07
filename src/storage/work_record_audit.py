@@ -22,6 +22,9 @@ from src.storage.owner_decision_history_repo import (
 )
 from src.storage.prepaid_quota_repo import validate_tables as validate_quota_tables
 from src.storage.question_pack_repo import validate_pack_records as validate_pack_tables
+from src.storage.refresh_admission_repo import (
+    validate_admission_tables as validate_admission_tables,
+)
 from src.storage.subject_dispatch_repo import validate_tables as validate_subject_tables
 from src.storage.work_checkpoint_query import read_verified_checkpoint
 from src.storage.work_schema_base import SCHEMA_VERSION
@@ -30,9 +33,6 @@ from src.utils import quick_scan_external_journal
 from src.utils.logger import get_package_logger, log_caught_failure
 from src.utils.quick_scan_external_continuation import (
     validate_tables as validate_continuation_tables,
-)
-from src.utils.quick_scan_refresh_admission_journal import (
-    validate_tables as validate_admission_tables,
 )
 from src.utils.quick_scan_result_outbox import (
     canonical_bytes,

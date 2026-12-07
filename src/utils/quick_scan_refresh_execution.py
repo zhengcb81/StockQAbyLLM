@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from json import JSONDecodeError
 from pathlib import Path
-from sqlite3 import Error as SQLiteError
 
 from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
 from src.interfaces.quick_scan_result_proof import QuickScanResultProofPort
@@ -26,7 +25,9 @@ from src.providers.llm_response_parser import LLMResponseParser
 from src.storage.refresh_admission_inputs import read_admission_snapshot
 from src.storage.sqlite_direct_recovery import (
     find_question_pack_for_attempt,
+    is_storage_error,
     list_recoverable_work_items,
+    recovery_member_transaction,
 )
 
 from .logger import record_execution_failure
@@ -569,18 +570,14 @@ class ApprovedRefreshSession:
                 self.assert_received_checkpoint_recovery(
                     work_id, attempt["attempt_id"], store=store
                 )
-                with store.transaction() as con:
-                    member = con.execute(
-                        "SELECT pack_id FROM quick_scan_question_pack_member WHERE attempt_id=?",
-                        (attempt["attempt_id"],),
-                    ).fetchone()
-                if member is None:
+                pack_id = find_question_pack_for_attempt(store, attempt["attempt_id"])
+                if pack_id is None:
                     visible_single = store.get_research_visible_output(attempt["attempt_id"])
                     if visible_single is not None:
                         single_attempts.append((work_id, qid, attempt, visible_single))
                         continue
                     raise AdmissionRejected("received_checkpoint_original_pack_required")
-                pack = store.get_question_pack(member["pack_id"])
+                pack = store.get_question_pack(pack_id)
                 if (
                     pack["physical_outcome"] != "response_available"
                     or pack["members_uncertain"]
@@ -612,7 +609,7 @@ class ApprovedRefreshSession:
             if answer is None:
                 raise AdmissionRejected("received_checkpoint_original_body_invalid")
             self.validate_session()
-            with store.transaction():
+            with recovery_member_transaction(store):
                 existing = store.get_answer_checkpoint(work_id)
                 if existing is not None:
                     self.assert_received_checkpoint_recovery(
@@ -765,7 +762,7 @@ class ApprovedRefreshSession:
             for member in pack["members"]:
                 decode_error = None
                 try:
-                    with store.transaction():
+                    with recovery_member_transaction(store):
                         if (
                             replay_path is not None
                             and read_admission_snapshot(replay_path)[1] != replay_raw
@@ -1001,8 +998,12 @@ class ApprovedRefreshSession:
             # attempt. Business refusals below keep their own reason and type.
             try:
                 return read(identity)
-            except (JSONDecodeError, UnicodeDecodeError, SQLiteError) as error:
+            except (JSONDecodeError, UnicodeDecodeError) as error:
                 raise NativeCheckpointReadError(work_item_id, attempt_id) from error
+            except Exception as error:
+                if is_storage_error(error):
+                    raise NativeCheckpointReadError(work_item_id, attempt_id) from error
+                raise
 
         context = read_evidence(store.get_observation_context, work_item_id)
         standard = read_evidence(store.get_standard_answer, work_item_id)

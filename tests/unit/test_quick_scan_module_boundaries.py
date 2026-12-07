@@ -21,17 +21,7 @@ SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
 #: Modules that own a raw SQLite connection or drive the owner store's
 #: transaction/connection seam directly. A consumer that leases the seam through
 #: a declared storage port (``repo.owner_transaction(store)``) is not listed.
-STORE_SQL_ADAPTERS = {
-    "utils/quick_scan_owner_research.py",
-    "utils/quick_scan_question_pack_journal.py",
-    "utils/quick_scan_refresh_admission.py",
-    "utils/quick_scan_refresh_batch.py",
-    "utils/quick_scan_refresh_execution.py",
-    "utils/quick_scan_refresh_inspect.py",
-    "utils/quick_scan_research_session.py",
-    "utils/quick_scan_saved_research_publication.py",
-    "utils/quick_scan_work_store.py",
-}
+STORE_SQL_ADAPTERS: frozenset[str] = frozenset()
 
 #: The single module allowed to drive the raw question-pack transaction seam.
 QUESTION_PACK_SEAM_OWNER = "utils/quick_scan_question_pack_journal.py"
@@ -255,6 +245,7 @@ def test_question_pack_raw_transaction_seam_has_one_declared_consumer():
 
 def test_production_store_consumers_use_only_owner_public_members():
     """A consumer may call the declared store API, never a private member."""
+    from src.storage.work_ledger_owner import WorkLedgerWriteOwner
     from src.utils.quick_scan_refresh_inspect import (
         READ_ONLY_VIEW_API_METHODS,
         ReadOnlyWorkView,
@@ -262,7 +253,8 @@ def test_production_store_consumers_use_only_owner_public_members():
 
     store_private = {
         name
-        for name, value in store.QuickScanWorkStore.__dict__.items()
+        for owner_cls in (store.QuickScanWorkStore, WorkLedgerWriteOwner)
+        for name, value in owner_cls.__dict__.items()
         if name.startswith("_") and not name.startswith("__") and callable(value)
     }
     store_private.add("_transaction_state")
@@ -272,7 +264,11 @@ def test_production_store_consumers_use_only_owner_public_members():
         if name.startswith("_") and not name.startswith("__") and callable(value)
     }
     forbidden = store_private | view_private
-    owner_modules = {"quick_scan_work_store.py", "quick_scan_refresh_inspect.py"}
+    owner_modules = {
+        "quick_scan_work_store.py",
+        "quick_scan_refresh_inspect.py",
+        "work_ledger_owner.py",
+    }
 
     violations = []
     for source_path in _source_paths():
