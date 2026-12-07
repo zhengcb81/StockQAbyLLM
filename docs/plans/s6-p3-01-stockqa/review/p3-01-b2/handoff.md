@@ -140,3 +140,49 @@ insert_dispatch` 仍在同一个 owner 事务内；`consume` 仍是一次性
   `tests/unit/test_external_research_continuation.py`（续查准入）。
 - 回执校验：
   `python -m tools.anti_trick_gate_spec review docs/plans/s6-p3-01-stockqa/review/p3-01-b2/review_receipt.json --revision 02c99bd6da713df02d081fa4e57a64c6f3e06f71 --root .`
+
+## 8. 卡片条目逐项对照（可核查）
+
+| 卡条目 | 要求 | 证据 | 判定 |
+| --- | --- | --- | --- |
+| 0 | 独立 worktree + 新分支 | `C:/Temp/s6a/p3-01-b2-qa` / `codex/p3-01-b2-qa-ext-sql-20261206`（`git worktree list`） | ✅ |
+| 0 | 冻结基线 = `origin/master` | `d4c29a2`（卡中 `POST_AB1_MASTER_SHA` 为占位符，已按实际 HEAD 解析并记入第 6 节） | ✅ |
+| 0 | `tools/anti_trick_gate_spec/` 只读不改 | `git status tools/anti_trick_gate_spec` 为空；manifest LF SHA-256 `84568690…cd032e4` | ✅ |
+| 1 | 仅两个模块 35 处 SQL | `AT-07`：journal 22→0、continuation 13→0，其余模块计数不变 | ✅ |
+| 1 | 不碰 work_store / question_pack / saved_publication / refresh_admission | `git diff --name-only` 仅 5 个文件；上述模块 `clean` | ✅ |
+| 1 | 不动 13 个业务 ContextVar | `AT-05` 13→13 | ✅ |
+| 1 | 不做 `>600L` 大拆 | 新仓储 400 / 219 行；未触碰 `>600L` 既有文件拆分 | ✅ |
+| 1 | 不新增无理运行时拒绝门禁（IR-11） | 唯一新增分支（`budget is None`）已按审查 P2-2 回退，`cast` 纯类型 | ✅ |
+| 2.1 | 22 处日志 SQL 迁移 | `src/storage/external_search_repo.py`（16 条语句） | ✅ |
+| 2.1 | 13 处续查 SQL 迁移 | `src/storage/external_continuation_repo.py`（12 条语句） | ✅ |
+| 2.1 | 复用 `sqlite_engine.py` | 路径读取：repo → `external_journal_reads` → `sqlite_engine.open_owned_read_snapshot`（运行时同一函数对象，已验证 `is` 为 True）；事务内读取沿用 owner 连接，无需另开引擎 | ✅（间接复用，见备注 A） |
+| 2.2 | 白名单永久摘除 2 项 | `STORE_SQL_ADAPTERS` 11→9，两文件已不在集合 | ✅ |
+| 2.3 | B-01 新鲜子进程阻断 sqlite3 与 src.storage | 子进程内 `sys.modules` 中 `src.storage*` 共 11 项、**真实模块 0 项**、`sqlite3` 为毒化替身（本轮实测） | ✅（见备注 B） |
+| 2.3 | B-02 纯内存非继承 Protocol 替身 | `MemorySearchRepo` / `MemoryContinuationRepo`，`__mro__ == (double, object)` 显式断言 | ✅ |
+| 2.3 | 付费银行冷恢复 / 0 重复计费 / 0 重复外呼 | 新增 5 例跨新 store 实例：settled 复用不重复计费、已派发未知拒绝重发且 `consume` 冲突、同 receipt 重放幂等/异 charge 冲突、续查注册幂等（仅 1 条 admission）、已派发槽位重启不二次外呼 | ✅ |
+| 2.3 | `stockqa-continuation-bank` 冷读 | 既有 `tests/unit/test_quick_scan_dashboard_owner_ports.py::test_continuation_reads_an_existing_owned_empty_ledger`：CLI 冷读 exit 0、`rows: []`、`API_requests=0`、`database_writes=0`、账本字节不变；另有 `test_quick_scan_refresh_inspect.py` 覆盖 binding snapshot 成功/拒绝 | ✅（见备注 C） |
+| 2.4 | `AT-07` 72→37、0 回退、0 slack | `baseline-diff` `valid:true, errors:[]`；契约测试 `slack()` 空 | ✅ |
+| 3.RT-01 | manifest / diff / scan / boundaries / ci-contract | 全绿（第 4 节） | ✅ |
+| 3.RT-02 | 18 脚本可导入 + 重点回归 | 13 模块/18 命令导入成功；unit 4038 passed | ✅ |
+| 3.RT-03 | ruff / compileall / 双平台 mypy | 0 error、0 新增 ignore、219 files | ✅ |
+| 3.RT-04 | 脱敏/轮转 + 原子性/只读隔离/防重发 | `tests/contract` 12 passed；只读快照经 `query_only=ON` 与既有 refresh_inspect 用例 | ✅ |
+| 3.RT-05 | 推送 + PR + 双 workflow | PR #34；`ci.yml` 全量离线 ubuntu+windows+coverage success；`installed-wheel.yml` ubuntu+windows 双平台 18/18 成功 | ✅ |
+| 3.RT-06 | 冻结后独立只读审查 + 回执 | Round-1/Round-2 均 ACCEPT（最终 0 P0/0 P1/0 P2）；`review` exit 0；回执单独提交 `587ec99` | ✅ |
+| 3.RT-07 | 完整交接包 | 本文件 + 回执；分支/PR/源码 SHA/回执 SHA/双 Run URL/Before→After/已拦截修复项齐备 | ✅ |
+
+**备注 A（`sqlite_engine` 复用形态）**：续查侧所有语句都在调用方事务内执行，
+不需要自建连接；搜索侧的按路径读取经由 `external_journal_reads` 使用
+`sqlite_engine.open_owned_read_snapshot` 打开 owner 只读快照。故“复用引擎”
+体现为：事务由 owner 提供、快照由引擎提供，新仓储不新开任何连接。
+
+**备注 B（B-01 的“阻断”形态）**：MetaPathFinder 把每个 `src.storage*` 导入
+交给惰性替身（属性被调用即抛错），因此**任何真实仓储/连接都不会被加载**；
+未声明的存储依赖若被调用会立即失败，字面 SQL/驱动导入另由 AST 用例守护。
+
+**备注 C（银行冷读的证据归属）**：`stockqa-continuation-bank` 为只读投影
+（自身返回 `API_requests: 0, database_writes: 0`，`__main__` 注入
+`deny_network`）。其冷读成功路径需要一条已持久化的 refresh binding，
+因此由既有 `test_continuation_reads_an_existing_owned_empty_ledger`
+（空账本成功路径）与 `test_quick_scan_refresh_inspect.py`（含绑定的成功/拒绝
+路径）覆盖，二者均在本轮 4038 例全量回归中通过；本轮新增的 5 例负责
+“崩溃/未知结果”的计费与外呼不变量。二者合起来覆盖卡中该条。
