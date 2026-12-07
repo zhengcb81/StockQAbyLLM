@@ -65,8 +65,10 @@ def _run_fresh_subprocess(
 ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env["PYTHONPATH"] = str(ROOT)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     return subprocess.run(
-        [sys.executable, "-B", "-c", program, str(tmp_path), *extra_args],
+        [sys.executable, "-X", "utf8", "-B", "-c", program, str(tmp_path), *extra_args],
         env=env,
         cwd=tmp_path,
         capture_output=True,
