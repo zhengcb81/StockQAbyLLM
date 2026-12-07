@@ -55,6 +55,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       STOCKQA_RUN_LIVE_E2E: '0'
+      PYTHONUTF8: '1'
     steps:
       - id: prior
         uses: actions/cache/restore@v4
@@ -117,9 +118,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       STOCKQA_RUN_LIVE_E2E: '0'
+      PYTHONUTF8: '1'
       S6_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v5
