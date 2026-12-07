@@ -163,7 +163,7 @@ insert_dispatch` 仍在同一个 owner 事务内；`consume` 仍是一次性
 | 2.3 | `stockqa-continuation-bank` 冷读 | 既有 `tests/unit/test_quick_scan_dashboard_owner_ports.py::test_continuation_reads_an_existing_owned_empty_ledger`：CLI 冷读 exit 0、`rows: []`、`API_requests=0`、`database_writes=0`、账本字节不变；另有 `test_quick_scan_refresh_inspect.py` 覆盖 binding snapshot 成功/拒绝 | ✅（见备注 C） |
 | 2.4 | `AT-07` 72→37、0 回退、0 slack | `baseline-diff` `valid:true, errors:[]`；契约测试 `slack()` 空 | ✅ |
 | 3.RT-01 | manifest / diff / scan / boundaries / ci-contract | 全绿（第 4 节） | ✅ |
-| 3.RT-02 | 18 脚本可导入 + 重点回归 | 13 模块/18 命令导入成功；unit 4038 passed | ✅ |
+| 3.RT-02 | 18 脚本可导入 + 重点回归 | 13 模块/18 命令导入成功；unit 4038 passed / 8 skipped；integration+smoke 275 passed / 1 skipped；`tests/composition` 三个 continuation 文件显式跳过 21 例（需 isolated original101 副本，非失败） | ✅ |
 | 3.RT-03 | ruff / compileall / 双平台 mypy | 0 error、0 新增 ignore、219 files | ✅ |
 | 3.RT-04 | 脱敏/轮转 + 原子性/只读隔离/防重发 | `tests/contract` 12 passed；只读快照经 `query_only=ON` 与既有 refresh_inspect 用例 | ✅ |
 | 3.RT-05 | 推送 + PR + 双 workflow | PR #34；`ci.yml` 全量离线 ubuntu+windows+coverage success；`installed-wheel.yml` ubuntu+windows 双平台 18/18 成功 | ✅ |
