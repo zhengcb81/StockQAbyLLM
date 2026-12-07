@@ -12,6 +12,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from src.config.json_config_manager import JSONConfigManager
 from src.storage.identity_snapshot import parse_identity_snapshot
 from src.storage.refresh_admission_inputs import (
     CONFIG_KEYS,
@@ -36,7 +37,12 @@ from src.storage.refresh_admission_repo import (
     verify_admitted_native_control,
 )
 
+from .quick_scan_c06_authority import load_c06_authority
 from .quick_scan_owner_refresh import OwnerRefreshClient
+from .quick_scan_question_manifest import (
+    bind_manifest_to_questions,
+    load_question_manifest,
+)
 from .quick_scan_refresh_batch import register_refresh_action
 from .quick_scan_refresh_consent import OwnerConsentEndpoint, RefreshConsentClient
 from .quick_scan_result_outbox import (
@@ -203,14 +209,6 @@ class RefreshAdmissionService:
         return read_registered_admission(self.store, confirmation_id)
 
     def bundle(self, ref, policy=None, *, originals=None):
-        from src.config.json_config_manager import JSONConfigManager
-
-        from .quick_scan_c06_authority import load_c06_authority
-        from .quick_scan_question_manifest import (
-            bind_manifest_to_questions,
-            load_question_manifest,
-        )
-
         paths = execution_input_paths(self.config["execution_inputs_root"], ref)
         directory = paths["manifest"].parent
         verified_admission_path(directory, directory=True)

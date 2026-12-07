@@ -5,9 +5,20 @@
 """
 
 from abc import ABC, abstractmethod
-from typing import List
+from dataclasses import dataclass
+from typing import Any, Dict, List, Tuple
 
 from src.core.models import SearchResult
+
+
+@dataclass(frozen=True)
+class QuestionPackSearchResult:
+    """One physical response and its independently parsed logical answers."""
+
+    results: Tuple[SearchResult, ...]
+    missing_question_ids: Tuple[str, ...]
+    invalid_question_ids: Tuple[str, ...]
+    execution_metadata: Dict[str, Any]
 
 
 class SearchProvider(ABC):

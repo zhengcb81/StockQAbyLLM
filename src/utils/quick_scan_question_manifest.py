@@ -13,11 +13,13 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Sequence
 
 from src.core.models import Question
 from src.interfaces.quick_scan_work_values import NativeCheckpointReadError
-from src.utils.quick_scan_work_store import QuickScanWorkStore
+
+if TYPE_CHECKING:
+    from src.utils.quick_scan_work_store import QuickScanWorkStore
 
 __all__ = [
     "MANIFEST_CONTRACT_ID",

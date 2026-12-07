@@ -2,7 +2,10 @@
 
 This module stays strictly pure stdlib + ``src.interfaces.*`` with zero runtime
 imports from storage, provider, utils, runner, sqlite3, or HTTP packages.
-Every Protocol stays well below the M10 ``max_port_methods <= 15`` ceiling.
+Every individual role Protocol declares at most 10 direct methods (well below
+the M10 ``max_port_methods <= 15`` ceiling); composite ports
+(``WorkDispatchStorePort`` and ``QuestionPackStorePort``) inherit from two
+disjoint narrow role Protocols without adding methods of their own.
 """
 
 from __future__ import annotations

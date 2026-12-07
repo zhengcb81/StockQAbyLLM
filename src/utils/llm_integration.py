@@ -9,6 +9,7 @@ import copy
 import hashlib
 import inspect
 import json
+import re
 import time
 import uuid
 from collections import defaultdict
@@ -19,7 +20,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, TypeVar, cast
 
 from src.core.models import Question, SearchResult
 from src.interfaces.dispatch_context import DispatchContext, RouteBinding
-from src.interfaces.search_provider import SearchProvider
+from src.interfaces.search_controls import validate_search_generation_controls
+from src.interfaces.search_provider import QuestionPackSearchResult, SearchProvider
 from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
 from src.utils.quick_scan_work_transport import (
@@ -1077,10 +1079,6 @@ class OrderedSearchProviderCascade(SearchProvider):
         dispatch_context: Optional[DispatchContext] = None,
     ):
         """Use the same ordered policy for one physical question pack."""
-        import re
-
-        from src.providers.llm_client import validate_search_generation_controls
-
         if not standalone and (
             not self.require_search or external_answer_search_mode(dispatch_context) is not None
         ):
@@ -1121,8 +1119,6 @@ class OrderedSearchProviderCascade(SearchProvider):
         dispatch_context: Optional[DispatchContext] = None,
     ):
         """One policy engine; pack diagnostics never become financial answers."""
-        from src.providers.llm_provider import QuestionPackSearchResult
-
         pack_result = None
         last_failure_pack = None
         expected_ids = tuple(item.question_id for item in (question_pack or ()))

@@ -12,6 +12,10 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from src.config.quick_scan_search_policy import (
+    assert_policy_frozen,
+    execution_query_plans,
+)
 from src.interfaces.quick_scan_work_values import cost_to_micros
 
 _RATE_FIELDS = (
@@ -232,8 +236,6 @@ class ExternalSearchCostResolver:
     """
 
     def __init__(self, policy: Any) -> None:
-        from src.config.quick_scan_search_policy import execution_query_plans
-
         execution_query_plans(policy)
         self.policy = policy
 
@@ -262,8 +264,6 @@ class ExternalSearchCostResolver:
             raise ValueError("external pricing proof does not match the frozen policy")
 
     def __call__(self, receipt: Dict[str, Any]) -> Optional[dict]:
-        from src.config.quick_scan_search_policy import assert_policy_frozen
-
         assert_policy_frozen(self.policy)
         if not isinstance(receipt, dict) or receipt.get("origin") != "external":
             return None

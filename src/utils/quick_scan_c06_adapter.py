@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src.utils.quick_scan_observation_context import build_observation
 from src.utils.quick_scan_result_outbox import (
     CAPABILITIES,
     CONTRACT_VERSION_KEYS,
@@ -277,8 +278,6 @@ def build_complete_c06_package(
             f"answer status is not packageable: {standard_answer.get('status')!r}"
         )
     contract_versions, capabilities, component_version, build_id = _envelope_facts(authority)
-
-    from src.utils.quick_scan_observation_context import build_observation
 
     try:
         observation = build_observation(

@@ -15,7 +15,6 @@ import json
 import logging
 import os
 import re
-import sqlite3
 import stat
 import sys
 from collections import deque
@@ -29,6 +28,10 @@ from typing import Any, Protocol
 from src.interfaces.quick_scan_work_values import (
     AdmissionRejected,
     BudgetAdmissionError,
+)
+from src.interfaces.transport_outcome import (
+    is_sqlite_error,
+    validate_sqlite_error_code,
 )
 from src.utils._execution_file_lock import owner_file_lock
 from src.utils.execution_feedback import (
@@ -163,16 +166,14 @@ def build_failure_diagnostic(error, *, stage, references=None):
                 node["code"] = code
         # Bypass user-defined __getattribute__ and descriptors, and only consult
         # native instance data for the two owner-approved diagnostic vocabularies.
-        if isinstance(current, sqlite3.Error) or kind is AdmissionRejected:
+        sqlite_error = is_sqlite_error(current)
+        if sqlite_error or kind is AdmissionRejected:
             attributes = BaseException.__dict__["__dict__"].__get__(current)
-            if isinstance(current, sqlite3.Error):
-                code, name = attributes.get("sqlite_errorcode"), attributes.get("sqlite_errorname")
-                if (
-                    type(code) is int
-                    and type(name) is str
-                    and name.startswith("SQLITE_")
-                    and getattr(sqlite3, name, None) == code
-                ):
+            if sqlite_error:
+                code, name = validate_sqlite_error_code(
+                    attributes.get("sqlite_errorcode"), attributes.get("sqlite_errorname")
+                )
+                if code is not None and name is not None:
                     node.update(sqlite_errorcode=code, sqlite_errorname=name)
             else:
                 reason = attributes.get("reason")

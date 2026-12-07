@@ -21,10 +21,16 @@ from src.interfaces.quick_scan_lifecycle import (
     RegisteredWorkPort,
 )
 from src.interfaces.quick_scan_work_values import (
+    Lease,
     quick_scan_receipt_sha256,
     sanitize_transport_receipt,
 )
+from src.interfaces.search_controls import resolve_search_endpoint
 from src.providers.llm_client import LLMClient
+from src.utils import (
+    quick_scan_owner_budget_continuation,
+    quick_scan_owner_refresh_api,
+)
 from src.utils.logger import get_package_logger, log_native_refusal
 from src.utils.quick_scan_component_api import (
     company_agent_public_api,
@@ -35,7 +41,31 @@ from src.utils.quick_scan_owner_refresh_api import (
     owner_recovery_authority,
     owner_routing_policy,
 )
-from src.utils.quick_scan_result_outbox import canonical_sha256
+from src.utils.quick_scan_provided_context import (
+    api_provided_context_prepare as prepare_provided_context,
+)
+from src.utils.quick_scan_research_intent import (
+    api_research_intent_build_binding as build_intent,
+)
+from src.utils.quick_scan_research_intent import (
+    api_research_intent_endpoint_profile_id as make_profile_id,
+)
+from src.utils.quick_scan_research_intent import (
+    api_research_intent_get_response as get_intent_response,
+)
+from src.utils.quick_scan_research_intent import (
+    api_research_intent_is_endpoint_profile_id as is_opaque_profile_id,
+)
+from src.utils.quick_scan_research_session import (
+    api_research_session_build_binding as build_native_session,
+)
+from src.utils.quick_scan_research_session import (
+    api_research_session_find_attempt_for_task_intent as find_attempt_for_task_intent,
+)
+from src.utils.quick_scan_research_session import (
+    api_research_session_register as register_native_session,
+)
+from src.utils.quick_scan_result_outbox import canonical_sha256, strict_json_loads
 from src.utils.quick_scan_work_transport import configure_budget_binding
 
 _logger = get_package_logger(__name__)
@@ -67,17 +97,11 @@ def _runtime_public_api(*operations):
 
 def _owner_runtime_projection(owner):
     """Use the optional narrow capability, with the public API's legacy fallback."""
-    from src.utils.quick_scan_owner_refresh_api import runtime_projection
-
-    return runtime_projection(owner)
+    return quick_scan_owner_refresh_api.runtime_projection(owner)
 
 
 def _original_endpoint_profile(ca_profile, native_profile, client):
     """Use the native receipt profile; use CA history only when it is absent."""
-    from src.utils.quick_scan_research_intent import (
-        api_research_intent_is_endpoint_profile_id as is_opaque_profile_id,
-    )
-
     if ca_profile is not None and native_profile is not None and ca_profile != native_profile:
         raise OwnerResearchRejected("original_endpoint_profile_conflict")
     if native_profile is not None:
@@ -179,10 +203,6 @@ def _native_batch_scope(store, task_contract, entries, sdk_id):
         return None
     batch_response_scope = _runtime_public_api("batch_response_scope").batch_response_scope
 
-    from src.utils.quick_scan_research_intent import (
-        api_research_intent_get_response as get_intent_response,
-    )
-
     if batch_response_scope(task_contract) is None:
         return None
     task_sha256 = canonical_sha256(task_contract["raw"])
@@ -237,15 +257,9 @@ class OwnerResearchServices:
         endpoint = client.base_url
         provider = client.provider_name
         if native_search:
-            from src.providers.llm_client import resolve_search_endpoint
-
             endpoint, provider, _protocol = resolve_search_endpoint(
                 client.base_url, client.model, client.provider_name
             )
-        from src.utils.quick_scan_research_intent import (
-            api_research_intent_endpoint_profile_id as make_profile_id,
-        )
-
         return make_profile_id(
             endpoint,
             route_id=work.route_id,
@@ -413,8 +427,6 @@ class OwnerResearchServices:
         )
         from referencing import Registry
         from referencing.exceptions import Unresolvable
-
-        from src.utils.quick_scan_result_outbox import strict_json_loads
 
         self._assert_registered_inputs()
         owner_setup = self.owner.subject_dispatch_setup()
@@ -607,10 +619,8 @@ class OwnerResearchServices:
             raise OwnerResearchRejected("original_information_cutoff_required")
         for question in self.questions.values():
             self.lifecycle.question_pack_group_key(question)
-        from .quick_scan_owner_budget_continuation import assert_research_task
-
         if not _owner_runtime_projection(self.owner).recovery_only:
-            assert_research_task(
+            quick_scan_owner_budget_continuation.assert_research_task(
                 self.owner, self.task, store=self.store, search_service=self.search_service
             )
 
@@ -803,13 +813,6 @@ class OwnerResearchServices:
                 if self.native_session:
                     if len(handles) != 1:
                         raise OwnerResearchRejected("native_multiturn_question_pack_not_supported")
-                    from src.utils.quick_scan_research_session import (
-                        api_research_session_build_binding as build_native_session,
-                    )
-                    from src.utils.quick_scan_research_session import (
-                        api_research_session_register as register_native_session,
-                    )
-
                     handle = handles[0]
                     session_id = register_native_session(
                         self.store,
@@ -837,13 +840,6 @@ class OwnerResearchServices:
                         session_id,
                         intent_sha256=canonical_sha256(envelope["intent"]),
                     )
-                from src.utils.quick_scan_provided_context import (
-                    api_provided_context_prepare as prepare_provided_context,
-                )
-                from src.utils.quick_scan_research_intent import (
-                    api_research_intent_build_binding as build_intent,
-                )
-
                 provided = prepare_provided_context(
                     self.task,
                     envelope["dynamic_context"],
@@ -1152,10 +1148,6 @@ class OwnerResearchServices:
         entries = [owner_entries[qid] for qid in selected]
         if any(entry.get("kind") != "work" for entry in entries):
             raise OwnerResearchRejected("native_recovery_original_work_required")
-        from src.utils.quick_scan_research_intent import (
-            api_research_intent_get_response as get_intent_response,
-        )
-
         generic = get_intent_response(self.store, self._task_sha256, canonical_sha256(intent))
         if generic is not None:
             if len(generic["work_item_ids"]) != len(entries) or set(generic["work_item_ids"]) != {
@@ -1182,10 +1174,6 @@ class OwnerResearchServices:
         if len(entries) != 1:  # Historical multiturn lookup remains unchanged.
             return None
         entry = entries[0]
-        from src.utils.quick_scan_research_session import (
-            api_research_session_find_attempt_for_task_intent as find_attempt_for_task_intent,
-        )
-
         original = find_attempt_for_task_intent(
             self.store,
             entry["work_item_id"],
@@ -1212,8 +1200,6 @@ class OwnerResearchServices:
         committing the answer, so a race cannot upgrade a stale handle.
         This changes in-memory handles only; it creates no dispatch or grant.
         """
-        from src.utils.quick_scan_work_store import Lease
-
         self._assert_registered_inputs(check_current=False)
         entry = _owner_runtime_projection(self.owner).entries.get(question_id)
         if (

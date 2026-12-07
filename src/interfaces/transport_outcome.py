@@ -3,8 +3,39 @@
 from __future__ import annotations
 
 import copy
+import sys
+import types
 from collections import deque
-from typing import Any, Dict, Iterator
+from typing import Any, Dict, Iterator, Optional, Tuple
+
+
+def _loaded_sqlite_module() -> Optional[types.ModuleType]:
+    """Return the native stdlib sqlite3 module ONLY if already loaded in this process."""
+    module = sys.modules.get("sqlite3")
+    if module is not None and type(module) is types.ModuleType:
+        return module
+    return None
+
+
+def is_sqlite_error(error: object) -> bool:
+    """True when error is an instance of stdlib sqlite3.Error without importing sqlite3."""
+    if not isinstance(error, BaseException):
+        return False
+    if not any(cls.__module__ in {"sqlite3", "_sqlite3"} for cls in type(error).__mro__):
+        return False
+    sqlite_mod = _loaded_sqlite_module()
+    error_cls = getattr(sqlite_mod, "Error", None) if sqlite_mod is not None else None
+    return isinstance(error_cls, type) and isinstance(error, error_cls)
+
+
+def validate_sqlite_error_code(code: Any, name: Any) -> Tuple[Optional[int], Optional[str]]:
+    """Validate an already-recorded SQLite error code/name pair without importing sqlite3."""
+    if type(code) is not int or type(name) is not str or not name.startswith("SQLITE_"):
+        return None, None
+    sqlite_mod = _loaded_sqlite_module()
+    if sqlite_mod is None or getattr(sqlite_mod, name, None) != code:
+        return None, None
+    return code, name
 
 
 def iter_exception_chain(error: object) -> Iterator[BaseException]:
@@ -47,4 +78,9 @@ class UncertainTransportOutcome(RuntimeError):
         return copy.deepcopy(self._sanitized_attempt_receipt)
 
 
-__all__ = ["UncertainTransportOutcome", "iter_exception_chain"]
+__all__ = [
+    "UncertainTransportOutcome",
+    "is_sqlite_error",
+    "iter_exception_chain",
+    "validate_sqlite_error_code",
+]

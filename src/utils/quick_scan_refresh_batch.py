@@ -13,6 +13,9 @@ from src.interfaces.refresh_admission_values import SPEC_FIELDS as SPEC_FIELDS
 from src.storage.refresh_admission_repo import run_owner_refresh_batch_transaction
 from src.utils.quick_scan_result_outbox import canonical_bytes
 
+from . import quick_scan_refresh_admission_journal as journal
+from .quick_scan_owner_budget_continuation import register_cells
+
 
 def _validated_specs(specifications):
     if (
@@ -116,8 +119,6 @@ def register_refresh_action(
     another process. Q13's write transaction fences concurrent budget writers.
     Durable replay always rechecks permissions and never creates another work.
     """
-    from . import quick_scan_refresh_admission_journal as journal
-
     if not callable(recheck):
         raise ValueError("refresh_admission_recheck_required")
     value = journal.inputs(action, specifications, run_id, scan_id, references)
@@ -133,8 +134,6 @@ def register_refresh_action(
                 raise ValueError("refresh_admission_idempotency_conflict")
             recheck("current_permissions")
             if continuation is not None:
-                from .quick_scan_owner_budget_continuation import register_cells
-
                 register_cells(
                     connection,
                     continuation["proof"],
@@ -158,8 +157,6 @@ def register_refresh_action(
             connection, value, items, registered_at=store.now(), **repo_kwargs
         )
         if continuation is not None:
-            from .quick_scan_owner_budget_continuation import register_cells
-
             register_cells(
                 connection,
                 continuation["proof"],

@@ -9,6 +9,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Protocol
 
+from src.interfaces.owner_work_decision_authority import (
+    OwnerWorkDecisionAuthority,
+    OwnerWorkDecisionGrant,
+)
+from src.interfaces.owner_work_decision_values import validate_comparison_target
 from src.interfaces.quick_scan_work_values import (
     budget_policy_projection as _budget_policy_projection,
 )
@@ -18,13 +23,10 @@ from src.storage.work_decision_evidence_repo import (
 )
 
 from .logger import get_package_logger, log_native_refusal
-from .quick_scan_known_outcome_journal import (
-    OwnerWorkDecisionAuthority,
-    OwnerWorkDecisionGrant,
-)
 from .quick_scan_owner_refresh import OwnerRefreshRejected
 from .quick_scan_refresh_consent import OwnerConsentEndpoint, RefreshConsentClient
 from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
+from .quick_scan_saved_publication_inspect import inspect_publication
 
 _logger = get_package_logger(__name__)
 
@@ -598,8 +600,6 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
                 or ref["sha256"] != request["publication"][expected]
             ):
                 raise ValueError("owner_work_publication_original_source_changed")
-        from .quick_scan_saved_research_publication import inspect_publication
-
         native = inspect_publication(
             self.work_store,
             request,
@@ -620,8 +620,6 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
             return None
         if request["kind"] != "retry_decision" or request.get("purpose") != "comparison":
             raise ValueError("owner_work_target_dialect_requires_comparison")
-        from .quick_scan_known_outcome_journal import validate_comparison_target
-
         target = dict(
             provider=policy["provider"],
             model=policy["model"],

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from json import JSONDecodeError
 from pathlib import Path
 
+from src.core.models import REUSABLE_ANSWER_STATUSES
 from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
 from src.interfaces.quick_scan_result_proof import QuickScanResultProofPort
 from src.interfaces.quick_scan_work_values import (
@@ -21,6 +22,7 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.quick_scan_work_values import (
     canonical_bindings as _canonical_bindings,
 )
+from src.interfaces.search_controls import resolve_search_endpoint
 from src.providers.llm_response_parser import LLMResponseParser
 from src.storage.refresh_admission_inputs import read_admission_snapshot
 from src.storage.sqlite_direct_recovery import (
@@ -30,16 +32,26 @@ from src.storage.sqlite_direct_recovery import (
     recovery_member_transaction,
 )
 
+from . import quick_scan_delivery_seal, quick_scan_owner_refresh_api
 from .logger import record_execution_failure
-from .quick_scan_delivery_seal import seal_result_delivery
 from .quick_scan_native_execution import prepare_original_execution
+from .quick_scan_observation_context import (
+    bind_question_context,
+    frozen_question_contract,
+    validate_standard_answer,
+)
 from .quick_scan_owner_refresh import public_observation_reference
 from .quick_scan_refresh_admission import (
     AdmissionRejected,
     match_question,
 )
 from .quick_scan_refresh_batch import SPEC_FIELDS
-from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
+from .quick_scan_result_outbox import (
+    canonical_bytes,
+    canonical_sha256,
+    strict_json_loads,
+)
+from .quick_scan_result_proof import result_proof_port_for_store
 from .quick_scan_work_store import (
     Lease,
     LeaseFencedError,
@@ -202,13 +214,12 @@ class ApprovedExecutionPorts:
 
 def prepare_runtime_execution(*args, **kwargs) -> ApprovedExecutionPorts:
     """Compose opaque owner and evidence ports before returning to the runner."""
-    from .quick_scan_owner_refresh_api import adapt_owner_refresh
-    from .quick_scan_result_proof import result_proof_port_for_store
-
     session = prepare_execution(*args, **kwargs)
     ledger = session.service.store
     return ApprovedExecutionPorts(
-        adapt_owner_refresh(session), ledger, result_proof_port_for_store(ledger)
+        quick_scan_owner_refresh_api.adapt_owner_refresh(session),
+        ledger,
+        result_proof_port_for_store(ledger),
     )
 
 
@@ -525,16 +536,6 @@ class ApprovedRefreshSession:
         """
         import re
 
-        from src.providers.llm_response_parser import LLMResponseParser
-
-        from .quick_scan_delivery_seal import (
-            get_matching_sealed_delivery,
-            seal_result_delivery,
-        )
-        from .quick_scan_observation_context import bind_question_context
-        from .quick_scan_result_outbox import strict_json_loads
-        from .quick_scan_work_store import Lease, LeaseFencedError, WorkConflictError
-
         directory = None if capture_policy is None else capture_policy.get("directory")
         # No HTTP, claim or reservation exists in this method: it only replays
         # an original paid response into checkpoints and local delivery state.
@@ -794,10 +795,6 @@ class ApprovedRefreshSession:
                             scope=item["scope"],
                             scope_id=item["scope_id"],
                         )
-                        from .quick_scan_work_transport import (
-                            parse_standard_pack_member,
-                        )
-
                         try:
                             body = parse_standard_pack_member(
                                 dict(
@@ -916,13 +913,15 @@ class ApprovedRefreshSession:
         for wid in dict.fromkeys(recovered + attached):
             self.validate_session()
             try:
-                delivery = seal_result_delivery(store, wid, authority=self.bundle["authority"])
+                delivery = quick_scan_delivery_seal.seal_result_delivery(
+                    store, wid, authority=self.bundle["authority"]
+                )
             except (WorkConflictError, LeaseFencedError) as error:
                 self.validate_session()
                 recovery_errors.append(
                     dict(stage="delivery", work_item_ids=[wid], reason=str(error))
                 )
-                current = get_matching_sealed_delivery(
+                current = quick_scan_delivery_seal.get_matching_sealed_delivery(
                     store, wid, authority=self.bundle["authority"]
                 )
                 if current is not None:
@@ -945,7 +944,7 @@ class ApprovedRefreshSession:
                 delivery_pending.append(wid)
             elif (
                 wid in ambiguous_delivery or wid not in delivered_ids
-            ) and get_matching_sealed_delivery(
+            ) and quick_scan_delivery_seal.get_matching_sealed_delivery(
                 store, wid, authority=self.bundle["authority"]
             ) is None:
                 delivery_pending.append(wid)
@@ -1017,12 +1016,6 @@ class ApprovedRefreshSession:
             != entry["specification"]["question_fingerprint"]
         ):
             raise AdmissionRejected("refresh_checkpoint_original_inputs_changed")
-        from .quick_scan_observation_context import (
-            bind_question_context,
-            frozen_question_contract,
-            validate_standard_answer,
-        )
-
         bound = bind_question_context(
             context["context"],
             manifest=self.bundle["manifest"],
@@ -1251,8 +1244,6 @@ class ApprovedRefreshSession:
 
     @staticmethod
     def _ordered_route_config(config_file, selected):
-        from src.providers.llm_client import resolve_search_endpoint
-
         document = read_admission_snapshot(config_file)[0]
         projection = {}
         try:
@@ -1526,8 +1517,6 @@ class ApprovedRefreshSession:
 
     def dispatch_scope_report(self, batch):
         """Explicit subset denominator; never claim financial correctness."""
-        from src.core.models import REUSABLE_ANSWER_STATUSES
-
         requested = self.requested_question_ids
         statuses = {}
         for result in batch.results:
@@ -1561,8 +1550,6 @@ class ApprovedRefreshSession:
         # cannot claim, reserve, or issue a model/search request.
         self.validate_session()
         observations, deliveries, deferred = {}, [], []
-        from .quick_scan_delivery_seal import seal_result_delivery
-
         for qid in self.requested_question_ids:
             if self.fields[qid]["decision"] == "reuse":
                 result = self.reference(self.bundle["questions"][qid])
@@ -1591,7 +1578,7 @@ class ApprovedRefreshSession:
                 and (delivery is None or delivery.get("package") is None)
             ):
                 self.validate_session()
-                seal_result_delivery(
+                quick_scan_delivery_seal.seal_result_delivery(
                     self.service.store,
                     item["work_item_id"],
                     authority=self.bundle["authority"],
@@ -1851,7 +1838,9 @@ def recover_paid_answers_from_sqlite(
     if authority is not None:
         for wid in dict.fromkeys(recovered + attached):
             try:
-                deliveries.append(seal_result_delivery(store, wid, authority=authority))
+                deliveries.append(
+                    quick_scan_delivery_seal.seal_result_delivery(store, wid, authority=authority)
+                )
             except (WorkConflictError, LeaseFencedError) as error:
                 recovery_errors.append(
                     dict(stage="delivery", work_item_ids=[wid], reason=str(error))

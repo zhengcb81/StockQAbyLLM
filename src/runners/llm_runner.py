@@ -43,8 +43,13 @@ from src.cli.batch_processor import (
 from src.config.config_manager import ConfigManager
 from src.config.json_config_manager import JSONConfigManager
 from src.config.llm_config import LLMConfig
+from src.config.quick_scan_search_policy import prepare_company_search_policy
 from src.core.exceptions import ProcessingError, ProjectFileNotFoundError
-from src.core.models import REUSABLE_ANSWER_STATUSES, Question
+from src.core.models import (
+    REUSABLE_ANSWER_STATUSES,
+    Question,
+    execution_receipt_for_checkpoint,
+)
 from src.core.qa_engine import QAEngine
 from src.interfaces.dispatch_context import (
     DispatchContext,
@@ -56,13 +61,24 @@ from src.interfaces.dispatch_context import (
 )
 from src.interfaces.quick_scan_lifecycle import CheckpointUnavailable
 from src.interfaces.quick_scan_work_values import (
+    ENTITY_ID,
+    LeaseFencedError,
     NativeCheckpointReadError,
     WorkBudgetAuthority,
+    WorkConflictError,
+    canonical_source_urls,
+    quick_scan_receipt_sha256,
+    sanitize_transport_receipt,
+    validate_safe_identifier,
+    validate_timestamp,
+    validate_transport_text,
 )
+from src.interfaces.search_controls import validate_search_generation_controls
 from src.interfaces.transport_outcome import (
     UncertainTransportOutcome,
     iter_exception_chain,
 )
+from src.providers import llm_client, llm_provider
 from src.providers.llm_provider import LLMProvider
 from src.runners.company_model_execution import (
     bind_company_run_lifecycle,
@@ -103,7 +119,13 @@ from src.storage.atomic_output import atomic_write_text
 from src.storage.identity_snapshot import (
     load_identity_snapshot as load_identity_snapshot,
 )
-from src.utils import quick_scan_refresh_execution
+from src.utils import (
+    quick_scan_delivery_seal,
+    quick_scan_owner_refresh,
+    quick_scan_owner_refresh_api,
+    quick_scan_refresh_execution,
+    quick_scan_shared_routes,
+)
 from src.utils.llm_integration import OrderedSearchProviderCascade
 from src.utils.logger import (
     ObservedArgumentParser,
@@ -113,23 +135,40 @@ from src.utils.logger import (
     observed_command,
     record_execution_failure,
 )
+from src.utils.quick_scan_c06_authority import (
+    DEFAULT_AUTHORITY_FILENAME,
+    load_c06_authority,
+)
+from src.utils.quick_scan_company_context import CompanyScanTaskPort
 from src.utils.quick_scan_cost_resolver import QuickScanCostResolver
-from src.utils.quick_scan_owner_refresh_api import (
-    adapt_owner_refresh,
-    owner_input_sources,
-    owner_recovery_authority,
-    owner_routing_policy,
-    runtime_projection,
-    validate_owner_refresh_session,
+from src.utils.quick_scan_external_context import (
+    ExternalRetrievalBlocked,
+    build_shared_external_budget_policy,
+    retrieve_external_question_context,
+)
+from src.utils.quick_scan_observation_context import (
+    bind_context_to_work_item,
+    frozen_question_contract,
+    split_standard_answer_transport,
+    validate_context_document,
+    validate_resumed_context_compatibility,
+    validate_standard_answer,
 )
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
+from src.utils.quick_scan_question_manifest import read_bound_manifest
 from src.utils.quick_scan_refresh_admission import locate_execution_inputs, safe_read
+from src.utils.quick_scan_result_outbox import canonical_bytes, canonical_sha256
 from src.utils.quick_scan_result_proof import result_proof_port_for_store
+from src.utils.quick_scan_shared_company import (
+    read_shared_company_config,
+    registered_recovery_routes,
+)
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import (
     build_external_question_context_binding,
     configure_budget_binding,
     project_question_pack_transport,
+    project_quick_scan_answer_sources,
     project_quick_scan_search,
     validate_owner_refresh_guard,
 )
@@ -218,9 +257,7 @@ class RegisteredResearchWork:
     observation_context: Optional[Dict[str, Any]]
 
     def provider_actual(self) -> str:
-        from src.utils.quick_scan_owner_refresh_api import runtime_projection
-
-        projection = runtime_projection(self.owner)
+        projection = quick_scan_owner_refresh_api.runtime_projection(self.owner)
         targets = projection.ordered_route_targets
         if targets is None:
             if projection.kind not in {"approved", "registered"}:
@@ -307,9 +344,9 @@ class QuickScanWorkLifecycle:
         if owner_refresh_session is None:
             self._owner_refresh = None
         else:
-            from src.utils.quick_scan_owner_refresh_api import adapt_owner_refresh
-
-            self._owner_refresh = adapt_owner_refresh(owner_refresh_session)
+            self._owner_refresh = quick_scan_owner_refresh_api.adapt_owner_refresh(
+                owner_refresh_session
+            )
         self._transport_managed = transport_managed
         self._entity_id = entity_id
         self._run_id = run_id
@@ -364,15 +401,10 @@ class QuickScanWorkLifecycle:
             self._external_retrieval = None
 
     def _registered_research_owner(self) -> "QuickScanOwnerRefreshPort":
-        from src.utils.quick_scan_owner_refresh_api import (
-            is_owner_refresh_port,
-            runtime_projection,
-        )
-
         owner = self._owner_refresh
-        if owner is None or not is_owner_refresh_port(owner):
+        if owner is None or not quick_scan_owner_refresh_api.is_owner_refresh_port(owner):
             raise ValueError("original_registered_owner_required")
-        if runtime_projection(owner).kind not in {
+        if quick_scan_owner_refresh_api.runtime_projection(owner).kind not in {
             "registered",
             "approved",
         } or not owner.is_bound_to(self._store):
@@ -396,8 +428,6 @@ class QuickScanWorkLifecycle:
 
     def company_scan_task_port(self) -> "CompanyScanTaskPort":
         """Pass the original task-input operations without passing a native work object."""
-        from src.utils.quick_scan_company_context import CompanyScanTaskPort
-
         return CompanyScanTaskPort(self)
 
     def company_scan_uses_native_search(self, *, recovery_only: bool = False) -> bool:
@@ -405,9 +435,7 @@ class QuickScanWorkLifecycle:
         if not recovery_only:
             return self._external_retrieval is None
         owner = self._registered_research_owner()
-        from src.utils.quick_scan_owner_refresh_api import runtime_projection
-
-        for entry in runtime_projection(owner).entries.values():
+        for entry in quick_scan_owner_refresh_api.runtime_projection(owner).entries.values():
             if entry["kind"] != "work":
                 continue
             attempts = self._store.list_attempts(entry["work_item_id"])
@@ -422,9 +450,7 @@ class QuickScanWorkLifecycle:
     def company_scan_progress(self, question_ids: List[str]) -> dict:
         """Read original registered work for the selected questions in caller order."""
         owner = self._registered_research_owner()
-        from src.utils.quick_scan_owner_refresh_api import runtime_projection
-
-        entries = runtime_projection(owner).entries
+        entries = quick_scan_owner_refresh_api.runtime_projection(owner).entries
         work_ids = [entries[qid]["work_item_id"] for qid in question_ids]
         return self._store.company_scan_progress(work_ids)
 
@@ -435,9 +461,7 @@ class QuickScanWorkLifecycle:
             owner = self._registered_research_owner()
         except ValueError as error:
             raise ValueError("shared_company_original_owner_required") from error
-        from src.utils.quick_scan_owner_refresh_api import runtime_projection
-
-        owner_projection = runtime_projection(owner)
+        owner_projection = quick_scan_owner_refresh_api.runtime_projection(owner)
         targets = owner_projection.ordered_route_targets
         if targets is None:
             raise ValueError("shared_company_ordered_approval_required")
@@ -450,7 +474,7 @@ class QuickScanWorkLifecycle:
         if len(target_matches) != 1:
             raise ValueError("shared_company_unapproved_route")
         if not owner_projection.recovery_only:
-            routing = owner_routing_policy(owner)
+            routing = quick_scan_owner_refresh_api.owner_routing_policy(owner)
             if route not in routing.execution_routes(self._budget_policy):
                 raise ValueError("shared_company_unapproved_route")
             routing.assert_provider_model(client.provider_name, client.model)
@@ -530,7 +554,7 @@ class QuickScanWorkLifecycle:
         snapshot = session.snapshot()
         # This method selects existing local work; it never obtains a POST
         # permit. Current authority is checked by native send admission.
-        validate_owner_refresh_session(session)
+        quick_scan_owner_refresh_api.validate_owner_refresh_session(session)
         action = snapshot.fields[question_id]["decision"]
         if action in {"dispatch_new_work", "dispatch_new_generation"}:
             return None, session.binding(question_id), None
@@ -548,7 +572,9 @@ class QuickScanWorkLifecycle:
                 return old, None, "resume_original_work_context_required"
             if bound["binding"]["anchor_version"] != snapshot.plan["anchor_version"]:
                 try:
-                    owner_recovery_authority(session).assert_reactivated_original_binding(
+                    quick_scan_owner_refresh_api.owner_recovery_authority(
+                        session
+                    ).assert_reactivated_original_binding(
                         question_id, old, bound["binding"], store=self._store
                     )
                 except (ValueError, TypeError, KeyError):
@@ -569,14 +595,11 @@ class QuickScanWorkLifecycle:
 
     def before_registered_questions(self, questions):
         """Explicit approved-action batch path; the singleton API is unchanged."""
-        from src.utils.quick_scan_owner_refresh_api import is_owner_refresh_port
-        from src.utils.quick_scan_result_outbox import canonical_bytes
-
         owner = self._owner_refresh
         if (
             not self._transport_managed
             or owner is None
-            or not is_owner_refresh_port(owner)
+            or not quick_scan_owner_refresh_api.is_owner_refresh_port(owner)
             or owner.snapshot().kind not in {"registered", "approved"}
             or not owner.is_bound_to(self._store)
         ):
@@ -788,8 +811,13 @@ class QuickScanWorkLifecycle:
         references = {"question_id": question_id, "run_id": self._run_id}
         try:
             if self._owner_refresh is not None:
-                if runtime_projection(self._owner_refresh).kind in {"registered", "approved"}:
-                    recovery = owner_recovery_authority(self._owner_refresh)
+                if quick_scan_owner_refresh_api.runtime_projection(self._owner_refresh).kind in {
+                    "registered",
+                    "approved",
+                }:
+                    recovery = quick_scan_owner_refresh_api.owner_recovery_authority(
+                        self._owner_refresh
+                    )
                     checkpoint = recovery.restore_registered_checkpoint(question, store=self._store)
                     if checkpoint is None:
                         return None
@@ -835,10 +863,6 @@ class QuickScanWorkLifecycle:
                 # generic search fields that deliberately differ from native.
                 import copy
 
-                from src.utils.quick_scan_work_transport import (
-                    project_quick_scan_search,
-                )
-
                 original = self._store.get_attempt_response(checkpoint["attempt_id"])
                 use = self._store.get_external_context_use(checkpoint["attempt_id"])
                 if original is None or use is None:
@@ -870,9 +894,9 @@ class QuickScanWorkLifecycle:
         public ``--seal-deliveries`` entry re-runs this with zero model calls.
         """
         try:
-            from src.utils.quick_scan_delivery_seal import seal_result_delivery
-
-            outcome = seal_result_delivery(self._store, work_item_id, authority=self._c06_authority)
+            outcome = quick_scan_delivery_seal.seal_result_delivery(
+                self._store, work_item_id, authority=self._c06_authority
+            )
             logger.info("Q10 检查点落定 → %s（%s）", outcome["action"], work_item_id)
         except Exception as exc:  # noqa: BLE001 - a seal gap must not lose the answer
             log_caught_failure(
@@ -930,9 +954,11 @@ class QuickScanWorkLifecycle:
             if self._owner_refresh is not None:
                 # Context binding does not consume a physical permit. Models,
                 # external search and MCP still authenticate at native intent.
-                validate_owner_refresh_session(self._owner_refresh)
+                quick_scan_owner_refresh_api.validate_owner_refresh_session(self._owner_refresh)
                 owner_refresh = validate_owner_refresh_guard(self._owner_refresh)
-                scope = _owner_analysis_scope(owner_input_sources(self._owner_refresh))
+                scope = _owner_analysis_scope(
+                    quick_scan_owner_refresh_api.owner_input_sources(self._owner_refresh)
+                )
             budget_authority = (
                 WorkBudgetAuthority.LEASE
                 if self._budget_policy is not None and not research_budget_managed
@@ -957,10 +983,6 @@ class QuickScanWorkLifecycle:
             )
             external_context = None
             if self._external_retrieval is not None:
-                from src.utils.quick_scan_external_context import (
-                    retrieve_external_question_context,
-                )
-
                 runtime = self._external_retrieval
                 retrieved = retrieve_external_question_context(
                     self._store,
@@ -989,10 +1011,6 @@ class QuickScanWorkLifecycle:
             )
         except Exception as error:
             if self._external_retrieval is not None:
-                from src.utils.quick_scan_external_context import (
-                    ExternalRetrievalBlocked,
-                )
-
                 reason = (
                     error.reason
                     if isinstance(error, ExternalRetrievalBlocked)
@@ -1003,12 +1021,13 @@ class QuickScanWorkLifecycle:
 
     def assert_question_pack_ready(self, questions: List[Question]) -> None:
         """Admit original native session or its existing approved-action composition."""
-        from src.utils.quick_scan_owner_refresh_api import is_owner_refresh_port
-        from src.utils.quick_scan_result_outbox import canonical_sha256
-
         owner = self._owner_refresh
         context = self._observation_context
-        snapshot = owner.snapshot() if owner is not None and is_owner_refresh_port(owner) else None
+        snapshot = (
+            owner.snapshot()
+            if owner is not None and quick_scan_owner_refresh_api.is_owner_refresh_port(owner)
+            else None
+        )
         if (
             not self._transport_managed
             or not isinstance(self._store, QuickScanWorkStore)
@@ -1024,7 +1043,7 @@ class QuickScanWorkLifecycle:
             raise ValueError("question_pack_native_owner_transport_required")
         # Readiness validates frozen scope and question identity only. The
         # transport authenticates current permission before its atomic intent.
-        validate_owner_refresh_session(owner)
+        quick_scan_owner_refresh_api.validate_owner_refresh_session(owner)
         for question in questions:
             self.question_pack_group_key(question)
 
@@ -1075,8 +1094,6 @@ class QuickScanWorkLifecycle:
         frozen = self._store.get_observation_context(work_item_id)
         if frozen is None:
             return current
-        from src.utils.quick_scan_result_outbox import canonical_sha256
-
         original = cast(Dict[str, Any], frozen["context"])
         if canonical_sha256(current) == frozen["context_sha256"]:
             return original
@@ -1091,11 +1108,6 @@ class QuickScanWorkLifecycle:
             or original.get("schema") != "stockqa.quick_scan_observation_context/2.0.0"
         ):
             raise ValueError("resume_original_context_requires_native_c06")
-        from src.utils.quick_scan_observation_context import (
-            bind_context_to_work_item,
-            validate_resumed_context_compatibility,
-        )
-
         item = self._store.get_item(work_item_id)
         question_id = item["question_id"]
         validate_resumed_context_compatibility(
@@ -1137,9 +1149,11 @@ class QuickScanWorkLifecycle:
             )
         # Binding context does not reserve or send a request. Every actual
         # model permit still checks current permission before send intent.
-        validate_owner_refresh_session(owner_refresh)
+        quick_scan_owner_refresh_api.validate_owner_refresh_session(owner_refresh)
         validated_owner = validate_owner_refresh_guard(owner_refresh)
-        scope = _owner_analysis_scope(owner_input_sources(owner_refresh))
+        scope = _owner_analysis_scope(
+            quick_scan_owner_refresh_api.owner_input_sources(owner_refresh)
+        )
         pack = QuestionPackBinding(
             self._store, tuple((h["work_item_id"], h["lease"]) for h in handles)
         )
@@ -1181,9 +1195,6 @@ class QuickScanWorkLifecycle:
 
     def assert_question_skip_terminal(self, question: Question, handle: Dict[str, Any]) -> bool:
         """Skip an original FAILED item only; never claim, renew or reclassify it."""
-        from src.utils.quick_scan_result_outbox import canonical_sha256
-        from src.utils.quick_scan_work_store import WorkConflictError
-
         if (
             not isinstance(self._c06_authority, dict)
             or self._c06_authority.get("schema_version") not in {"2.0.0", "3.0.0"}
@@ -1253,7 +1264,9 @@ class QuickScanWorkLifecycle:
             ):
                 raise WorkConflictError("question_skip_terminal_original_owner_context_changed")
             if bound["binding"]["anchor_version"] != owner_snapshot.plan["anchor_version"]:
-                owner_recovery_authority(owner).assert_reactivated_original_binding(
+                quick_scan_owner_refresh_api.owner_recovery_authority(
+                    owner
+                ).assert_reactivated_original_binding(
                     qid, dict(item), bound["binding"], store=self._store
                 )
         self.assert_question_pack_ready([question])
@@ -1311,10 +1324,6 @@ class QuickScanWorkLifecycle:
         standard body keeps historical compact handling only for generic QA.
         Complete C06 authority 2/3 rejects it during preflight before saving.
         """
-        from src.utils.quick_scan_observation_context import (
-            split_standard_answer_transport,
-        )
-
         if self._observation_context is None:
             return description, None
         return split_standard_answer_transport(description)
@@ -1336,13 +1345,6 @@ class QuickScanWorkLifecycle:
             if complete_transport:
                 raise ValueError("complete C06 execution requires its frozen observation context")
             return
-        from src.utils.quick_scan_observation_context import (
-            frozen_question_contract,
-            validate_context_document,
-            validate_standard_answer,
-        )
-        from src.utils.quick_scan_result_outbox import canonical_sha256
-
         document = self._observation_context if observation_context is None else observation_context
         context = validate_context_document(
             document,
@@ -1369,8 +1371,6 @@ class QuickScanWorkLifecycle:
     def _save_transport_checkpoint(self, handle: Dict[str, Any], result: Any) -> None:
         """Save only the transport's final successful attempt; never record it twice."""
         try:
-            from src.core.models import execution_receipt_for_checkpoint
-
             answer = getattr(result, "answer", None)
             metadata = getattr(answer, "metadata", None)
             metadata = metadata if isinstance(metadata, dict) else {}
@@ -1397,10 +1397,6 @@ class QuickScanWorkLifecycle:
                     )
                     return
                 raise ValueError("missing final successful transport receipt")
-            from src.utils.quick_scan_work_transport import (
-                project_quick_scan_answer_sources,
-            )
-
             search_projection = project_quick_scan_answer_sources(
                 execution, work_store=self._store, work_item_id=handle["work_item_id"]
             )
@@ -1469,8 +1465,6 @@ class QuickScanWorkLifecycle:
             answer_payload = None
             standard_body: Optional[Dict[str, Any]] = None
             try:
-                from src.core.models import execution_receipt_for_checkpoint
-
                 receipt = execution_receipt_for_checkpoint(
                     getattr(getattr(result, "answer", None), "metadata", None)
                 )
@@ -1543,10 +1537,6 @@ class QuickScanWorkLifecycle:
             if receipt is not None and answer_payload is not None:
                 recorded = False
                 try:
-                    from src.utils.quick_scan_work_store import (
-                        quick_scan_receipt_sha256,
-                    )
-
                     receipt_sha256 = quick_scan_receipt_sha256(receipt)
                     self._store.record_attempt_outcome(
                         handle["work_item_id"],
@@ -1619,11 +1609,6 @@ class QuickScanWorkLifecycle:
                 "invalid_question",
                 "answer_generator_rejected_member",
             }:
-                from src.utils.quick_scan_work_store import (
-                    LeaseFencedError,
-                    WorkConflictError,
-                )
-
                 attempts = self._store.list_attempts(handle["work_item_id"])
                 if attempts:
                     try:
@@ -1688,16 +1673,6 @@ def _preflight_checkpoint(
     pre-flight and the save can never disagree. Raises ValueError when the
     answer/receipt is not checkpoint-quality — the caller then falls back to
     the Q06 honest-unknown path with zero recorded state (no strand)."""
-    from src.utils.quick_scan_work_store import (
-        ENTITY_ID,
-        canonical_source_urls,
-        quick_scan_receipt_sha256,
-        sanitize_transport_receipt,
-        validate_safe_identifier,
-        validate_timestamp,
-        validate_transport_text,
-    )
-
     if set(answer_payload) != {
         "entity_id",
         "question_id",
@@ -1843,11 +1818,6 @@ def load_run_c06_authority(
     manifest file and identity bytes the run actually loaded; supply both
     whenever the caller has them.
     """
-    from src.utils.quick_scan_c06_authority import (
-        DEFAULT_AUTHORITY_FILENAME,
-        load_c06_authority,
-    )
-
     if path is not None:
         return load_c06_authority(
             path,
@@ -2088,8 +2058,6 @@ class LLMRunner:
         max_output_tokens: Optional[int] = None,
     ) -> List[Optional[LLMProvider]]:
         """Materialize one provider instance per eligible ordered route."""
-        from src.providers.llm_client import validate_search_generation_controls
-
         validate_search_generation_controls(thinking_enabled, max_output_tokens)
         generation_options: _SearchGenerationOptions = {}
         if thinking_enabled is not None:
@@ -2289,12 +2257,10 @@ class LLMRunner:
                         **source,
                     ),
                 )
-            from src.providers.llm_provider import final_answer_diagnostic_policy
-
-            policy = final_answer_diagnostic_policy(
+            policy = llm_provider.final_answer_diagnostic_policy(
                 Path.cwd() / "llm_apis.json", recovery_only=True
             )
-            session = adapt_owner_refresh(
+            session = quick_scan_owner_refresh_api.adapt_owner_refresh(
                 quick_scan_refresh_execution.prepare_execution(
                     refresh_admission_config,
                     refresh_confirmation_id,
@@ -2305,12 +2271,15 @@ class LLMRunner:
             )
             if (
                 entity_id is not None
-                and owner_input_sources(session).identity_payload()["entity_id"] != entity_id
+                and quick_scan_owner_refresh_api.owner_input_sources(session).identity_payload()[
+                    "entity_id"
+                ]
+                != entity_id
             ):
                 raise ValueError("original_execution_subject_mismatch")
-            result = owner_recovery_authority(session).recover_received_checkpoints(
-                capture_policy=policy
-            )
+            result = quick_scan_owner_refresh_api.owner_recovery_authority(
+                session
+            ).recover_received_checkpoints(capture_policy=policy)
             payload = dict(
                 schema="stockqa.seal_deliveries/1.0.0",
                 recovery_mode="received_original_response",
@@ -2330,11 +2299,7 @@ class LLMRunner:
                 or native_source is None
             ):
                 raise ValueError("shared_company_original_task_required")
-            from src.utils.quick_scan_shared_company import read_shared_company_config
-
             read_shared_company_config(shared_company_config)
-        from src.providers.llm_client import validate_search_generation_controls
-
         work_lease_seconds = validate_work_lease_seconds(work_lease_seconds)
         if work_lease_seconds != 600.0 and (
             not company
@@ -2477,8 +2442,6 @@ class LLMRunner:
         Zero model requests, zero HTTP — it only reads the durable store,
         seals what the authority now allows, and records blocks for the rest.
         """
-        from src.utils.quick_scan_delivery_seal import seal_pending_deliveries
-
         if selected is not None:
             authority = selected.bundle["authority"]
             store = selected.service.store
@@ -2487,12 +2450,14 @@ class LLMRunner:
                 for entry in selected.entries.values()
                 if entry["kind"] == "work"
             }
-            report = seal_pending_deliveries(store, authority=authority, work_item_ids=work_ids)
+            report = quick_scan_delivery_seal.seal_pending_deliveries(
+                store, authority=authority, work_item_ids=work_ids
+            )
         else:
             authority = load_run_c06_authority(c06_authority)
             llm_config = LLMConfig("llm_apis.json")
             store = QuickScanWorkStore(llm_config.config_file.parent / "quick_scan_work.sqlite")
-            report = seal_pending_deliveries(store, authority=authority)
+            report = quick_scan_delivery_seal.seal_pending_deliveries(store, authority=authority)
         payload = {
             "schema": "stockqa.seal_deliveries/1.0.0",
             "authority_sha256": (None if authority is None else authority["authority_sha256"]),
@@ -2532,14 +2497,6 @@ class LLMRunner:
         received_runtime: Optional[quick_scan_refresh_execution.ApprovedExecutionPorts] = None,
     ) -> int:
         """运行单公司处理模式：显式请求 → 原证据 → 模型执行 → 报告。"""
-        from src.providers.llm_client import validate_search_generation_controls
-        from src.utils.quick_scan_owner_refresh_api import (
-            adapt_owner_refresh,
-            owner_routing_policy,
-            runtime_projection,
-            validate_owner_refresh_session,
-        )
-
         draft = draft_company_run_request(
             company=company,
             provider=provider,
@@ -2573,10 +2530,6 @@ class LLMRunner:
         try:
             shared_document = None
             if draft.shared_company_config is not None:
-                from src.utils.quick_scan_shared_company import (
-                    read_shared_company_config,
-                )
-
                 shared_document = read_shared_company_config(
                     draft.shared_company_config,
                     **({"recovery_only": True} if draft.shared_company_recovery_only else {}),
@@ -2608,8 +2561,6 @@ class LLMRunner:
                 )
             manifest_binding = None
             if request.question_manifest is not None:
-                from src.utils.quick_scan_question_manifest import read_bound_manifest
-
                 manifest_binding = partial(read_bound_manifest, request.question_manifest)
 
             try:
@@ -2665,10 +2616,6 @@ class LLMRunner:
 
             search_document = None
             if request.search_policy is not None:
-                from src.config.quick_scan_search_policy import (
-                    prepare_company_search_policy,
-                )
-
                 search_document, search_receipt = prepare_company_search_policy(
                     request.search_policy,
                     readonly_recovery=evidence.readonly_recovery,
@@ -2701,14 +2648,15 @@ class LLMRunner:
             routing_authority = None
             registered_protocol = None
             if request.require_search and evidence.approved_session is not None:
-                routing_authority = owner_routing_policy(evidence.approved_session)
-                registered_protocol = runtime_projection(evidence.approved_session).request_protocol
+                routing_authority = quick_scan_owner_refresh_api.owner_routing_policy(
+                    evidence.approved_session
+                )
+                registered_protocol = quick_scan_owner_refresh_api.runtime_projection(
+                    evidence.approved_session
+                ).request_protocol
 
             external_budget_policy = None
             if search_document is not None and search_document.requires_external:
-                from src.utils.quick_scan_external_context import (
-                    build_shared_external_budget_policy,
-                )
 
                 def _build_external_budget_policy(policy: Any) -> Any:
                     return build_shared_external_budget_policy(policy, search_document)
@@ -2717,9 +2665,6 @@ class LLMRunner:
 
             recovery_routes = None
             if request.shared_company_recovery_only:
-                from src.utils.quick_scan_shared_company import (
-                    registered_recovery_routes,
-                )
 
                 def _resolve_recovery_routes(policy: Any) -> Any:
                     return registered_recovery_routes(
@@ -2763,11 +2708,20 @@ class LLMRunner:
                 search_document=search_document,
                 questions=questions,
                 routing_fingerprint_for=routing_fingerprint_for,
-                validate_owner_refresh_session=validate_owner_refresh_session,
-                adapt_owner_refresh=adapt_owner_refresh,
+                validate_owner_refresh_session=lambda session: (
+                    quick_scan_owner_refresh_api.validate_owner_refresh_session(session)
+                ),
+                adapt_owner_refresh=lambda owner: (
+                    quick_scan_owner_refresh_api.adapt_owner_refresh(owner)
+                ),
                 result_proof_port_for_store=result_proof_port_for_store,
                 open_work_store=QuickScanWorkStore,
                 make_lifecycle=QuickScanWorkLifecycle,
+                prepare_owner_refresh=lambda config_path, manifest_doc, store, **kwargs: (
+                    quick_scan_owner_refresh.OwnerRefreshClient(Path(config_path)).prepare(
+                        manifest_doc, store, **kwargs
+                    )
+                ),
             )
             if work_lifecycle is not None:
                 print(
@@ -2796,6 +2750,9 @@ class LLMRunner:
             batch_result = execute_company_model_dispatch(
                 execution,
                 configure_budget_binding=configure_budget_binding,
+                run_ordered_company_scan=lambda *args, **kwargs: (
+                    quick_scan_shared_routes.run_ordered_company_scan(*args, **kwargs)
+                ),
             )
 
             return publish_company_result(
@@ -2856,6 +2813,18 @@ class LLMRunner:
             company=company,
             entity_id=entity_id,
             output=output,
+            recovery_client_factory=lambda *, model, provider_name: llm_client.LLMClient(
+                api_key="",
+                model=model,
+                base_url="",
+                provider_name=provider_name,
+            ),
+            run_ordered_company_scan=lambda *args, **kwargs: (
+                quick_scan_shared_routes.run_ordered_company_scan(*args, **kwargs)
+            ),
+            refresh_result_builder=lambda batch, owner_port, context: (
+                quick_scan_owner_refresh_api.build_refresh_result(batch, owner_port, context)
+            ),
             logger=self.logger,
             references=exec_refs,
             run_id=exec_refs.get("run_id"),

@@ -62,6 +62,7 @@ from src.interfaces.transport_outcome import (
     iter_exception_chain,
 )
 from src.interfaces.work_store_ports import BudgetPort
+from src.storage.subject_dispatch_repo import dispatch_request
 from src.storage.uncertain_budget_repo import normalize_independent_task
 from src.utils import quick_scan_owner_refresh_api
 from src.utils.logger import (
@@ -70,6 +71,12 @@ from src.utils.logger import (
     record_execution_phase,
 )
 from src.utils.quick_scan_external_read import build_external_question_context
+from src.utils.quick_scan_observation_context import (
+    bind_context_to_work_item,
+    frozen_question_contract,
+    parse_standard_answer,
+    validate_standard_answer,
+)
 from src.utils.quick_scan_research_intent import (
     api_research_intent_anchor_original_receipt as anchor_original_receipt,
 )
@@ -974,8 +981,6 @@ def _check_question_pack_environment(dispatch_context: Optional[DispatchContext]
 def _question_pack_bound_rows(
     binding: QuestionPackBinding,
 ) -> list[tuple[dict, dict]]:
-    from src.utils.quick_scan_observation_context import bind_context_to_work_item
-
     rows = []
     subject = None
     for work_id, lease in binding.members:
@@ -1109,12 +1114,6 @@ def project_question_pack_transport(
 
 def parse_standard_pack_member(answer, *, context, source_urls):
     """Interpret one original member identically on first save and paid replay."""
-    from src.utils.quick_scan_observation_context import (
-        frozen_question_contract,
-        parse_standard_answer,
-        validate_standard_answer,
-    )
-
     body = parse_standard_answer(answer["description"])
     if body is None:
         raise ValueError("full standard body is required")
@@ -1353,8 +1352,6 @@ def _begin_question_pack_send(
         stage = "subject_dispatch"
         registrar = dispatch_context.subject_dispatch_registrar
         if registrar is not None:
-            from src.utils.quick_scan_subject_journal import dispatch_request
-
             for member, (item, context) in zip(pack["members"], rows):
                 attempt = next(
                     a
@@ -1667,11 +1664,6 @@ def _begin_quick_scan_send(
                 and frozen["context"].get("schema")
                 == "stockqa.quick_scan_observation_context/2.0.0"
             ):
-                from src.utils.quick_scan_observation_context import (
-                    bind_context_to_work_item,
-                )
-                from src.utils.quick_scan_subject_journal import dispatch_request
-
                 item = work.store.get_item(work.work_item_id)
                 context = bind_context_to_work_item(
                     frozen["context"], work_item=item, question_id=item["question_id"]

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from src.interfaces.quick_scan_work_values import budget_policy_projection
 from src.storage.owner_exposure_repo import registered_cells_for_acceptance
+from src.storage.owner_refresh_binding_repo import ordered_targets
 from src.storage.refresh_inspection_repo import (
     read_control_decision,
     read_refresh_policy,
@@ -488,10 +489,6 @@ def inspect_refresh(
 
 def _inspect_ordered_refresh(path, request, *, policy):
     """Compose native 1.1 reads inside one original ledger read snapshot."""
-    from .quick_scan_owner_refresh_journal import (
-        api_owner_refresh_journal_ordered_targets as ordered_targets,
-    )
-
     if not isinstance(request, dict) or "ordered_route_targets" not in request:
         raise ValueError("refresh_inspection_request_invalid")
     selected = ordered_targets(request["ordered_route_targets"], model=request.get("model"))

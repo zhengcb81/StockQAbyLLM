@@ -19,6 +19,7 @@ from src.utils.logger import (
     observed_command,
     record_execution_failure,
 )
+from src.utils.quick_scan_refresh_inspect import delivery_scope_projection
 
 REQUEST_PROTOCOL = "stockqa.delivery_scope_request/1.0.0"
 RESPONSE_PROTOCOL = "stockqa.delivery_scope_response/1.0.0"
@@ -78,8 +79,6 @@ def main(argv: list[str] | None = None) -> int:
         operation, scope = _read_scope()
         if not args.ledger.is_absolute():
             raise ValueError("delivery_scope_ledger_not_absolute")
-        from src.utils.quick_scan_refresh_inspect import delivery_scope_projection
-
         result = delivery_scope_projection(args.ledger, scope)
         response = {
             "protocol": RESPONSE_PROTOCOL,

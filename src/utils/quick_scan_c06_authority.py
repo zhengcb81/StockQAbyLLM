@@ -25,6 +25,10 @@ from pathlib import Path
 from typing import Any
 
 from src.utils.quick_scan_c06_adapter import MissingC06Fields
+from src.utils.quick_scan_observation_context import (
+    check_context_matches_manifest,
+    validate_context_document,
+)
 from src.utils.quick_scan_result_outbox import (
     CAPABILITIES,
     CONTRACT_VERSION_KEYS,
@@ -127,8 +131,6 @@ def _crosscheck_manifest(context: dict[str, Any], manifest: dict[str, Any]) -> N
     Delegates to the SAME shared rule set ``bind_question_context`` uses —
     one implementation, never a second omission-prone validation copy.
     """
-    from src.utils.quick_scan_observation_context import check_context_matches_manifest
-
     check_context_matches_manifest(context, manifest)
 
 
@@ -167,8 +169,6 @@ def _validate_v2(
         Draft202012Validator(artifact, format_checker=FormatChecker()).validate(document)
     except ValidationError as error:
         raise AuthorityUnavailable("c06 authority schema artifact mismatch") from error
-
-    from src.utils.quick_scan_observation_context import validate_context_document
 
     context = document["observation_context"]
     expected = document["observation_context_sha256"]

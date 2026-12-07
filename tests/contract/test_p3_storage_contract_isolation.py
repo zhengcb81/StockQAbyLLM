@@ -12,7 +12,11 @@ import pytest
         "src.interfaces.dispatch_context",
         "src.interfaces.execution_evidence",
         "src.interfaces.model_resolution",
+        "src.interfaces.quick_scan_owner_refresh",
         "src.interfaces.quick_scan_work_values",
+        "src.interfaces.search_controls",
+        "src.interfaces.search_provider",
+        "src.interfaces.transport_outcome",
         "src.interfaces.work_store_ports",
     ),
 )

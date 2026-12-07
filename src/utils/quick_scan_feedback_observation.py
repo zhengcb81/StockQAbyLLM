@@ -23,6 +23,7 @@ import os
 from pathlib import Path
 from typing import Protocol, Sequence
 
+from src.utils import execution_feedback
 from src.utils.execution_feedback import (
     emit_execution_observation as emit_execution_observation,
 )
@@ -31,6 +32,10 @@ from src.utils.execution_feedback import (
 )
 from src.utils.execution_feedback import write_observations as write_observations
 from src.utils.logger import get_package_logger, log_caught_failure
+from src.utils.quick_scan_feedback_registry import (
+    bind_feedback_ledger,
+    separate_feedback_state,
+)
 
 _logger = get_package_logger(__name__)
 
@@ -726,14 +731,10 @@ def emit_refresh_observation(
     environment = os.environ if environ is None else environ
     out = environment.get(ENV_OUT)
     try:
-        from src.utils.execution_feedback import DEFAULT_INBOX, inbox, publish_native
-        from src.utils.quick_scan_feedback_registry import (
-            bind_feedback_ledger,
-            separate_feedback_state,
-        )
-        from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
-
-        view = ReadOnlyWorkView(ledger_path)
+        open_view = getattr(repo, "open_read_only_work_view", None)
+        if not callable(open_view):
+            raise ValueError("feedback_read_only_work_view_opener_required")
+        view = open_view(ledger_path)
         facts = project_question_receipts(view, result, request, repo=repo)
         rows = observe(
             result,
@@ -741,7 +742,7 @@ def emit_refresh_observation(
             run_id=environment.get(ENV_RUN_ID),
             attempt_id=environment.get(ENV_ATTEMPT_ID),
         )
-        directory = inbox(environment)
+        directory = execution_feedback.inbox(environment)
         native = [
             row
             for row in rows
@@ -770,12 +771,15 @@ def emit_refresh_observation(
                 if bind_registry(registry):
                     continue
                 _tracking_incomplete()
-                if registry == directory / "bindings.sqlite" and directory != DEFAULT_INBOX:
-                    if not bind_registry(DEFAULT_INBOX / "bindings.sqlite"):
+                if (
+                    registry == directory / "bindings.sqlite"
+                    and directory != execution_feedback.DEFAULT_INBOX
+                ):
+                    if not bind_registry(execution_feedback.DEFAULT_INBOX / "bindings.sqlite"):
                         _tracking_incomplete()
             try:
                 for row in native:
-                    publish_native(directory, row)
+                    execution_feedback.publish_native(directory, row)
             except OSError:
                 _tracking_incomplete()
         if out:

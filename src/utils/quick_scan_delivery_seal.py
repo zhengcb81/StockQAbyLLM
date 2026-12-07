@@ -46,6 +46,7 @@ from src.utils.quick_scan_delivery_package import (
     CheckpointPackageReader,
     build_complete_checkpoint_package,
 )
+from src.utils.quick_scan_result_outbox import canonical_bytes
 
 logger = get_logger(__name__)
 _send_intent_iso = send_intent_iso
@@ -125,8 +126,6 @@ def seal_result_delivery(
     block while the work item stays ``result_ready`` — the answer is never
     re-asked.
     """
-    from src.utils.quick_scan_result_outbox import canonical_bytes
-
     checkpoint = store.get_answer_checkpoint(work_item_id, allow_research=True)
     if checkpoint is not None and checkpoint["checkpoint_schema_version"] == 3:
         require_saved_publication_authority(
@@ -242,8 +241,6 @@ def get_matching_sealed_delivery(
     This reuses the native complete-package interpretation on ambiguous outcomes;
     it is not a new grant, dispatch, or attempt to upgrade an old sealed head.
     """
-    from src.utils.quick_scan_result_outbox import canonical_bytes
-
     current = store.get_result_delivery(work_item_id)
     if current is None or current["state"] not in {"ready", "delivered"}:
         return None

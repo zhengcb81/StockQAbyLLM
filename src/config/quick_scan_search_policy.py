@@ -21,11 +21,23 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from jsonschema import Draft7Validator
-
 from src.config.quick_scan_prepaid_values import validate_config
 from src.core.quick_scan_external_match import validate_fetch_url
 from src.interfaces.json_fields import strict_search_json
+
+try:
+    from jsonschema import Draft7Validator as _ImportedDraft7Validator
+
+    _Draft7Validator: Any = _ImportedDraft7Validator
+except ModuleNotFoundError:
+    _Draft7Validator = None
+
+
+def _draft7_validator(schema: dict[str, Any]) -> Any:
+    if _Draft7Validator is None:
+        raise ModuleNotFoundError("jsonschema is required to validate search policy schemas")
+    return _Draft7Validator(schema)
+
 
 __all__ = [
     "POLICY_SCHEMA_ID",
@@ -246,7 +258,7 @@ def validate_external_domain_bindings(bindings: Any, identity_sha256: str) -> No
 
 
 def _validate_execution_shape(document: dict[str, Any]) -> None:
-    if next(Draft7Validator(_schema("1.1.0")).iter_errors(document), None) is not None:
+    if next(_draft7_validator(_schema("1.1.0")).iter_errors(document), None) is not None:
         raise SearchPolicyRejected("execution_policy_schema_invalid")
     # Retain all established 1.0 checks, without changing its published schema.
     base = copy.deepcopy(document)
@@ -288,7 +300,7 @@ def _validate_execution_shape(document: dict[str, Any]) -> None:
 
 
 def _validate_quota_shape(document):
-    if next(Draft7Validator(_schema("1.3.0")).iter_errors(document), None) is not None:
+    if next(_draft7_validator(_schema("1.3.0")).iter_errors(document), None) is not None:
         raise SearchPolicyRejected("quota_policy_schema_invalid")
     base = copy.deepcopy(document)
     base["schema_version"] = "1.2.0"
@@ -302,7 +314,7 @@ def _validate_quota_shape(document):
 
 def _validate_tools_shape(document: dict[str, Any]) -> None:
     """New tools are opt-in; validate common fields via unchanged legacy rules."""
-    if next(Draft7Validator(_schema("1.2.0")).iter_errors(document), None) is not None:
+    if next(_draft7_validator(_schema("1.2.0")).iter_errors(document), None) is not None:
         raise SearchPolicyRejected("tools_policy_schema_invalid")
     base = copy.deepcopy(document)
     base["schema_version"] = "1.1.0"
@@ -638,7 +650,7 @@ def _validate_shape(document: dict[str, Any]) -> None:
         )
     if "reset_on_restart" in budget:
         _require(budget.get("reset_on_restart") is False, "budget_reset_invalid")
-    if next(Draft7Validator(_schema()).iter_errors(document), None) is not None:
+    if next(_draft7_validator(_schema()).iter_errors(document), None) is not None:
         raise SearchPolicyRejected("policy_schema_invalid")
 
 

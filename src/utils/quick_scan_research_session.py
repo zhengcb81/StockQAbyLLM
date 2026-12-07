@@ -29,6 +29,9 @@ from src.storage.work_schema_research import (
     DDL_RESEARCH_SESSION as DDL_RESEARCH_SESSION,
 )
 
+from .quick_scan_owner_refresh_api import adapt_owner_refresh
+from .quick_scan_work_store import QuickScanWorkStore
+
 _encode = encode_registration
 _sha = registration_sha256
 
@@ -52,9 +55,6 @@ def register(
     An actual original owner session is mandatory. Later calls may recover the
     identical registration; they cannot renew the turn cap or replace inputs.
     """
-    from .quick_scan_owner_refresh_api import adapt_owner_refresh
-    from .quick_scan_work_store import QuickScanWorkStore
-
     try:
         owner = adapt_owner_refresh(owner)
     except ValueError as error:

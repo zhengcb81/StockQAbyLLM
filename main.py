@@ -11,6 +11,7 @@ import logging
 import sys
 
 from src.config.settings import DEFAULT_CONFIG_FILE
+from src.runner_entries import BASIC_RUNNER, LLM_RUNNER
 from src.utils.logger import (
     ObservedArgumentParser,
     cli_bootstrap,
@@ -96,16 +97,14 @@ def main() -> int:
     try:
         if args.mode == "basic":
             # 基础模式
-            from src.runners.basic_runner import BasicRunner
-
-            basic_runner = BasicRunner(verbose=args.verbose)
-            return basic_runner.run(config_path=args.config, output_path=args.output)
+            basic_runner_cls = BASIC_RUNNER.load_class()
+            basic_runner = basic_runner_cls(verbose=args.verbose)
+            return int(basic_runner.run(config_path=args.config, output_path=args.output))
 
         if args.mode == "llm":
             # LLM模式
-            from src.runners.llm_runner import LLMRunner
-
-            llm_runner = LLMRunner(verbose=args.verbose)
+            llm_runner_cls = LLM_RUNNER.load_class()
+            llm_runner = llm_runner_cls(verbose=args.verbose)
 
             # 验证LLM模式特定参数
             if args.company and args.batch:
@@ -121,14 +120,16 @@ def main() -> int:
                 print("  python main.py --mode llm --batch stocks.txt")
                 return 1
 
-            return llm_runner.run(
-                company=args.company,
-                batch_file=args.batch,
-                provider=args.provider,
-                config=args.config,
-                output=args.output,
-                override=args.override,
-                config_format=args.config_format,
+            return int(
+                llm_runner.run(
+                    company=args.company,
+                    batch_file=args.batch,
+                    provider=args.provider,
+                    config=args.config,
+                    output=args.output,
+                    override=args.override,
+                    config_format=args.config_format,
+                )
             )
 
         logger.error("未知模式: %s", args.mode)

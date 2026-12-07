@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Protocol
 
 from src.storage.feedback_repo import feedback_repository
+from src.utils import execution_feedback
 from src.utils._quick_scan_owner_io import deny_network
 from src.utils.execution_feedback import runtime_history
 from src.utils.logger import (
@@ -124,11 +125,11 @@ def _case(row: dict) -> SettlementRef | None:
 
 
 def _read(ledger: Path, case: SettlementRef, *, repo: FeedbackOwnerRepo) -> dict | None:
-    from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
-
     try:
+        open_view = getattr(repo, "open_read_only_work_view", None)
+        view = open_view(ledger) if callable(open_view) else None
         return read_feedback_attempt(
-            ReadOnlyWorkView(ledger),
+            view,
             case.work_item_id,
             case.generation,
             case.attempt_id,
@@ -175,8 +176,6 @@ def _read_action(
     repo: FeedbackOwnerRepo,
 ) -> dict:
     def native_path(ref: SettlementRef, observation: dict | None = None) -> Path | None:
-        from src.utils.execution_feedback import observation_read_dirs
-
         origin: tuple[str, str] | None = None
         if observation is not None:
             if "run_id" in observation:
@@ -193,7 +192,9 @@ def _read_action(
                 return None  # A canonical native query never supplies another attempt label.
         if ledger is not None and origin is None:
             return ledger
-        directories = observation_read_dirs(os.environ, observation_dir=observation_dir)
+        directories = execution_feedback.observation_read_dirs(
+            os.environ, observation_dir=observation_dir
+        )
         registries = (state, *(directory / "bindings.sqlite" for directory in directories))
 
         def registered(pair: tuple[str, str] | None) -> Path | None:
@@ -219,9 +220,9 @@ def _read_action(
 
     row = payload.get("observation", {})
     if kind in {"triage", "reconcile"} and isinstance(row, dict):
-        from src.utils.execution_feedback import read_execution
-
-        failure = read_execution(row, os.environ, observation_dir=observation_dir, log_dir=log_dir)
+        failure = execution_feedback.read_execution(
+            row, os.environ, observation_dir=observation_dir, log_dir=log_dir
+        )
         if failure is not None:
             native = failure["observation"]
             if kind == "triage":

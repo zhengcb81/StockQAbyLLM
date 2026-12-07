@@ -30,6 +30,7 @@ from src.cli.batch_processor import (
 
 # pylint: disable=wrong-import-position
 from src.config.quick_scan_search_policy import SearchPolicyRejected
+from src.runner_entries import LLM_RUNNER
 from src.utils.logger import (
     ObservedArgumentParser,
     get_logger,
@@ -412,9 +413,8 @@ def main():
 
     # 使用新的 LLMRunner
     try:
-        from src.runners.llm_runner import LLMRunner
-
-        runner = LLMRunner(verbose=args.verbose)
+        llm_runner_cls = LLM_RUNNER.load_class()
+        runner = llm_runner_cls(verbose=args.verbose)
         return runner.run(
             company=args.company,
             batch_file=args.batch,

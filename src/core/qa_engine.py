@@ -4,12 +4,12 @@
 """
 
 import inspect
+import json
 import logging
-import sqlite3
 from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Callable, Dict, List, Mapping, Optional, cast
 
 from src.config.settings import DISPLAY_QUESTION_TRUNCATE, DISPLAY_TITLE_TRUNCATE
 from src.core.exceptions import ProcessingError, ValidationError
@@ -20,10 +20,13 @@ from src.interfaces.quick_scan_lifecycle import (
     CheckpointUnavailable,
     QuestionExecutionPort,
 )
-from src.interfaces.search_provider import SearchProvider
+from src.interfaces.quick_scan_owner_refresh import OwnerRefreshResultPort
+from src.interfaces.search_controls import validate_search_generation_controls
+from src.interfaces.search_provider import QuestionPackSearchResult, SearchProvider
 from src.interfaces.transport_outcome import (
     UncertainTransportOutcome,
     iter_exception_chain,
+    validate_sqlite_error_code,
 )
 from src.services.answer_generator import AnswerGenerator
 from src.storage.atomic_output import atomic_write_text
@@ -224,14 +227,9 @@ def _project_quick_scan_diagnostic(error: BaseException) -> Dict[str, Any]:
                 "transport_outcome_uncertain",
             }:
                 release_reason = "release_check_failed"
-            code, name = value.get("sqlite_errorcode"), value.get("sqlite_errorname")
-            if (
-                type(code) is not int
-                or not isinstance(name, str)
-                or not name.startswith("SQLITE_")
-                or getattr(sqlite3, name, None) != code
-            ):
-                code, name = None, None
+            code, name = validate_sqlite_error_code(
+                value.get("sqlite_errorcode"), value.get("sqlite_errorname")
+            )
             return dict(
                 stage=value["stage"],
                 reason=value["reason"],
@@ -372,8 +370,6 @@ class QAEngine:
         Raises:
             ValidationError: 问题列表验证失败
         """
-        from src.providers.llm_client import validate_search_generation_controls
-
         if type(question_pack_size) is not int or question_pack_size < 1:
             raise ValueError("question_pack_size must be a positive integer")
         validate_search_generation_controls(thinking_enabled, max_output_tokens)
@@ -779,8 +775,6 @@ class QAEngine:
         max_output_tokens: int,
         dispatch_context: Optional[DispatchContext] = None,
     ) -> QABatchResult:
-        from src.providers.llm_provider import QuestionPackSearchResult
-
         lifecycle = self.work_item_lifecycle
         if lifecycle is None:
             return self._process_standalone_question_packs(
@@ -1211,6 +1205,9 @@ class QAEngine:
         output_file: Optional[str] = None,
         quick_scan_context: Optional[Dict[str, Any]] = None,
         owner_refresh_session: Optional[Any] = None,
+        refresh_result_builder: Optional[
+            Callable[[QABatchResult, Any, Mapping[str, Any]], Dict[str, Any]]
+        ] = None,
     ) -> None:
         """输出结果。
 
@@ -1218,16 +1215,19 @@ class QAEngine:
             batch_result: 批次结果对象
             output_file: 输出文件路径（可选，默认输出到控制台）
         """
-        import json
-
         if owner_refresh_session is not None:
             if quick_scan_context is None:
                 raise ValueError("owner refresh output requires its quick-scan run context")
-            from src.utils.quick_scan_owner_refresh_api import build_refresh_result
-
-            result_dict = build_refresh_result(
-                batch_result, owner_refresh_session, quick_scan_context
-            )
+            if refresh_result_builder is not None:
+                result_dict = refresh_result_builder(
+                    batch_result, owner_refresh_session, quick_scan_context
+                )
+            elif isinstance(owner_refresh_session, OwnerRefreshResultPort):
+                result_dict = owner_refresh_session.build_refresh_result(
+                    batch_result, quick_scan_context
+                )
+            else:
+                raise ValueError("owner_refresh_port_required")
         else:
             result_dict = (
                 batch_result.to_quick_scan_dict(**quick_scan_context)

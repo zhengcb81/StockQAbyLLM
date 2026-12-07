@@ -20,6 +20,8 @@ from src.utils.logger import (
     observed_command,
     record_execution_failure,
 )
+from src.utils.quick_scan_refresh_admission import safe_read
+from src.utils.quick_scan_refresh_inspect import continuation_bank_bindings
 
 REQUEST_PROTOCOL = "stockqa.continuation_bank_request/1.0.0"
 RESPONSE_PROTOCOL = "iqs.original_work_bank_bindings/1.0.0"
@@ -56,8 +58,6 @@ def _ledger(args: argparse.Namespace) -> Path:
         return Path(args.ledger)
     if not args.admission_config.is_absolute():
         raise ValueError("existing_work_deployment_invalid")
-    from src.utils.quick_scan_refresh_admission import safe_read
-
     config = safe_read(args.admission_config)
     if config.get("protocol") != "stockqa.refresh_admission_config/1.0.0":
         raise ValueError("existing_work_deployment_invalid")
@@ -76,8 +76,6 @@ def main(argv: list[str] | None = None) -> int:
         ledger = _ledger(args)
         if not ledger.is_absolute():
             raise ValueError("existing_work_deployment_invalid")
-        from src.utils.quick_scan_refresh_inspect import continuation_bank_bindings
-
         result = continuation_bank_bindings(ledger, binding)
         sys.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False) + "\n")
         return 0

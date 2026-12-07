@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import Any, TypeGuard
 
 from src.interfaces.quick_scan_owner_refresh import (
     OwnerRefreshInputPort,
@@ -19,9 +19,10 @@ from ._quick_scan_owner_input_port import OwnerInputSources
 from ._quick_scan_owner_recovery_port import OwnerRecoveryAuthority
 from ._quick_scan_owner_routing_port import OwnerRoutingPolicy
 from .quick_scan_owner_process_env import system_subprocess_env
-
-if TYPE_CHECKING:
-    from .quick_scan_refresh_execution import ApprovedRefreshSession
+from .quick_scan_owner_refresh import OwnerRefreshSession
+from .quick_scan_owner_refresh import build_refresh_result as build_owner_refresh_result
+from .quick_scan_refresh_execution import ApprovedRefreshSession
+from .quick_scan_result_outbox import canonical_sha256
 
 
 class _OwnerRefreshPort:
@@ -30,9 +31,6 @@ class _OwnerRefreshPort:
     __slots__ = ("__owner", "__inputs", "__routing", "__recovery", "__weakref__")
 
     def __init__(self, owner) -> None:
-        from .quick_scan_owner_refresh import OwnerRefreshSession
-        from .quick_scan_refresh_execution import ApprovedRefreshSession
-
         if not isinstance(owner, (OwnerRefreshSession, ApprovedRefreshSession)):
             raise ValueError("original_owner_refresh_session_required")
         self.__owner = owner
@@ -57,9 +55,10 @@ class _OwnerRefreshPort:
         return owner
 
     def _build_result(self, batch, quick_scan_context):
-        from .quick_scan_owner_refresh import build_refresh_result as build
+        return build_owner_refresh_result(batch, self.__owner, quick_scan_context)
 
-        return build(batch, self.__owner, quick_scan_context)
+    def build_refresh_result(self, batch_result, quick_scan_context):
+        return self._build_result(batch_result, quick_scan_context)
 
     def snapshot(self) -> OwnerRefreshSnapshot:
         owner = self.__owner
@@ -221,11 +220,7 @@ class _OwnerRefreshPort:
         context = getattr(native, "observation_context", None)
         context_sha256 = None
         if context is not None:
-            from .quick_scan_result_outbox import canonical_sha256
-
             context_sha256 = canonical_sha256(context)
-        from .quick_scan_result_outbox import canonical_sha256
-
         plan_keys = (
             "information_cutoff",
             "perimeter_sha256",
@@ -440,8 +435,6 @@ class _OwnerRefreshPort:
 
 
 def _is_approved(owner: object) -> TypeGuard[ApprovedRefreshSession]:
-    from .quick_scan_refresh_execution import ApprovedRefreshSession
-
     return isinstance(owner, ApprovedRefreshSession)
 
 

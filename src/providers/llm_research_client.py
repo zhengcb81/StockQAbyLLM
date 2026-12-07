@@ -37,6 +37,8 @@ from src.providers.llm_client import (
 )
 from src.utils.http_client import http_client_manager
 from src.utils.quick_scan_work_transport import (
+    QuickScanWorkPersistenceError,
+    QuickScanWorkUncertainError,
     assert_controlled_generation_payload,
     attach_external_use_proof,
     begin_quick_scan_send,
@@ -549,10 +551,6 @@ class ResearchChatSession:
             return self._native_final_step(user_context, dispatch_context=dispatch_context)
         if external_answer_search_mode(dispatch_context) is not None:
             if external_answer_search_mode(dispatch_context) != "external_context_only":
-                from src.utils.quick_scan_work_transport import (
-                    QuickScanWorkPersistenceError,
-                )
-
                 raise QuickScanWorkPersistenceError("research_native_hybrid_search_unsupported")
             # Reuse the original native untrusted-context renderer. On tool-only
             # rounds an explicit user continuation carries the same frozen
@@ -785,10 +783,6 @@ class ResearchChatSession:
                 # The original pack journal must not classify a foreign model
                 # as response_available. Its existing unknown/failure path can
                 # still retain the actually received receipt and known charge.
-                from src.utils.quick_scan_work_transport import (
-                    QuickScanWorkUncertainError,
-                )
-
                 try:
                     permit.record_failure(receipt)
                 except QuickScanWorkUncertainError:
@@ -840,10 +834,6 @@ class ResearchChatSession:
             # immutable provider receipt or the visible-output payload.
             attach_external_use_proof(permit, metadata, dispatch_context=dispatch_context)
             if not isinstance(metadata.get("external_context_use"), dict):
-                from src.utils.quick_scan_work_transport import (
-                    QuickScanWorkPersistenceError,
-                )
-
                 raise QuickScanWorkPersistenceError(
                     "research_external_use_proof_unavailable", receipt
                 )
