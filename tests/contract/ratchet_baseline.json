@@ -86,9 +86,17 @@
     "src/storage/feedback_repo.py:_FEEDBACK_REPOSITORY": "4769112e7ce1407fa7eecc884bb7757ea7b15aeb8ed270ea56110b41d7056af9",
     "src/storage/owner_refresh_binding_repo.py:_KEYS": "caa12b456a3810a51b514f015457fd3368f16b3ddd78b4c6e488f6047b04a705",
     "src/storage/question_pack_repo.py:COMMON_MEMBER_FIELDS": "435d813fd16ba592a4738f4223eda1b255d5a3088af82ab7655e7d552151356c",
+    "src/storage/question_pack_repo.py:T": "2a2c71573f617bc4014886371b28622e839c30531359dc2cc039eb1ba8c733ba",
     "src/storage/question_pack_repo.py:_FINGERPRINT_FIELDS": "9807c33cb8c70311583f6a114ecb95b45065c5e1f74673674ec53702d1a129c4",
+    "src/storage/question_pack_repo.py:_QUESTION_PACK_STORAGE": "a0fbc40bf34c9fec563b00dce66797a50f08549327e3d009ad09d3958451e383",
     "src/storage/refresh_admission_inputs.py:ROOT_KEYS": "7a38e4c777fbb334299830d57d7d4398907c9c6ee70cd2ddcfc9c451e9851ac8",
+    "src/storage/refresh_admission_repo.py:ACTION_FIELDS": "2cdbfc079870d3d90c3f21f1f5e1e4707c805d1f498ca07b267fab10d52a4882",
+    "src/storage/refresh_admission_repo.py:ITEM_FIELDS": "737ef343f16873e0df13644f06a19e6e682721cfabc6c0353c702122ee7040bb",
+    "src/storage/refresh_admission_repo.py:T": "2a2c71573f617bc4014886371b28622e839c30531359dc2cc039eb1ba8c733ba",
+    "src/storage/refresh_admission_repo.py:_REPOSITORY": "6ce52197ab5f5ca1b842a59b88b63e4bb4d1eda505e7fb44eff8e1dc4511073c",
+    "src/storage/research_checkpoint_repo.py:T": "2a2c71573f617bc4014886371b28622e839c30531359dc2cc039eb1ba8c733ba",
     "src/storage/research_checkpoint_repo.py:WORK_KEYS": "9807c33cb8c70311583f6a114ecb95b45065c5e1f74673674ec53702d1a129c4",
+    "src/storage/work_attempt_repo.py:_REQUEST_KEY": "2d704b7f153b9432a545d78fbca8ace9b3d24d0e917e896e69f26db38317f138",
     "src/storage/work_item_repo.py:_SECURITY_ID": "ecc426e3e432df19bf616938f7499102ecb075c5f91c60bc5b711ee9ff7d236d",
     "src/storage/work_item_repo.py:_SEGMENT_ID": "8ed874c56aaf92b264e86bb14d6bb3ab295f0494ffc6d469431f679a43e624ab",
     "src/storage/work_ledger_queries.py:READ_ONLY_VIEW_API_METHODS": "3e2da2640354ff616ac9282fc5316cdbd9af6821164c1ac6c158b87d2eaf1d1d",
@@ -191,8 +199,6 @@
     "src/utils/quick_scan_refresh_admission.py:BUNDLE_FILES": "fe777f606256a76946c5552838aeb63483af98ece61bc99586a7808c7c95eee1",
     "src/utils/quick_scan_refresh_admission.py:MODULE_API_EXPORTS": "711c6a7056c98c5a9ccca3939a0710b117e837f0aa1ac59ff9d3a46891545140",
     "src/utils/quick_scan_refresh_admission.py:_INPUT_FILENAMES": "e34910f130d9ed7e1fb71f7f7a40404a72566c5480fb4d553e84d26e3236065f",
-    "src/utils/quick_scan_refresh_admission_journal.py:ACTION_FIELDS": "2cdbfc079870d3d90c3f21f1f5e1e4707c805d1f498ca07b267fab10d52a4882",
-    "src/utils/quick_scan_refresh_admission_journal.py:ITEM_FIELDS": "737ef343f16873e0df13644f06a19e6e682721cfabc6c0353c702122ee7040bb",
     "src/utils/quick_scan_refresh_authority_scope.py:_OWNER_REFRESH_GUARD": "7372ffa3554d2d23b0f2f7b9c71b12b957b4c7ccf15b18f4e1b2d5271bf9b298",
     "src/utils/quick_scan_refresh_consent.py:WIRE_FIELDS": "7ae57a90285859097bbab538b6f4ae8527d868e6638e38a60f8c5ae5b38a4a55",
     "src/utils/quick_scan_refresh_inspect.py:MODULE_API_EXPORTS": "7a4d0de0a38651281a1500442764f3117aabc2f65c5d63e4937c2c88aaffb1c0",
@@ -228,7 +234,6 @@
     "src/utils/quick_scan_work_decision_inspect.py:RETRY_INTENT": "56140099d7dae5a6a86afc50113eed11d67f84c60a5293928bcf22233bc03b25",
     "src/utils/quick_scan_work_store.py:MODULE_API_EXPORTS": "bdb01e5ce04360ad14dfd30475a84c26d365f659b2b573f4b5f350455547b0e6",
     "src/utils/quick_scan_work_store.py:WORK_STORE_API_METHODS": "376532804f5aef4c4bc28ec232d8df452e6bf5de6bf3e247a160ff075de8a2ab",
-    "src/utils/quick_scan_work_store.py:_REQUEST_KEY": "2d704b7f153b9432a545d78fbca8ace9b3d24d0e917e896e69f26db38317f138",
     "src/utils/quick_scan_work_transport.py:MODULE_API_EXPORTS": "8b357018b9a8f93c8124ace14b8a227e525d6763b1bd812db7b5f77a1497b058",
     "src/utils/quick_scan_work_transport.py:_BUDGET_BINDING": "a38add8aa31fa7526f4aa10988b217af3fcc4b3cae4c0d26791d65a0f0443991",
     "src/utils/quick_scan_work_transport.py:_CAPACITY_FULL_REASONS": "239a70fe5fa7b34a587db34547cb03d519a284eba9d220009bf07e2fcc5d7d1c",
@@ -912,12 +917,6 @@
       "count": 1,
       "path": "src/utils/quick_scan_refresh_admission.py",
       "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_owner_refresh_journal"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_refresh_admission.py",
-      "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_question_manifest"
     },
     {
@@ -925,18 +924,6 @@
       "path": "src/utils/quick_scan_refresh_admission_cli.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_refresh_admission"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_refresh_admission_journal.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_owner_refresh_journal"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_refresh_admission_journal.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_subject_context"
     },
     {
       "count": 2,
@@ -1068,12 +1055,6 @@
       "count": 1,
       "path": "src/utils/quick_scan_saved_research_publication.py",
       "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_subject_journal"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_saved_research_publication.py",
-      "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_work_store"
     },
     {
@@ -1107,7 +1088,7 @@
       "signal": "deferred-import:src.utils.quick_scan_shared_company"
     },
     {
-      "count": 2,
+      "count": 1,
       "path": "src/utils/quick_scan_work_decision_authority.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_known_outcome_journal"
@@ -1149,25 +1130,13 @@
       "signal": "deferred-import:src.utils.quick_scan_owner_refresh_api"
     },
     {
-      "count": 1,
-      "path": "src/utils/quick_scan_work_store.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_provided_context"
-    },
-    {
-      "count": 10,
+      "count": 8,
       "path": "src/utils/quick_scan_work_store.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_question_pack_journal"
     },
     {
-      "count": 1,
-      "path": "src/utils/quick_scan_work_store.py",
-      "rule": "AT-06",
-      "signal": "deferred-import:src.utils.quick_scan_refresh_admission_journal"
-    },
-    {
-      "count": 3,
+      "count": 2,
       "path": "src/utils/quick_scan_work_store.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_result_outbox"
@@ -1201,69 +1170,9 @@
       "path": "src/utils/quick_scan_work_transport.py",
       "rule": "AT-06",
       "signal": "deferred-import:src.utils.quick_scan_subject_journal"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_owner_budget_continuation.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_owner_research.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 10,
-      "path": "src/utils/quick_scan_question_pack_journal.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 3,
-      "path": "src/utils/quick_scan_refresh_admission.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_refresh_admission.py",
-      "rule": "AT-07",
-      "signal": "sqlite-connection-outside-owner"
-    },
-    {
-      "count": 5,
-      "path": "src/utils/quick_scan_refresh_admission_journal.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 2,
-      "path": "src/utils/quick_scan_refresh_batch.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 1,
-      "path": "src/utils/quick_scan_refresh_execution.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 10,
-      "path": "src/utils/quick_scan_saved_research_publication.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
-    },
-    {
-      "count": 3,
-      "path": "src/utils/quick_scan_work_decision_authority.py",
-      "rule": "AT-07",
-      "signal": "literal-sql-outside-owner"
     }
   ],
-  "internal_import_edges": 921,
+  "internal_import_edges": 943,
   "schema": "s6-static-baseline/2",
   "source_files": [
     "main.py",
@@ -1376,6 +1285,7 @@
     "src/storage/provider_health_repo.py",
     "src/storage/question_pack_repo.py",
     "src/storage/refresh_admission_inputs.py",
+    "src/storage/refresh_admission_repo.py",
     "src/storage/refresh_inspection_repo.py",
     "src/storage/refresh_owner_wire.py",
     "src/storage/research_checkpoint_repo.py",
@@ -1389,10 +1299,12 @@
     "src/storage/terminal_evidence_queries.py",
     "src/storage/uncertain_budget_repo.py",
     "src/storage/work_archive_repo.py",
+    "src/storage/work_attempt_repo.py",
     "src/storage/work_checkpoint_query.py",
     "src/storage/work_decision_evidence_repo.py",
     "src/storage/work_decision_request_repo.py",
     "src/storage/work_item_repo.py",
+    "src/storage/work_ledger_owner.py",
     "src/storage/work_ledger_queries.py",
     "src/storage/work_record_audit.py",
     "src/storage/work_schema_base.py",

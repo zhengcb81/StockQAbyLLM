@@ -6,12 +6,15 @@ The generation fence is checked before reading each predecessor; no permission i
 
 import logging
 import sqlite3
+from contextlib import closing
+from pathlib import Path
 from typing import NoReturn, cast
 
 from src.interfaces.owner_work_decision_values import format_decision_time as _utc
 from src.interfaces.owner_work_decision_values import validate_comparison_target
 from src.interfaces.quick_scan_work_values import WorkConflictError
 from src.interfaces.sqlite_reader import SQLiteReadConnection
+from src.storage.attempt_repo import read_attempt_response
 from src.storage.checkpoint_repo import read_compact_checkpoint
 from src.storage.delivery_outbox_repo import (
     DeliveryBlockProof,
@@ -27,6 +30,7 @@ from src.storage.owner_refresh_binding_repo import (
     verify_native_control,
 )
 from src.storage.provided_context_repo import read_provided_sources as read_provided
+from src.storage.sqlite_engine import open_owned_read_snapshot
 from src.storage.work_item_repo import read_work_item
 from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_result_outbox import (
@@ -65,6 +69,23 @@ def read_provided_sources(connection: SQLiteReadConnection, *, work_item_id, att
         receipt=receipt,
         read_original_binding=read_original_binding,
     )
+
+
+def read_verified_provided_sources(
+    path: Path, *, work_item_id: str, attempt_id: str, original_receipt: dict
+) -> list[dict]:
+    """Read provided sources bound to the original, already recorded attempt."""
+    with closing(open_owned_read_snapshot(path)) as connection:
+        original = read_attempt_response(connection, attempt_id)
+        if original is None or original["receipt"] != original_receipt:
+            raise WorkConflictError("provided_context_original_receipt_mismatch")
+        sources: list[dict] = read_provided_sources(
+            connection,
+            work_item_id=work_item_id,
+            attempt_id=attempt_id,
+            receipt=original["receipt"],
+        )
+        return sources
 
 
 def read_unusable_checkpoint_proof(

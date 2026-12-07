@@ -5,15 +5,17 @@ import hashlib
 import re
 import subprocess  # nosec B404
 import sys
-from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable, Protocol
 
 from src.interfaces.quick_scan_work_values import (
     budget_policy_projection as _budget_policy_projection,
 )
 from src.storage.refresh_owner_wire import read_owner_response
-from src.storage.work_ledger_queries import ReadOnlyWorkView
+from src.storage.work_decision_evidence_repo import (
+    has_applied_owner_work_decision,
+)
 
 from .logger import get_package_logger, log_native_refusal
 from .quick_scan_known_outcome_journal import (
@@ -83,6 +85,20 @@ def _hash(value):
     return isinstance(value, str) and re.fullmatch("[a-f0-9]{64}", value) is not None
 
 
+class AppliedDecisionPort(Protocol):
+    """Narrow storage port for checking whether an owner decision is persisted."""
+
+    def has_applied_owner_work_decision(
+        self,
+        path: Path,
+        *,
+        request: dict,
+        confirmation_id: str,
+        expected_grant: dict | None = None,
+        build_expected_grant: Callable[[], dict] | None = None,
+    ) -> bool: ...
+
+
 class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
     """Deployment chooses fixed roots and confirmation ID; payloads choose neither."""
 
@@ -96,6 +112,7 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
         confirmation_id,
         refresh_schema_version=None,
         clock=None,
+        applied_port: AppliedDecisionPort | None = None,
     ):
         if (
             not isinstance(owner, OwnerConsentEndpoint)
@@ -115,6 +132,7 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
         self.clock = clock or (
             lambda: datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         )
+        self._applied_port = applied_port
         # Reuse the original sanitized native-read transport environment.
         self._transport = RefreshConsentClient(
             owner,
@@ -185,36 +203,8 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
     def _existing_applied(self, value):
         """Only the actual validated local journal permits expiry replay."""
         request = value["request"]["decision_request"]
-        view = ReadOnlyWorkView(self.work_store)
-        with closing(view.connect()) as con:
-            con.execute("BEGIN")
-            if con.execute("PRAGMA user_version").fetchone()[0] < 19:
-                return False
-            if request["kind"] == "publish_saved_research":
-                for member in request["publication"]["members"]:
-                    checkpoint = view.get_answer_checkpoint(
-                        member["work_item_id"], allow_research=True
-                    )
-                    if (
-                        checkpoint is None
-                        or checkpoint["checkpoint_schema_version"] != 3
-                        or checkpoint["payload"]["publication"]["request"] != request
-                        or checkpoint["payload"]["publication"]["grant"]["confirmation_id"]
-                        != self.confirmation_id
-                    ):
-                        return False
-                return True
-            row = con.execute(
-                "SELECT * FROM quick_scan_owner_work_decision WHERE work_item_id=? AND idempotency_key=?",
-                (request["work_item_id"], request["idempotency_key"]),
-            ).fetchone()
-            if row is None:
-                return False
-            from .quick_scan_known_outcome_journal import (
-                read_native_owner_work_decision,
-            )
 
-            document = read_native_owner_work_decision(con, row)
+        def build_expected_grant():
             confirmation = value["confirmation"]
             expected_grant = dict(
                 owner_store_id=confirmation["owner_store_id"],
@@ -227,9 +217,21 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
             target = self._comparison_target(value)
             if target is not None:
                 expected_grant["comparison_target"] = target
-            if document["request"] != request or document["grant"] != expected_grant:
-                raise ValueError("owner_work_existing_action_conflict")
-            return True
+            return expected_grant
+
+        check = (
+            has_applied_owner_work_decision
+            if self._applied_port is None
+            else self._applied_port.has_applied_owner_work_decision
+        )
+        return check(
+            self.work_store,
+            request=request,
+            confirmation_id=self.confirmation_id,
+            build_expected_grant=(
+                None if request["kind"] == "publish_saved_research" else build_expected_grant
+            ),
+        )
 
     def inspect_confirmation(self):
         value = self._read_native_inspection("current_permissions")

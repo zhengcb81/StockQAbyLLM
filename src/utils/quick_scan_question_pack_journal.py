@@ -26,11 +26,17 @@ from src.storage.native_send_admission_repo import (
     guard_subject_send,
 )
 from src.storage.question_pack_repo import COMMON_MEMBER_FIELDS as _COMMON_FIELDS
+from src.storage.question_pack_repo import (
+    QuestionPackStoragePort,
+)
 from src.storage.question_pack_repo import canonical_pack as _canonical
 from src.storage.question_pack_repo import (
     pack_member_fingerprint,
 )
 from src.storage.question_pack_repo import pack_sha256 as _sha
+from src.storage.question_pack_repo import (
+    question_pack_storage,
+)
 from src.storage.question_pack_repo import read_question_pack as read_question_pack
 from src.storage.question_pack_repo import validate_pack_records as validate_tables
 from src.storage.subject_dispatch_repo import guard_response
@@ -48,23 +54,29 @@ def _operation(store, pack_id):
         yield connection
 
 
-def guard_individual(connection, store, attempt_id):
-    row = connection.execute(
-        "SELECT pack_id FROM quick_scan_question_pack_member WHERE attempt_id=?", (attempt_id,)
-    ).fetchone()
-    if row is not None and store.current_question_pack_id != row["pack_id"]:
+def guard_individual(connection, store, attempt_id, *, repo: QuestionPackStoragePort | None = None):
+    storage = question_pack_storage() if repo is None else repo
+    pack_id = storage.find_pack_id_for_attempt(connection, attempt_id)
+    if pack_id is not None and store.current_question_pack_id != pack_id:
         raise WorkConflictError("question pack member requires the atomic question pack operation")
 
 
-def _validate_members(store, connection, pack, *, guard_subject, now):
+def _validate_members(
+    store,
+    connection,
+    pack,
+    *,
+    guard_subject,
+    now,
+    repo: QuestionPackStoragePort | None = None,
+):
+    storage = question_pack_storage() if repo is None else repo
     for member in pack["members"]:
         item = store.item_in_transaction(connection, member["work_item_id"])
         store.assert_lease(item, Lease(member["lease_token"], member["lease_epoch"]), now)
         if _canonical(pack_member_fingerprint(item)) != member["fingerprint_json"]:
             raise WorkConflictError("question pack work fingerprint changed")
-        attempt = connection.execute(
-            "SELECT * FROM attempt WHERE attempt_id=?", (member["attempt_id"],)
-        ).fetchone()
+        attempt = storage.read_pack_member_attempt(connection, member["attempt_id"])
         if attempt is None or any(
             attempt[k] != pack[k]
             for k in ("route_id", "provider", "model_requested", "prompt_sha256")
@@ -77,19 +89,14 @@ def _validate_members(store, connection, pack, *, guard_subject, now):
             or attempt["phase"] != pack["phase"]
         ):
             raise WorkConflictError("question pack attempt phase or lease changed")
-        if connection.execute(
-            "SELECT 1 FROM answer_checkpoint WHERE work_item_id=?", (member["work_item_id"],)
-        ).fetchone():
+        if storage.has_answer_checkpoint(connection, member["work_item_id"]):
             raise WorkConflictError("question pack member already has an answer checkpoint")
         guard_owner_refresh_send(connection, dict(item), now=now)
         if guard_subject:
             guard_subject_send(connection, dict(item), member["attempt_id"])
-            row = connection.execute(
-                "SELECT receipt_json FROM quick_scan_subject_send_receipt WHERE attempt_id=?",
-                (member["attempt_id"],),
-            ).fetchone()
-            if row is not None:
-                request = json.loads(row["receipt_json"])["dispatch_request"]
+            receipt_json = storage.read_subject_send_receipt_json(connection, member["attempt_id"])
+            if receipt_json is not None:
+                request = json.loads(receipt_json)["dispatch_request"]
                 if (
                     request["execution_attempt_id"] != pack["execution_attempt_id"]
                     or request["dispatch_prompt_sha256"] != pack["provider_prompt_sha256"]
@@ -112,10 +119,12 @@ def prepare(
     request_payload_sha256,
     model_resolution=None,
     search_mode="native_search",
+    repo: QuestionPackStoragePort | None = None,
 ):
     from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
     from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
 
+    storage = question_pack_storage() if repo is None else repo
     if search_mode != "native_search":
         raise ValueError(
             "question packs currently require native_search; external context v1 is single-question"
@@ -161,16 +170,11 @@ def prepare(
                 )
         if len({item["question_id"] for item in items}) != len(items):
             raise ValueError("duplicate question pack question id")
-        if connection.execute(
-            "SELECT 1 FROM quick_scan_question_pack WHERE execution_attempt_id=?",
-            (execution_attempt_id,),
-        ).fetchone():
+        if storage.execution_attempt_exists(connection, execution_attempt_id):
             raise WorkConflictError("question pack physical execution id was already prepared")
         rows = []
         for ordinal, (item, member) in enumerate(zip(items, members)):
-            if connection.execute(
-                "SELECT 1 FROM answer_checkpoint WHERE work_item_id=?", (item["work_item_id"],)
-            ).fetchone():
+            if storage.has_answer_checkpoint(connection, item["work_item_id"]):
                 raise WorkConflictError("question pack member already has an answer checkpoint")
             request_key = "REQ_" + _sha(
                 {
@@ -202,9 +206,9 @@ def prepare(
                     fingerprint_json=_canonical(pack_member_fingerprint(item)),
                 )
             )
-        connection.execute(
-            "INSERT INTO quick_scan_question_pack VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (
+        storage.insert_question_pack(
+            connection,
+            header_values=(
                 pack_id,
                 execution_attempt_id,
                 route_id,
@@ -219,32 +223,30 @@ def prepare(
                 len(rows),
                 now,
             ),
+            member_rows=rows,
         )
-        for row in rows:
-            connection.execute(
-                "INSERT INTO quick_scan_question_pack_member VALUES (?,?,?,?,?,?,?,?)",
-                (
-                    pack_id,
-                    row["ordinal"],
-                    row["work_item_id"],
-                    row["question_id"],
-                    row["attempt_id"],
-                    row["lease_epoch"],
-                    row["lease_token"],
-                    row["fingerprint_json"],
-                ),
-            )
-        return read_question_pack(connection, pack_id)
+        return storage.read_pack(connection, pack_id)
 
 
-def mark(store, pack_id, *, budget_policy, budget_route, company_request_scope=None):
+def mark(
+    store,
+    pack_id,
+    *,
+    budget_policy,
+    budget_route,
+    company_request_scope=None,
+    repo: QuestionPackStoragePort | None = None,
+):
+    storage = question_pack_storage() if repo is None else repo
     with _operation(store, pack_id) as connection:
-        pack = read_question_pack(connection, pack_id)
+        pack = storage.read_pack(connection, pack_id)
         if pack is None or pack["phase"] != "prepared":
             raise WorkConflictError(
                 "question pack is not prepared; a durable send intent cannot be repeated"
             )
-        _validate_members(store, connection, pack, guard_subject=True, now=store.now())
+        _validate_members(
+            store, connection, pack, guard_subject=True, now=store.now(), repo=storage
+        )
         if not isinstance(budget_route, dict) or any(
             budget_route.get(k) != pack[k] for k in ("route_id", "provider", "model_requested")
         ):
@@ -264,19 +266,23 @@ def mark(store, pack_id, *, budget_policy, budget_route, company_request_scope=N
                 row["attempt_id"],
             )
         now = store.now()
-        connection.execute(
-            "INSERT INTO quick_scan_question_pack_send VALUES (?,?,?)", (pack_id, budget_id, now)
-        )
-        return read_question_pack(connection, pack_id)
+        storage.insert_question_pack_send(connection, pack_id, budget_id, now)
+        return storage.read_pack(connection, pack_id)
 
 
-def validate_for_post(store, pack_id):
-    with store.transaction() as connection:
-        pack = read_question_pack(connection, pack_id)
+def validate_for_post(store, pack_id, *, repo: QuestionPackStoragePort | None = None):
+    storage = question_pack_storage() if repo is None else repo
+
+    def _run(connection):
+        pack = storage.read_pack(connection, pack_id)
         if pack is None or pack["phase"] != "send_intent":
             raise WorkConflictError("question pack has no unresolved send intent")
-        _validate_members(store, connection, pack, guard_subject=True, now=store.now())
+        _validate_members(
+            store, connection, pack, guard_subject=True, now=store.now(), repo=storage
+        )
         return pack
+
+    return storage.run_read_transaction(store, _run)
 
 
 def record(
@@ -291,6 +297,7 @@ def record(
     provider_error_code=None,
     actual_cost=None,
     cost_source_ref=None,
+    repo: QuestionPackStoragePort | None = None,
 ):
     from src.interfaces.quick_scan_work_values import (
         quick_scan_receipt_sha256,
@@ -299,8 +306,9 @@ def record(
         sanitize_transport_receipt as _sanitized_receipt,
     )
 
+    storage = question_pack_storage() if repo is None else repo
     with _operation(store, pack_id) as connection:
-        pack = read_question_pack(connection, pack_id)
+        pack = storage.read_pack(connection, pack_id)
         if pack is None or pack["phase"] != "send_intent":
             raise WorkConflictError("question pack has no unresolved send intent")
         if not isinstance(execution_receipt, dict):
@@ -389,26 +397,26 @@ def record(
             cost_source_ref=cost_source_ref,
             execution_receipt=execution_receipt,
         )
-        connection.execute(
-            "INSERT INTO quick_scan_question_pack_outcome VALUES (?,?,?,?,?,?)",
-            (
-                pack_id,
-                outcome,
-                int(late or outcome == "unknown"),
-                _canonical(receipt),
-                receipt_sha,
-                now,
-            ),
+        storage.insert_question_pack_outcome(
+            connection,
+            pack_id=pack_id,
+            outcome=outcome,
+            members_uncertain=bool(late or outcome == "unknown"),
+            receipt_json=_canonical(receipt),
+            receipt_sha256=receipt_sha,
+            now=now,
         )
-        return read_question_pack(connection, pack_id)
+        return storage.read_pack(connection, pack_id)
 
 
-def get(store, pack_id):
+def get(store, pack_id, *, repo: QuestionPackStoragePort | None = None):
     from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
 
+    storage = question_pack_storage() if repo is None else repo
     _safe(pack_id, "pack_id")
-    with store.transaction() as connection:
-        return read_question_pack(connection, pack_id)
+    return storage.run_read_transaction(
+        store, lambda connection: storage.read_pack(connection, pack_id)
+    )
 
 
 # Additive, versioned owner exports for cross-module consumers.

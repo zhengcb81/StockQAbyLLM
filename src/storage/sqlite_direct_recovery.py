@@ -2,7 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Optional
+import sqlite3
+from contextlib import contextmanager
+from typing import Iterator, Optional
+
+
+def is_storage_error(error: BaseException) -> bool:
+    """Return True when *error* is a native SQLite storage exception."""
+    return isinstance(error, sqlite3.Error)
+
+
+@contextmanager
+def recovery_member_transaction(store) -> Iterator[None]:
+    """Run one crash-recovery unit inside the owner's write transaction."""
+    with store.transaction():
+        yield
 
 
 def list_recoverable_work_items(

@@ -404,11 +404,6 @@ def validate_retained_rows(connection, control, policy_id):
         totals, spend = read_dispatch_only_totals(connection, policy_id)
         if totals[0] != 0 or totals[1] != 0:
             raise ValueError("owner_exposure_fresh_budget_not_empty")
-        spend = connection.execute(
-            "SELECT COALESCE(SUM(reserved_cost_micros),0), COALESCE(SUM(actual_cost_micros),0) "
-            "FROM quick_scan_budget_attempt WHERE policy_id=?",
-            (policy_id,),
-        ).fetchone()
         if spend[0] + spend[1] > policy["max_cost_micros"]:
             raise ValueError("owner_exposure_fresh_budget_not_empty")
         return []

@@ -1,6 +1,13 @@
 """Verify a published research checkpoint against its original SQLite evidence."""
 
-from typing import NoReturn
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+import uuid
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from typing import Any, Callable, Iterator, NoReturn, TypeVar
 
 from src.interfaces.quick_scan_work_values import validate_safe_identifier
 from src.interfaces.sqlite_reader import SQLiteReadConnection
@@ -13,6 +20,8 @@ from src.storage.research_intent_repo import (
 )
 from src.storage.research_output_repo import read_visible_output
 from src.utils.quick_scan_result_outbox import canonical_sha256, strict_json_loads
+
+T = TypeVar("T")
 
 KIND = "publish_saved_research"
 PURPOSE = "research_no_verified_search"
@@ -158,10 +167,7 @@ def validate_saved_research_checkpoint(
     native = read_visible_output(connection, request["publication"]["native_sdk_id"])
     if (
         native is None
-        or connection.execute(
-            "SELECT payload_sha256 FROM quick_scan_research_visible_output WHERE attempt_id=?",
-            (native["attempt_id"],),
-        ).fetchone()[0]
+        or read_visible_output_payload_sha256(connection, native["attempt_id"])
         != request["publication"]["safe_payload_sha256"]
     ):
         reject_saved_research("checkpoint_safe_source_changed")
@@ -236,3 +242,128 @@ def validate_saved_research_checkpoint(
             "checkpointed_at",
         )
     } | dict(payload=payload)
+
+
+@dataclass(frozen=True, slots=True)
+class PublicationMemberState:
+    has_later_generation: bool
+    attempts: list[sqlite3.Row]
+    subject_receipt_row: sqlite3.Row | None
+    checkpoint_row: sqlite3.Row | None
+    has_result_delivery: bool
+
+
+def read_publication_member_state(
+    connection: SQLiteReadConnection, item: dict[str, Any]
+) -> PublicationMemberState:
+    later = connection.execute(
+        "SELECT 1 FROM work_item WHERE entity_id=? AND question_id=? "
+        "AND scope=? AND scope_id=? AND generation>? LIMIT 1",
+        (
+            item["entity_id"],
+            item["question_id"],
+            item["scope"],
+            item["scope_id"],
+            item["generation"],
+        ),
+    ).fetchone()
+    attempts = list(
+        connection.execute(
+            "SELECT * FROM attempt WHERE work_item_id=? ORDER BY ordinal DESC",
+            (item["work_item_id"],),
+        ).fetchall()
+    )
+    subject_receipt_row = (
+        connection.execute(
+            "SELECT * FROM quick_scan_subject_send_receipt WHERE attempt_id=?",
+            (attempts[0]["attempt_id"],),
+        ).fetchone()
+        if attempts
+        else None
+    )
+    checkpoint_row = connection.execute(
+        "SELECT * FROM answer_checkpoint WHERE work_item_id=?",
+        (item["work_item_id"],),
+    ).fetchone()
+    delivery_row = connection.execute(
+        "SELECT 1 FROM quick_scan_result_delivery WHERE work_item_id=?",
+        (item["work_item_id"],),
+    ).fetchone()
+    return PublicationMemberState(
+        has_later_generation=later is not None,
+        attempts=attempts,
+        subject_receipt_row=subject_receipt_row,
+        checkpoint_row=checkpoint_row,
+        has_result_delivery=delivery_row is not None,
+    )
+
+
+def read_visible_output_payload_sha256(connection: SQLiteReadConnection, attempt_id: str) -> str:
+    row = connection.execute(
+        "SELECT payload_sha256 FROM quick_scan_research_visible_output WHERE attempt_id=?",
+        (attempt_id,),
+    ).fetchone()
+    return str(row[0])
+
+
+@contextmanager
+def open_publication_read_snapshot(store: Any) -> Iterator[SQLiteReadConnection]:
+    inspection_transaction = getattr(store, "inspection_transaction", None)
+    if callable(inspection_transaction):
+        with inspection_transaction() as connection:
+            yield connection
+        return
+    with closing(store.connect()) as connection:
+        connection.execute("BEGIN")
+        try:
+            yield connection
+        finally:
+            connection.rollback()
+
+
+def run_publication_write_transaction(store: Any, body: Callable[[sqlite3.Connection], T]) -> T:
+    with store.transaction() as connection:
+        return body(connection)
+
+
+def read_existing_answer_checkpoint(
+    connection: SQLiteReadConnection, work_item_id: str
+) -> sqlite3.Row | None:
+    row: sqlite3.Row | None = connection.execute(
+        "SELECT * FROM answer_checkpoint WHERE work_item_id=?", (work_item_id,)
+    ).fetchone()
+    return row
+
+
+def insert_saved_research_checkpoint(
+    connection: sqlite3.Connection,
+    *,
+    work_item_id: str,
+    attempt_id: str,
+    expected_status: str,
+    expected_lease_epoch: int,
+    encoded_payload: str,
+    now: float,
+) -> None:
+    connection.execute(
+        "INSERT INTO answer_checkpoint VALUES (?,?,?,?,?,?,?)",
+        (
+            "CHECKPOINT_" + uuid.uuid4().hex,
+            work_item_id,
+            attempt_id,
+            3,
+            encoded_payload,
+            hashlib.sha256(encoded_payload.encode()).hexdigest(),
+            now,
+        ),
+    )
+    if (
+        connection.execute(
+            "UPDATE work_item SET status='result_ready',lease_token=NULL,"
+            "lease_expires_at=NULL,uncertain_attempt_id=NULL,updated_at=? "
+            "WHERE work_item_id=? AND status=? AND lease_epoch=?",
+            (now, work_item_id, expected_status, expected_lease_epoch),
+        ).rowcount
+        != 1
+    ):
+        reject_saved_research("work_changed_before_commit")

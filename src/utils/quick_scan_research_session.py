@@ -19,7 +19,7 @@ from src.storage.research_session_repo import (
 )
 from src.storage.research_session_repo import record_native_turn as attach_turn
 from src.storage.research_session_repo import (
-    register_native_session,
+    register_native_session_in_store,
     registration_sha256,
 )
 from src.storage.research_session_repo import reject_session as _fail
@@ -70,21 +70,19 @@ def register(
         _fail("turn_limit_invalid")
     _sha256(task_sha256, "task_sha256")
     owner.check()
-    with store.transaction() as connection:
-        session_id, created = register_native_session(
-            connection,
-            work_item_id,
-            lease,
-            owner.snapshot,
-            clock=store.now,
-            task_sha256=task_sha256,
-            route_id=route_id,
-            provider=provider,
-            model_requested=model_requested,
-            max_turns=max_turns,
-            model_resolution=model_resolution,
-            provider_actual=provider_actual,
-        )
+    session_id, created = register_native_session_in_store(
+        store,
+        work_item_id,
+        lease,
+        owner.snapshot,
+        task_sha256=task_sha256,
+        route_id=route_id,
+        provider=provider,
+        model_requested=model_requested,
+        max_turns=max_turns,
+        model_resolution=model_resolution,
+        provider_actual=provider_actual,
+    )
     if created:
         owner.check()
     return session_id

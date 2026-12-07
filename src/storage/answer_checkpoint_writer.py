@@ -66,8 +66,10 @@ class AnswerCheckpointWriter:
         *,
         prepare_standard_inputs: Callable[..., dict],
         bind_context: Callable[..., None],
+        write_transaction: Callable[[], AbstractContextManager[sqlite3.Connection]] | None = None,
     ) -> None:
         self.__transaction = transaction
+        self.__write_transaction = transaction if write_transaction is None else write_transaction
         self.__now = now
         self.__prepare_standard_inputs = prepare_standard_inputs
         self.__bind_context = bind_context
@@ -421,6 +423,96 @@ class AnswerCheckpointWriter:
                 (work_item_id,),
             ).fetchone()
             return read_verified_checkpoint(connection, row)
+
+    def attach_standard_inputs(
+        self,
+        work_item_id: str,
+        *,
+        observation_context: dict,
+        standard_answer: dict,
+    ) -> dict:
+        """Supplement an EXISTING checkpoint with its frozen context and body."""
+        _safe(work_item_id, "work_item_id")
+        if not isinstance(observation_context, dict) or not isinstance(standard_answer, dict):
+            raise ValueError("standard inputs must be documents")
+        with self.__write_transaction() as connection:
+            item = read_work_item(connection, work_item_id)
+            row = connection.execute(
+                "SELECT c.*,w.*,a.attempt_id AS bound_attempt_id "
+                "FROM answer_checkpoint c JOIN work_item w ON w.work_item_id=c.work_item_id "
+                "JOIN attempt a ON a.attempt_id=c.attempt_id WHERE c.work_item_id=?",
+                (work_item_id,),
+            ).fetchone()
+            if row is None:
+                raise WorkConflictError("standard inputs require an existing answer checkpoint")
+            checkpoint = read_verified_checkpoint(connection, row, validate_status=True)
+            payload = checkpoint["payload"]
+            side_tables = self.__prepare_standard_inputs(
+                question_id=item["question_id"],
+                normalized_answer=payload["answer"],
+                source_urls=list(
+                    dict.fromkeys(
+                        list(payload["provenance"].get("source_urls") or [])
+                        + [
+                            r["source_url"]
+                            for r in payload["provenance"].get("provided_context_sources", [])
+                        ]
+                    )
+                ),
+                observation_context=observation_context,
+                standard_answer=standard_answer,
+            )
+            store_checkpoint_inputs(
+                connection,
+                work_item_id=work_item_id,
+                item=dict(item),
+                now=self.__now(),
+                bind_context=self.__bind_context,
+                **side_tables,
+            )
+            return {
+                "context_sha256": side_tables["context_sha256"],
+                "answer_sha256": side_tables["standard_sha256"],
+            }
+
+    def freeze_observation_context_before_send(
+        self,
+        work_item_id: str,
+        lease: Lease,
+        *,
+        context_encoded: str,
+        context_sha256: str,
+    ) -> dict:
+        """Freeze context2 before the first transport attempt; no answer required."""
+        with self.__write_transaction() as connection:
+            now = self.__now()
+            item = read_work_item(connection, work_item_id)
+            assert_work_lease(item, lease, now)
+            existing = connection.execute(
+                "SELECT context_sha256 FROM quick_scan_work_context WHERE work_item_id=?",
+                (work_item_id,),
+            ).fetchone()
+            if (
+                existing is None
+                and connection.execute(
+                    "SELECT 1 FROM attempt WHERE work_item_id=? LIMIT 1",
+                    (work_item_id,),
+                ).fetchone()
+                is not None
+            ):
+                raise WorkConflictError("subject context must be frozen before any attempt")
+            store_checkpoint_inputs(
+                connection,
+                work_item_id=work_item_id,
+                item=dict(item),
+                now=now,
+                context_encoded=context_encoded,
+                context_sha256=context_sha256,
+                standard_encoded=None,
+                standard_sha256=None,
+                bind_context=self.__bind_context,
+            )
+        return {"context_sha256": context_sha256}
 
 
 def store_checkpoint_inputs(
