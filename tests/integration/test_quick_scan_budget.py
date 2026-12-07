@@ -9,12 +9,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 def _parallel_budget_worker(database_path, state, start_event, worker_index):
     """Issue ten real client dispatches through a blocking in-memory HTTP stub."""
+    from src.interfaces.dispatch_context import DispatchContext, RouteBinding
     from src.providers.llm_client import LLMClient, http_client_manager
     from src.utils.quick_scan_work_store import QuickScanWorkStore
-    from src.utils.quick_scan_work_transport import (
-        bind_quick_scan_budget,
-        bind_quick_scan_route,
-    )
+    from src.utils.quick_scan_work_transport import configure_budget_binding
 
     models = {
         "fixture-a1": ("route-a1", "A"),
@@ -139,22 +137,26 @@ def _parallel_budget_worker(database_path, state, start_event, worker_index):
             provider_name="openai",
         )
         start_event.wait(20)
-        with bind_quick_scan_budget(
-            store,
-            policy,
-            cost_resolver=lambda _receipt: {
-                "actual_cost": 0.01,
-                "pricing_ref": "par-01-fixture-rate-v1",
-                "source_ref": "par-01-local-usage-stub",
-            },
-        ):
-            with bind_quick_scan_route(
+        ctx = DispatchContext(
+            budget=configure_budget_binding(
+                store,
+                policy,
+                cost_resolver=lambda _receipt: {
+                    "actual_cost": 0.01,
+                    "pricing_ref": "par-01-fixture-rate-v1",
+                    "source_ref": "par-01-local-usage-stub",
+                },
+            ),
+            route=RouteBinding(
                 route_id=route_id,
                 provider="fixture-openai-account",
                 model_requested=model,
                 quota_group=group,
-            ):
-                return client.send_search_request(f"fixture question {worker_index}-{index}")
+            ),
+        )
+        return client.send_search_request(
+            f"fixture question {worker_index}-{index}", dispatch_context=ctx
+        )
 
     with ThreadPoolExecutor(max_workers=10) as pool:
         results = list(pool.map(dispatch, range(10)))

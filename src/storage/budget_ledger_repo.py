@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import AbstractContextManager, closing
 from typing import Callable, Optional
 
+from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
 from src.interfaces.quick_scan_work_values import (
     WorkConflictError,
     budget_policy_projection,
@@ -182,6 +183,7 @@ class BudgetLedgerRepository:
         model_resolution: Optional[dict] = None,
         independent_task: Optional[dict] = None,
         company_request_scope=None,
+        owner_refresh: Optional[QuickScanOwnerRefreshPort] = None,
     ) -> dict:
         """Atomically reserve cost, request count, and global/group/route slots."""
         normalized = budget_policy_projection(policy)
@@ -201,6 +203,7 @@ class BudgetLedgerRepository:
                 model_resolution=model_resolution,
                 independent_task=independent_task,
                 company_request_scope=company_request_scope,
+                owner_refresh=owner_refresh,
             )
 
     def reserve_in_transaction(
@@ -219,6 +222,7 @@ class BudgetLedgerRepository:
         model_resolution: dict | None = None,
         independent_task: dict | None = None,
         company_request_scope=None,
+        owner_refresh: Optional[QuickScanOwnerRefreshPort] = None,
     ) -> dict:
         return reserve_attempt(
             connection,
@@ -235,6 +239,7 @@ class BudgetLedgerRepository:
             model_resolution=model_resolution,
             independent_task=independent_task,
             company_request_scope=company_request_scope,
+            owner_refresh=owner_refresh,
         )
 
     def record_budget_outcome(

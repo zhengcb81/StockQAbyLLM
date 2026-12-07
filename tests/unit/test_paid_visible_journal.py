@@ -34,8 +34,9 @@ def test_ordinary_and_shared_final_use_same_journal_without_diagnostics(
         "https://api.xiaomimimo.com/v1/chat/completions",
         provider_name="mimo",
     )
-    with _bindings(pack):
-        result = client.send_search_request("synthetic", research_final_json=research)
+    result = client.send_search_request(
+        "synthetic", research_final_json=research, dispatch_context=_bindings(pack)
+    )
     # A new process/store needs only original SQLite, no optional capture directory.
     reopened = QuickScanWorkStore(store.path)
     physical = result.execution_metadata["work_transport"]["work_attempt_id"]

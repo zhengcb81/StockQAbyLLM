@@ -1,9 +1,8 @@
 """Native binding4; explicit grants stay separate from old source/fee tables."""
 
-from contextlib import ExitStack
-
 import pytest
 
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
 from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_work_control import project_owner_control
 from src.utils.quick_scan_work_store import QuickScanWorkStore
@@ -139,31 +138,31 @@ def test_actual_target_route_and_payload_checked_before_attempt(tmp_path, monkey
     data = dict(model="MiniMax-M3.1-Flash", thinking={"type": "adaptive"}, max_tokens=32768)
     if fault == "thinking":
         data["thinking"] = {"type": "disabled"}
-    with ExitStack() as contexts:
-        contexts.enter_context(transport.bind_quick_scan_work(store, item["work_item_id"], lease))
-        contexts.enter_context(
-            transport.bind_owner_refresh_guard(
-                approved_owner_refresh_port(store=store, work_item_ids=(item["work_item_id"],))
-            )
+    _dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease),
+        owner_refresh=approved_owner_refresh_port(
+            store=store, work_item_ids=(item["work_item_id"],)
+        ),
+        route=None if fault == "missing_route" else RouteBinding(**route),
+        budget=(
+            None if fault == "missing_budget" else transport.configure_budget_binding(store, policy)
+        ),
+    )
+    assert _dispatch.work is not None
+    before = store.path.read_bytes()
+
+    def check():
+        transport.assert_controlled_generation_payload(
+            data, provider="minimax", protocol="anthropic_messages"
         )
-        if fault != "missing_route":
-            contexts.enter_context(transport.bind_quick_scan_route(**route))
-        if fault != "missing_budget":
-            contexts.enter_context(transport.bind_quick_scan_budget(store, policy))
-        before = store.path.read_bytes()
 
-        def check():
-            transport.assert_controlled_generation_payload(
-                data, provider="minimax", protocol="anthropic_messages"
-            )
-
-        # SQA-G06: per-POST route/model/thinking locks are removed so failover and
-        # dynamic controls proceed; malformed payload types still fail closed.
-        check()
-        with pytest.raises(
-            transport.QuickScanWorkPersistenceError, match="controlled_generation_payload_invalid"
-        ):
-            transport.assert_controlled_generation_payload(
-                None, provider="minimax", protocol="anthropic_messages"
-            )
+    # SQA-G06: per-POST route/model/thinking locks are removed so failover and
+    # dynamic controls proceed; malformed payload types still fail closed.
+    check()
+    with pytest.raises(
+        transport.QuickScanWorkPersistenceError, match="controlled_generation_payload_invalid"
+    ):
+        transport.assert_controlled_generation_payload(
+            None, provider="minimax", protocol="anthropic_messages"
+        )
     assert store.path.read_bytes() == before and store.list_attempts(item["work_item_id"]) == []

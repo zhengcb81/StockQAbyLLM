@@ -14,6 +14,7 @@ import math
 import re
 import sys
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -45,6 +46,14 @@ from src.config.llm_config import LLMConfig
 from src.core.exceptions import ProcessingError, ProjectFileNotFoundError
 from src.core.models import REUSABLE_ANSWER_STATUSES, Question
 from src.core.qa_engine import QAEngine
+from src.interfaces.dispatch_context import (
+    DispatchContext,
+    PromptPolicyContext,
+    QuestionPackBinding,
+    RouteBinding,
+    WorkBinding,
+    build_analysis_subject_scope,
+)
 from src.interfaces.quick_scan_lifecycle import CheckpointUnavailable
 from src.interfaces.quick_scan_work_values import (
     NativeCheckpointReadError,
@@ -117,7 +126,13 @@ from src.utils.quick_scan_provider_health import QuickScanProviderHealth
 from src.utils.quick_scan_refresh_admission import locate_execution_inputs, safe_read
 from src.utils.quick_scan_result_proof import result_proof_port_for_store
 from src.utils.quick_scan_work_store import QuickScanWorkStore
-from src.utils.quick_scan_work_transport import bind_quick_scan_budget
+from src.utils.quick_scan_work_transport import (
+    build_external_question_context_binding,
+    configure_budget_binding,
+    project_question_pack_transport,
+    project_quick_scan_search,
+    validate_owner_refresh_guard,
+)
 
 if TYPE_CHECKING:
     from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
@@ -170,12 +185,8 @@ def _record_checkpoint_failure(error: Exception, **references: Any) -> dict[str,
 
 def _owner_analysis_scope(owner):
     """Keep prompt scope from the checked original session, not browser/model metadata."""
-    from contextlib import nullcontext
-
-    from src.providers.base_llm_provider import analysis_subject_scope
-
     subject = owner.analysis_subject()
-    return analysis_subject_scope(subject) if isinstance(subject, dict) else nullcontext()
+    return build_analysis_subject_scope(subject) if isinstance(subject, dict) else None
 
 
 def routing_fingerprint_for(questions: List[Any]) -> str:
@@ -736,7 +747,7 @@ class QuickScanWorkLifecycle:
             # prepare -> mark_send_intent -> record outcome). Budget policy and
             # route are supplied together (Q09 wiring seam); both None keeps
             # the Q06 probe semantics (no work-side reserve at mark time —
-            # bind_quick_scan_budget's dispatch-time reserve still covers the
+            # DispatchContext.budget's dispatch-time reserve still covers the
             # actual HTTP call).
             self._store.mark_send_intent(
                 work_item_id,
@@ -884,13 +895,6 @@ class QuickScanWorkLifecycle:
 
     def dispatch_context(self, handle: Dict[str, Any], *, research_budget_managed: bool = False):
         """Bind the claimed logical item; each actual POST owns its own attempt."""
-        from contextlib import ExitStack, nullcontext
-
-        from src.utils.quick_scan_work_transport import (
-            bind_quick_scan_route,
-            bind_quick_scan_work,
-        )
-
         if type(research_budget_managed) is not bool:
             raise ValueError("research_budget_managed must be a boolean")
         if research_budget_managed:
@@ -905,9 +909,9 @@ class QuickScanWorkLifecycle:
             ):
                 raise ValueError("research_dispatch_original_owner_budget_required")
         if not self._transport_managed:
-            return nullcontext()
-        context = ExitStack()
+            return nullcontext(None)
         try:
+            registrar = None
             if (
                 self._observation_context is not None
                 and self._observation_context.get("schema")
@@ -920,76 +924,70 @@ class QuickScanWorkLifecycle:
                 )
                 if self._owner_refresh is None:
                     raise ProcessingError(message="subject_dispatch_owner_session_required")
-                from src.utils.quick_scan_work_transport import (
-                    bind_subject_dispatch_registrar,
-                )
-
-                context.enter_context(
-                    bind_subject_dispatch_registrar(self._owner_refresh.register_subject_dispatch)
-                )
+                registrar = self._owner_refresh.register_subject_dispatch
+            owner_refresh = None
+            scope = None
             if self._owner_refresh is not None:
-                from src.utils.quick_scan_work_transport import bind_owner_refresh_guard
-
                 # Context binding does not consume a physical permit. Models,
                 # external search and MCP still authenticate at native intent.
                 validate_owner_refresh_session(self._owner_refresh)
-                context.enter_context(bind_owner_refresh_guard(self._owner_refresh))
-                context.enter_context(
-                    _owner_analysis_scope(owner_input_sources(self._owner_refresh))
-                )
+                owner_refresh = validate_owner_refresh_guard(self._owner_refresh)
+                scope = _owner_analysis_scope(owner_input_sources(self._owner_refresh))
             budget_authority = (
                 WorkBudgetAuthority.LEASE
                 if self._budget_policy is not None and not research_budget_managed
                 else WorkBudgetAuthority.TRANSPORT
             )
-            context.enter_context(
-                bind_quick_scan_work(
-                    self._store,
-                    handle["work_item_id"],
-                    handle["lease"],
-                    budget_authority=budget_authority,
-                )
+            work = WorkBinding(
+                self._store,
+                handle["work_item_id"],
+                handle["lease"],
+                budget_authority=budget_authority,
             )
-            context.enter_context(
-                bind_quick_scan_route(
-                    route_id=self._route_id,
-                    provider=self._provider_name,
-                    model_requested=self._model_requested,
-                    model_resolution=self._model_resolution,
-                    quota_group=(
-                        (self._budget_route or {}).get("quota_group")
-                        if research_budget_managed
-                        else None
-                    ),
-                )
+            route = RouteBinding(
+                route_id=self._route_id,
+                provider=self._provider_name,
+                model_requested=self._model_requested,
+                model_resolution=self._model_resolution,
+                quota_group=(
+                    (self._budget_route or {}).get("quota_group")
+                    if research_budget_managed
+                    else None
+                ),
             )
+            external_context = None
             if self._external_retrieval is not None:
                 from src.utils.quick_scan_external_context import (
                     retrieve_external_question_context,
                 )
-                from src.utils.quick_scan_work_transport import (
-                    bind_external_question_context,
-                )
 
                 runtime = self._external_retrieval
                 retrieved = retrieve_external_question_context(
-                    self._store, handle["work_item_id"], handle["lease"], **runtime
+                    self._store,
+                    handle["work_item_id"],
+                    handle["lease"],
+                    owner_refresh=owner_refresh,
+                    **runtime,
                 )
-                context.enter_context(
-                    bind_external_question_context(
-                        self._store,
-                        handle["work_item_id"],
-                        handle["lease"],
-                        runtime["policy"],
-                        [record["operation_id"] for record in retrieved["retrievals"]],
-                        question_manifest_sha256=runtime["question_manifest_sha256"],
-                    )
+                external_context = build_external_question_context_binding(
+                    self._store,
+                    handle["work_item_id"],
+                    handle["lease"],
+                    runtime["policy"],
+                    [record["operation_id"] for record in retrieved["retrievals"]],
+                    question_manifest_sha256=runtime["question_manifest_sha256"],
                 )
-            return context
+            return nullcontext(
+                DispatchContext(
+                    prompt=PromptPolicyContext(analysis_subject_scope=scope),
+                    work=work,
+                    route=route,
+                    external_context=external_context,
+                    owner_refresh=owner_refresh,
+                    subject_dispatch_registrar=registrar,
+                )
+            )
         except Exception as error:
-            # Construction can fail before QAEngine enters the returned stack.
-            # Always restore the work/route context and report a bounded error.
-            context.close()
             if self._external_retrieval is not None:
                 from src.utils.quick_scan_external_context import (
                     ExternalRetrievalBlocked,
@@ -1112,15 +1110,6 @@ class QuickScanWorkLifecycle:
 
     def dispatch_question_pack_context(self, handles: List[Dict[str, Any]]):
         """Freeze every original question, then bind one group with no single-work binding."""
-        from contextlib import ExitStack
-
-        from src.utils.quick_scan_work_transport import (
-            bind_owner_refresh_guard,
-            bind_quick_scan_question_pack,
-            bind_quick_scan_route,
-            bind_subject_dispatch_registrar,
-        )
-
         if not isinstance(handles, list) or len(handles) < 1:
             raise ValueError("question_pack_handles_count_invalid")
         if any(not isinstance(h, dict) or h.get("claimed") is not True for h in handles):
@@ -1140,51 +1129,47 @@ class QuickScanWorkLifecycle:
         owner_refresh = self._owner_refresh
         if owner_refresh is None:
             raise ValueError("question_pack_native_owner_transport_required")
-        context = ExitStack()
-        try:
-            for handle in handles:
-                self._store.freeze_observation_context_before_send(
-                    handle["work_item_id"],
-                    handle["lease"],
-                    cast(Dict[str, Any], self._work_observation_context(handle["work_item_id"])),
-                )
-            # Binding context does not reserve or send a request. Every actual
-            # model permit still checks current permission before send intent.
-            validate_owner_refresh_session(owner_refresh)
-            context.enter_context(bind_owner_refresh_guard(owner_refresh))
-            context.enter_context(_owner_analysis_scope(owner_input_sources(owner_refresh)))
-            context.enter_context(
-                bind_subject_dispatch_registrar(owner_refresh.register_subject_dispatch)
+        for handle in handles:
+            self._store.freeze_observation_context_before_send(
+                handle["work_item_id"],
+                handle["lease"],
+                cast(Dict[str, Any], self._work_observation_context(handle["work_item_id"])),
             )
-            context.enter_context(
-                bind_quick_scan_question_pack(
-                    self._store, tuple((h["work_item_id"], h["lease"]) for h in handles)
-                )
+        # Binding context does not reserve or send a request. Every actual
+        # model permit still checks current permission before send intent.
+        validate_owner_refresh_session(owner_refresh)
+        validated_owner = validate_owner_refresh_guard(owner_refresh)
+        scope = _owner_analysis_scope(owner_input_sources(owner_refresh))
+        pack = QuestionPackBinding(
+            self._store, tuple((h["work_item_id"], h["lease"]) for h in handles)
+        )
+        route = RouteBinding(
+            route_id=self._route_id,
+            provider=self._provider_name,
+            model_requested=self._model_requested,
+            model_resolution=self._model_resolution,
+            quota_group=(self._budget_route or {}).get("quota_group"),
+        )
+        return nullcontext(
+            DispatchContext(
+                prompt=PromptPolicyContext(analysis_subject_scope=scope),
+                question_pack=pack,
+                route=route,
+                owner_refresh=validated_owner,
+                subject_dispatch_registrar=owner_refresh.register_subject_dispatch,
             )
-            context.enter_context(
-                bind_quick_scan_route(
-                    route_id=self._route_id,
-                    provider=self._provider_name,
-                    model_requested=self._model_requested,
-                    model_resolution=self._model_resolution,
-                    quota_group=(self._budget_route or {}).get("quota_group"),
-                )
-            )
-            return context
-        except Exception:
-            context.close()
-            raise
-
-    def project_question_pack_failure(self, execution: Dict[str, Any]) -> Dict[str, Any]:
-        """Project verified transport facts for rejected members of a real pack."""
-        from src.utils.quick_scan_work_transport import (
-            project_question_pack_transport,
-            project_quick_scan_search,
         )
 
-        project_question_pack_transport(execution)
+    def project_question_pack_failure(
+        self,
+        execution: Dict[str, Any],
+        *,
+        dispatch_context: Optional[DispatchContext] = None,
+    ) -> Dict[str, Any]:
+        """Project verified transport facts for rejected members of a real pack."""
+        project_question_pack_transport(execution, dispatch_context=dispatch_context)
         original = execution["work_transport"]["final_receipt"]
-        search = project_quick_scan_search(original)
+        search = project_quick_scan_search(original, dispatch_context=dispatch_context)
         return {
             "model_requested": original.get("requested_model"),
             "actual_model": original.get("actual_model"),
@@ -2547,7 +2532,6 @@ class LLMRunner:
         received_runtime: Optional[quick_scan_refresh_execution.ApprovedExecutionPorts] = None,
     ) -> int:
         """运行单公司处理模式：显式请求 → 原证据 → 模型执行 → 报告。"""
-        from src.providers.base_llm_provider import standard_answer_transport
         from src.providers.llm_client import validate_search_generation_controls
         from src.utils.quick_scan_owner_refresh_api import (
             adapt_owner_refresh,
@@ -2811,8 +2795,7 @@ class LLMRunner:
             )
             batch_result = execute_company_model_dispatch(
                 execution,
-                bind_quick_scan_budget=bind_quick_scan_budget,
-                standard_answer_transport=standard_answer_transport,
+                configure_budget_binding=configure_budget_binding,
             )
 
             return publish_company_result(

@@ -3,6 +3,7 @@
 该模块是系统的核心，负责协调问题处理的整个流程。
 """
 
+import inspect
 import logging
 import sqlite3
 from contextlib import nullcontext
@@ -13,6 +14,7 @@ from typing import Any, Dict, List, Optional, cast
 from src.config.settings import DISPLAY_QUESTION_TRUNCATE, DISPLAY_TITLE_TRUNCATE
 from src.core.exceptions import ProcessingError, ValidationError
 from src.core.models import Answer, QABatchResult, QAResult, Question
+from src.interfaces.dispatch_context import DispatchContext, merge_dispatch_contexts
 from src.interfaces.progress_reporter import ProgressReporter
 from src.interfaces.quick_scan_lifecycle import (
     CheckpointUnavailable,
@@ -29,6 +31,16 @@ from src.utils.console_reporter import ConsoleReporter
 from src.utils.logger import get_logger, log_caught_failure, record_execution_failure
 
 logger = get_logger(__name__)
+
+
+def _accepts_kwarg(func: Any, name: str) -> bool:
+    try:
+        parameters = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in parameters or any(
+        parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
+    )
 
 
 def _failure_diagnostic(error, stage, question=None, handle=None, refusal_code=None):
@@ -266,7 +278,12 @@ class QAEngine:
         self.work_item_lifecycle = work_item_lifecycle
         logger.info("QAEngine 初始化完成（搜索提供者: %s）", search_provider.get_provider_name())
 
-    def process_question(self, question_text: Any) -> QAResult:
+    def process_question(
+        self,
+        question_text: Any,
+        *,
+        dispatch_context: Optional[DispatchContext] = None,
+    ) -> QAResult:
         """处理单个问题。
 
         Args:
@@ -296,7 +313,17 @@ class QAEngine:
         try:
             search_question = getattr(self.search_provider, "search_question", None)
             if callable(search_question):
-                search_results = search_question(question)
+                if dispatch_context is not None and _accepts_kwarg(
+                    search_question, "dispatch_context"
+                ):
+                    search_results = search_question(question, dispatch_context=dispatch_context)
+                else:
+                    search_results = search_question(question)
+            elif dispatch_context is not None and _accepts_kwarg(
+                self.search_provider.search, "dispatch_context"
+            ):
+                search_fn: Any = self.search_provider.search
+                search_results = search_fn(question.text, dispatch_context=dispatch_context)
             else:
                 search_results = self.search_provider.search(question.text)
             logger.debug("搜索完成，返回 %d 个结果", len(search_results))
@@ -332,6 +359,7 @@ class QAEngine:
         question_pack_size: int = 1,
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> QABatchResult:
         """批量处理问题。
 
@@ -357,6 +385,7 @@ class QAEngine:
                 question_pack_size=question_pack_size,
                 thinking_enabled=True if thinking_enabled is None else thinking_enabled,
                 max_output_tokens=(8192 if max_output_tokens is None else max_output_tokens),
+                dispatch_context=dispatch_context,
             )
 
         batch_result = QABatchResult(total_questions=len(question_texts))
@@ -439,8 +468,17 @@ class QAEngine:
                     if callable(context_factory) and lifecycle_handle is not None
                     else nullcontext()
                 )
-                with context:
-                    result = self.process_question(question_text)
+                with context as item_dispatch:
+                    active_dispatch = merge_dispatch_contexts(
+                        dispatch_context,
+                        item_dispatch if isinstance(item_dispatch, DispatchContext) else None,
+                    )
+                    if active_dispatch is not None:
+                        result = self.process_question(
+                            question_text, dispatch_context=active_dispatch
+                        )
+                    else:
+                        result = self.process_question(question_text)
                 if self.work_item_lifecycle is not None and lifecycle_handle is not None:
                     self.work_item_lifecycle.after_question(lifecycle_handle, result)
                 batch_result.add_result(result)
@@ -623,9 +661,8 @@ class QAEngine:
         thinking_enabled: bool,
         max_output_tokens: int,
         pack_result_type: type[Any],
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> QABatchResult:
-        import inspect
-
         search_pack = getattr(self.search_provider, "search_question_pack", None)
         if not callable(search_pack):
             raise ValueError("question packs require a provider supporting search_question_pack")
@@ -675,6 +712,8 @@ class QAEngine:
             }
             if supports_standalone:
                 pack_kwargs["standalone"] = True
+            if dispatch_context is not None and _accepts_kwarg(search_pack, "dispatch_context"):
+                pack_kwargs["dispatch_context"] = dispatch_context
             try:
                 response = search_pack(chunk, **pack_kwargs)
                 if not isinstance(response, pack_result_type):
@@ -738,6 +777,7 @@ class QAEngine:
         question_pack_size: int,
         thinking_enabled: bool,
         max_output_tokens: int,
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> QABatchResult:
         from src.providers.llm_provider import QuestionPackSearchResult
 
@@ -749,6 +789,7 @@ class QAEngine:
                 thinking_enabled=thinking_enabled,
                 max_output_tokens=max_output_tokens,
                 pack_result_type=QuestionPackSearchResult,
+                dispatch_context=dispatch_context,
             )
         search_pack = getattr(self.search_provider, "search_question_pack", None)
         ready = getattr(lifecycle, "assert_question_pack_ready", None)
@@ -862,12 +903,20 @@ class QAEngine:
             finalized = True
             safe_member_failure = True
             try:
-                with context_factory(handles):
-                    response = search_pack(
-                        pack_questions,
-                        thinking_enabled=thinking_enabled,
-                        max_output_tokens=max_output_tokens,
+                with context_factory(handles) as pack_dispatch:
+                    active_dispatch = merge_dispatch_contexts(
+                        dispatch_context,
+                        pack_dispatch if isinstance(pack_dispatch, DispatchContext) else None,
                     )
+                    pack_call_kwargs: Dict[str, Any] = {
+                        "thinking_enabled": thinking_enabled,
+                        "max_output_tokens": max_output_tokens,
+                    }
+                    if active_dispatch is not None and _accepts_kwarg(
+                        search_pack, "dispatch_context"
+                    ):
+                        pack_call_kwargs["dispatch_context"] = active_dispatch
+                    response = search_pack(pack_questions, **pack_call_kwargs)
                     if isinstance(response, QuestionPackSearchResult) and isinstance(
                         response.execution_metadata, dict
                     ):
@@ -880,7 +929,14 @@ class QAEngine:
                             projector = getattr(lifecycle, "project_question_pack_failure", None)
                             if not callable(projector):
                                 raise ValueError("question-pack transport projector is unsupported")
-                            failure_transport_metadata = projector(execution)
+                            if active_dispatch is not None and _accepts_kwarg(
+                                projector, "dispatch_context"
+                            ):
+                                failure_transport_metadata = projector(
+                                    execution, dispatch_context=active_dispatch
+                                )
+                            else:
+                                failure_transport_metadata = projector(execution)
                             if not isinstance(failure_transport_metadata, dict):
                                 raise ValueError("question-pack transport projection is invalid")
                         elif execution.get("search_status") in {

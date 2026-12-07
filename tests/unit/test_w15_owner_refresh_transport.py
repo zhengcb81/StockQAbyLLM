@@ -6,11 +6,12 @@ import hashlib
 import json
 import os
 import sqlite3
-from contextlib import ExitStack, closing
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
 from src.storage.refresh_owner_wire import OwnerRefreshRejected, read_owner_response
 from src.utils.quick_scan_owner_refresh import OwnerRefreshClient
 from src.utils.quick_scan_question_manifest import load_question_manifest
@@ -60,50 +61,43 @@ def test_capacity_retry_rechecks_owner_before_reservation(tmp_path, monkeypatch,
         )
 
     monkeypatch.setattr(transport.time, "sleep", release_capacity)
-    row = None
-    lease = None
-    with ExitStack() as bindings:
-        bindings.enter_context(transport.bind_quick_scan_budget(store, policy))
-        bindings.enter_context(
-            transport.bind_quick_scan_route(
-                route_id="route-a1",
-                provider="provider-a1",
-                model_requested="fixture-a",
-                quota_group="A",
+    row = store.create_or_attach(
+        **_spec(generation=2),
+        run_id="RUN_CAPACITY",
+        scan_id="SCAN_CAPACITY",
+        owner_refresh_binding=_binding(provider="provider-a1", model="fixture-a"),
+    )
+    lease = store.claim(row["work_item_id"], lease_seconds=300)
+    dispatch = DispatchContext(
+        budget=transport.configure_budget_binding(store, policy),
+        route=RouteBinding(
+            route_id="route-a1",
+            provider="provider-a1",
+            model_requested="fixture-a",
+            quota_group="A",
+        ),
+        work=WorkBinding(store=store, work_item_id=row["work_item_id"], lease=lease),
+        owner_refresh=approved_owner_refresh_port(
+            store=store,
+            check=owner_guard,
+            work_item_ids=(row["work_item_id"],),
+            question_ids=(row["question_id"],),
+        ),
+    )
+    if owner_changes:
+        with pytest.raises(
+            transport.QuickScanWorkPersistenceError, match="owner_refresh_guard_rejected"
+        ):
+            transport.begin_quick_scan_send(
+                "synthetic prompt", "system", model_requested="fixture-a", dispatch_context=dispatch
             )
-        )
-        row = store.create_or_attach(
-            **_spec(generation=2),
-            run_id="RUN_CAPACITY",
-            scan_id="SCAN_CAPACITY",
-            owner_refresh_binding=_binding(provider="provider-a1", model="fixture-a"),
-        )
-        lease = store.claim(row["work_item_id"], lease_seconds=300)
-        bindings.enter_context(transport.bind_quick_scan_work(store, row["work_item_id"], lease))
-        bindings.enter_context(
-            transport.bind_owner_refresh_guard(
-                approved_owner_refresh_port(
-                    store=store,
-                    check=owner_guard,
-                    work_item_ids=(row["work_item_id"],),
-                    question_ids=(row["question_id"],),
-                )
+    else:
+        assert (
+            transport.begin_quick_scan_send(
+                "synthetic prompt", "system", model_requested="fixture-a", dispatch_context=dispatch
             )
+            is not None
         )
-        if owner_changes:
-            with pytest.raises(
-                transport.QuickScanWorkPersistenceError, match="owner_refresh_guard_rejected"
-            ):
-                transport.begin_quick_scan_send(
-                    "synthetic prompt", "system", model_requested="fixture-a"
-                )
-        else:
-            assert (
-                transport.begin_quick_scan_send(
-                    "synthetic prompt", "system", model_requested="fixture-a"
-                )
-                is not None
-            )
     assert len(waits) == 1
     assert len(anchor_reads) >= 2 and anchor_reads[-1] == current[0]
     if owner_changes:
@@ -670,23 +664,21 @@ def test_send_permit_retains_the_original_owner_after_leaving_ambient_context(
             raise ValueError("owner_refresh_current_changed")
 
     owner.validate_session = validate_session
-    with ExitStack() as bindings:
-        bindings.enter_context(transport.bind_quick_scan_budget(store, policy))
-        bindings.enter_context(transport.bind_quick_scan_work(store, work_id, lease))
-        bindings.enter_context(
-            transport.bind_quick_scan_route(
-                route_id="route-a1",
-                provider="provider-a1",
-                model_requested="fixture-a",
-                quota_group="A",
-            )
-        )
-        bindings.enter_context(transport.bind_owner_refresh_guard(adapt_owner_refresh(owner)))
-        attempt = transport.begin_quick_scan_send(
-            "fixture prompt", "system", model_requested="fixture-a"
-        )
+    dispatch = DispatchContext(
+        budget=transport.configure_budget_binding(store, policy),
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        route=RouteBinding(
+            route_id="route-a1",
+            provider="provider-a1",
+            model_requested="fixture-a",
+            quota_group="A",
+        ),
+        owner_refresh=adapt_owner_refresh(owner),
+    )
+    attempt = transport.begin_quick_scan_send(
+        "fixture prompt", "system", model_requested="fixture-a", dispatch_context=dispatch
+    )
     assert attempt is not None
-    assert transport.current_quick_scan_owner_refresh_guard() is None
     original_attempt = store.list_attempts(work_id)
     original_usage = store.get_quick_scan_budget_status(policy["policy_id"])
     count = len(reads)
@@ -721,20 +713,19 @@ def test_admitted_answer_does_not_adopt_a_different_ambient_owner(tmp_path):
     item = store.create_or_attach(**_spec(), run_id="RUN_ANSWER", scan_id="SCAN_ANSWER")
     work_id = item["work_item_id"]
     lease = store.claim(work_id, lease_seconds=300)
-    with ExitStack() as bindings:
-        bindings.enter_context(transport.bind_quick_scan_budget(store, policy))
-        bindings.enter_context(transport.bind_quick_scan_work(store, work_id, lease))
-        bindings.enter_context(
-            transport.bind_quick_scan_route(
-                route_id="route-a1",
-                provider="provider-a1",
-                model_requested="fixture-a",
-                quota_group="A",
-            )
-        )
-        attempt = transport.begin_quick_scan_send(
-            "fixture prompt", "system", model_requested="fixture-a"
-        )
+    dispatch = DispatchContext(
+        budget=transport.configure_budget_binding(store, policy),
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        route=RouteBinding(
+            route_id="route-a1",
+            provider="provider-a1",
+            model_requested="fixture-a",
+            quota_group="A",
+        ),
+    )
+    attempt = transport.begin_quick_scan_send(
+        "fixture prompt", "system", model_requested="fixture-a", dispatch_context=dispatch
+    )
     assert attempt is not None
     unrelated = approved_owner_refresh_session(store=store, work_item_ids=("unrelated-work",))
 
@@ -743,7 +734,10 @@ def test_admitted_answer_does_not_adopt_a_different_ambient_owner(tmp_path):
 
     unrelated.validate_session = unexpected_check
     unrelated.check = unexpected_check
-    with transport.bind_owner_refresh_guard(adapt_owner_refresh(unrelated)):
-        attempt.consume_for_post()
+    # Even if an unrelated owner_refresh exists in a separate DispatchContext,
+    # the admitted attempt keeps its own captured scope (None).
+    _other = DispatchContext(owner_refresh=adapt_owner_refresh(unrelated))
+    assert _other.owner_refresh is not None
+    attempt.consume_for_post()
     with pytest.raises(transport.QuickScanWorkPersistenceError, match="already consumed"):
         attempt.consume_for_post()

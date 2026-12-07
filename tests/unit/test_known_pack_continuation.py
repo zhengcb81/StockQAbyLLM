@@ -10,7 +10,7 @@ import pytest
 
 from src.core.models import Answer, Question
 from src.core.qa_engine import QAEngine
-from src.providers.base_llm_provider import standard_answer_transport
+from src.interfaces.dispatch_context import DispatchContext, PromptPolicyContext
 from src.providers.llm_provider import LLMProvider, QuestionPackSearchResult
 from src.runners.llm_runner import QuickScanWorkLifecycle
 from src.utils import quick_scan_work_transport as transport
@@ -348,18 +348,21 @@ def test_actual_sdk_sqlite_known_failure_continuation_and_failclosed(tmp_path, m
             if question.question_id == QIDS[1]
             else original(question, results)
         )
-    with standard_answer_transport(True), transport.bind_quick_scan_budget(
-        store,
-        policy,
-        cost_resolver=lambda _: {
-            "actual_cost": 0.03,
-            "pricing_ref": "fixture-price",
-            "source_ref": "synthetic-rate",
-        },
-    ):
-        batch = QAEngine(
-            provider, answer_generator=generator, progress_reporter=Mock(), work_item_lifecycle=lc
-        ).process_questions(questions, question_pack_size=2)
+    dispatch = DispatchContext(
+        prompt=PromptPolicyContext(complete_standard_transport=True),
+        budget=transport.configure_budget_binding(
+            store,
+            policy,
+            cost_resolver=lambda _: {
+                "actual_cost": 0.03,
+                "pricing_ref": "fixture-price",
+                "source_ref": "synthetic-rate",
+            },
+        ),
+    )
+    batch = QAEngine(
+        provider, answer_generator=generator, progress_reporter=Mock(), work_item_lifecycle=lc
+    ).process_questions(questions, question_pack_size=2, dispatch_context=dispatch)
     expected = (
         2
         if mode
@@ -461,18 +464,21 @@ def test_resume_original_failed_work_skips_without_new_attempt_then_sends_pendin
         monkeypatch.setattr(lc, "after_question_failed", lambda *_: None)
 
     def execute(selected):
-        with standard_answer_transport(True), transport.bind_quick_scan_budget(
-            store,
-            policy,
-            cost_resolver=lambda _: {
-                "actual_cost": 0.03,
-                "pricing_ref": "fixture-price",
-                "source_ref": "synthetic-rate",
-            },
-        ):
-            return QAEngine(
-                provider, progress_reporter=Mock(), work_item_lifecycle=lc
-            ).process_questions(selected, question_pack_size=2)
+        dispatch = DispatchContext(
+            prompt=PromptPolicyContext(complete_standard_transport=True),
+            budget=transport.configure_budget_binding(
+                store,
+                policy,
+                cost_resolver=lambda _: {
+                    "actual_cost": 0.03,
+                    "pricing_ref": "fixture-price",
+                    "source_ref": "synthetic-rate",
+                },
+            ),
+        )
+        return QAEngine(
+            provider, progress_reporter=Mock(), work_item_lifecycle=lc
+        ).process_questions(selected, question_pack_size=2, dispatch_context=dispatch)
 
     execute(questions[:2])
     assert session.post.call_count == 1

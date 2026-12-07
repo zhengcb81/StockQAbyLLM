@@ -5,9 +5,10 @@ import json
 import pytest
 
 from src.core.models import Question
-from src.providers.base_llm_provider import (
-    analysis_subject_scope,
-    standard_answer_transport,
+from src.interfaces.dispatch_context import (
+    DispatchContext,
+    PromptPolicyContext,
+    build_analysis_subject_scope,
 )
 from src.providers.llm_provider import LLMProvider
 
@@ -31,12 +32,17 @@ def test_live_standard_prompts_treat_checklists_as_leads_and_only_flag_material_
     value = provider()
     question = Question(text="Frozen question: assess full-cost economics.", question_id="Q1")
     original = question.text
-    with analysis_subject_scope(SUBJECT), standard_answer_transport(True):
-        prompt = (
-            value._build_prompt("", question_pack=[question])
-            if packed
-            else value._build_prompt(question.text, question_id="Q1")
+    ctx = DispatchContext(
+        prompt=PromptPolicyContext(
+            complete_standard_transport=True,
+            analysis_subject_scope=build_analysis_subject_scope(SUBJECT),
         )
+    )
+    prompt = (
+        value._build_prompt("", question_pack=[question], dispatch_context=ctx)
+        if packed
+        else value._build_prompt(question.text, question_id="Q1", dispatch_context=ctx)
+    )
     assert "LIGHTWEIGHT QUICK SCAN" in prompt
     assert "model knowledge and available public web information" in prompt
     assert "research leads, not mandatory acquisition checklists" in prompt
@@ -57,23 +63,26 @@ def test_new_scan_guidance_does_not_leak_into_ordinary_or_later_prompts(packed):
     value = provider()
     question = Question(text="An ordinary original question", question_id="Q1")
 
-    def render():
+    def render(ctx=None):
         return (
-            value._build_prompt("", question_pack=[question])
+            value._build_prompt("", question_pack=[question], dispatch_context=ctx)
             if packed
-            else value._build_prompt(question.text, question_id="Q1")
+            else value._build_prompt(question.text, question_id="Q1", dispatch_context=ctx)
         )
 
     before = render()
     assert "LIGHTWEIGHT QUICK SCAN" not in before
-    with standard_answer_transport(True):
-        assert "LIGHTWEIGHT QUICK SCAN" in render()
+    assert "LIGHTWEIGHT QUICK SCAN" in render(
+        DispatchContext(prompt=PromptPolicyContext(complete_standard_transport=True))
+    )
     assert render() == before
 
 
 def test_legal_issuer_scope_keeps_numeric_perimeters_but_does_not_demand_parent_accounts():
-    with analysis_subject_scope(SUBJECT):
-        prompt = provider()._build_prompt("Judge this business", question_id="Q1")
+    ctx = DispatchContext(
+        prompt=PromptPolicyContext(analysis_subject_scope=build_analysis_subject_scope(SUBJECT))
+    )
+    prompt = provider()._build_prompt("Judge this business", question_id="Q1", dispatch_context=ctx)
     assert "ISSUER_LEGAL_ONLY" in prompt
     assert "Do not attribute" in prompt
     assert "Do not require parent-only accounts" in prompt

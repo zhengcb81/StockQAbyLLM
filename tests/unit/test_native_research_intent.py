@@ -1,13 +1,18 @@
 """Original SDK/SQLite intent joins. Synthetic fixtures, no actual owner grant."""
 
+import dataclasses
+
 import pytest
 
+from src.interfaces.dispatch_context import WorkBinding
 from src.providers.llm_research_client import ResearchChatSession
 from src.storage.sqlite_engine import WriteSQLiteEngine
 from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
-from src.utils.quick_scan_research_intent import bind_intent, get_intent_response
+from src.utils.quick_scan_research_intent import (
+    build_intent_binding,
+    get_intent_response,
+)
 from src.utils.quick_scan_work_store import QuickScanWorkStore
-from src.utils.quick_scan_work_transport import bind_quick_scan_work
 from tests.unit.test_llm_research_client import TOOLS, budget, client
 from tests.unit.test_llm_research_client import deny_network as deny_network
 from tests.unit.test_llm_research_client import response
@@ -22,18 +27,22 @@ def test_received_work_response_native_intent_join_prevents_second_post(
 ):
     wire, sent = transport
     wire.payloads = [response(), response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, base_ctx):
         member = _members(store, count=1)[0]
-        for repeat in range(2):
-            with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind_intent(
+        ctx = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+            research_intent=build_intent_binding(
                 store, "a" * 64, "b" * 64, [member["work_item_id"]]
-            ):
-                session = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS)
-                if repeat:
-                    with pytest.raises(ValueError, match="already_sent_inspect_original"):
-                        session.step(user_context="one")
-                else:
-                    first = session.step(user_context="one")
+            ),
+        )
+        for repeat in range(2):
+            session = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS)
+            if repeat:
+                with pytest.raises(ValueError, match="already_sent_inspect_original"):
+                    session.step(user_context="one", dispatch_context=ctx)
+            else:
+                first = session.step(user_context="one", dispatch_context=ctx)
         reopened = QuickScanWorkStore(store.path)
 
         def no_writer(_engine):
@@ -66,26 +75,29 @@ def test_native_paid_receipt_persists_opaque_endpoint_without_raw_url(tmp_path, 
         provider=current.provider_name,
         model=current.model,
     )
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, base_ctx):
         member = _members(store, count=1)[0]
         with pytest.raises(ValueError, match="native_endpoint_profile_binding_invalid"):
-            with bind_intent(
+            build_intent_binding(
                 store,
                 "a" * 64,
                 "f" * 64,
                 [member["work_item_id"]],
                 endpoint_profile_id=current.base_url,
-            ):
-                pass
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind_intent(
-            store,
-            "a" * 64,
-            "d" * 64,
-            [member["work_item_id"]],
-            endpoint_profile_id=profile,
-        ):
-            session = ResearchChatSession(current, system_prefix="stable", tools=TOOLS)
-            session.step(user_context="one")
+            )
+        ctx = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+            research_intent=build_intent_binding(
+                store,
+                "a" * 64,
+                "d" * 64,
+                [member["work_item_id"]],
+                endpoint_profile_id=profile,
+            ),
+        )
+        session = ResearchChatSession(current, system_prefix="stable", tools=TOOLS)
+        session.step(user_context="one", dispatch_context=ctx)
         original = get_intent_response(store, "a" * 64, "d" * 64)
         receipt = original["native_receipt"]
         assert receipt["endpoint_profile_id"] == profile
@@ -103,14 +115,18 @@ def test_rehashed_join_cannot_substitute_original_native_members(tmp_path, trans
     from src.utils.quick_scan_research_intent import encode_intent, hash_intent
 
     transport[0].payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, base_ctx):
         member = _members(store, count=1)[0]
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind_intent(
-            store, "a" * 64, "b" * 64, [member["work_item_id"]]
-        ):
-            ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="one"
-            )
+        ctx = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+            research_intent=build_intent_binding(
+                store, "a" * 64, "b" * 64, [member["work_item_id"]]
+            ),
+        )
+        ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+            user_context="one", dispatch_context=ctx
+        )
         original = get_intent_response(store, "a" * 64, "b" * 64)
         forged = {
             key: original[key]
@@ -144,10 +160,10 @@ def test_original_pack_response_native_intent_join_survives_reopen(pack, transpo
     current.model = "mimo-v2.6-flash"
     current.provider_name = "mimo"
     current.base_url = "https://api.xiaomimimo.com/v1/chat/completions"
-    with _bindings(pack), bind_intent(store, "a" * 64, "c" * 64, workids):
-        first = ResearchChatSession(current, system_prefix="stable", tools=TOOLS).step(
-            user_context="pack"
-        )
+    ctx = _bindings(pack, research_intent=build_intent_binding(store, "a" * 64, "c" * 64, workids))
+    first = ResearchChatSession(current, system_prefix="stable", tools=TOOLS).step(
+        user_context="pack", dispatch_context=ctx
+    )
     reopened = QuickScanWorkStore(store.path)
 
     def no_writer(_engine):
@@ -166,34 +182,40 @@ def test_original_pack_response_native_intent_join_survives_reopen(pack, transpo
 def test_unknown_native_intent_is_inspected_without_retry(tmp_path, transport):
     wire, sent = transport
     wire.payloads = [TimeoutError("post outcome unknown"), response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, base_ctx):
         member = _members(store, count=1)[0]
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind_intent(
-            store, "a" * 64, "b" * 64, [member["work_item_id"]]
-        ):
-            with pytest.raises(Exception):
-                ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                    user_context="one"
-                )
-            original = get_intent_response(store, "a" * 64, "b" * 64)
-            assert original is not None and original["visible_output"] is None
-            with pytest.raises(ValueError, match="already_sent_inspect_original"):
-                ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                    user_context="one"
-                )
+        ctx = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+            research_intent=build_intent_binding(
+                store, "a" * 64, "b" * 64, [member["work_item_id"]]
+            ),
+        )
+        with pytest.raises(Exception):
+            ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+                user_context="one", dispatch_context=ctx
+            )
+        original = get_intent_response(store, "a" * 64, "b" * 64)
+        assert original is not None and original["visible_output"] is None
+        with pytest.raises(ValueError, match="already_sent_inspect_original"):
+            ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+                user_context="one", dispatch_context=ctx
+            )
     assert len(sent) == 1
 
 
 def test_foreign_intent_work_rejected_before_native_reservation(tmp_path, transport):
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, base_ctx):
         member = _members(store, count=1)[0]
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind_intent(
-            store, "a" * 64, "b" * 64, ["WORK_foreign"]
-        ):
-            with pytest.raises(ValueError, match="active_work_mismatch"):
-                ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                    user_context="one"
-                )
+        ctx = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+            research_intent=build_intent_binding(store, "a" * 64, "b" * 64, ["WORK_foreign"]),
+        )
+        with pytest.raises(ValueError, match="active_work_mismatch"):
+            ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+                user_context="one", dispatch_context=ctx
+            )
         assert store.get_quick_scan_budget_status("research-test")["requests"] == 0
     assert not transport[1]
 
@@ -207,14 +229,18 @@ def test_cold_v25_research_proof_preserves_old_paid_attempt(tmp_path, transport)
 
     wire, sent = transport
     wire.payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, base_ctx):
         member = _members(store, count=1)[0]
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind_intent(
-            store, "a" * 64, "b" * 64, [member["work_item_id"]]
-        ):
-            first = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="one"
-            )
+        ctx = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+            research_intent=build_intent_binding(
+                store, "a" * 64, "b" * 64, [member["work_item_id"]]
+            ),
+        )
+        first = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+            user_context="one", dispatch_context=ctx
+        )
     before_budget = store.get_quick_scan_budget_status("research-test")
     assert before_budget["requests"] == 1 and before_budget["spent_micros"] == 1000
     original = get_intent_response(store, "a" * 64, "b" * 64)

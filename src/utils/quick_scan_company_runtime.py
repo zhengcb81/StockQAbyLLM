@@ -179,7 +179,8 @@ class CompanyResearchRuntime:
             "continuation_context",
         }:
             raise ValueError("runtime_session_step_request_invalid")
-        result = session.step(**copy.deepcopy(step_request))
+        dispatch = self.__services.active_dispatch()
+        result = session.step(**copy.deepcopy(step_request), dispatch_context=dispatch)
         if not isinstance(result, dict):
             raise ValueError("runtime_session_step_projection_invalid")
         json.dumps(result, ensure_ascii=False, allow_nan=False)

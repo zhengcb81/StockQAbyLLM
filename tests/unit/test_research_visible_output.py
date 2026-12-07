@@ -1,11 +1,13 @@
 """Native SQLite durability, privacy and crash recovery (no live network)."""
 
 import copy
+import dataclasses
 import json
 import sqlite3
 
 import pytest
 
+from src.interfaces.dispatch_context import WorkBinding
 from src.providers.llm_research_client import (
     ResearchChatSession,
     ResearchResponseValidationError,
@@ -28,9 +30,9 @@ from tests.unit.test_quick_scan_question_pack_transport import pack as pack
 def test_budget_wire_output_survives_reopen_without_second_post(tmp_path, transport):
     wire, sent = transport
     wire.payloads = [response(tools=True)]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         result = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-            user_context="record A"
+            user_context="record A", dispatch_context=dispatch
         )
     reopened = QuickScanWorkStore(store.path)
     saved = reopened.get_research_visible_output(result["receipt"]["work_attempt_id"])
@@ -51,19 +53,22 @@ def test_budget_wire_output_survives_reopen_without_second_post(tmp_path, transp
 
 
 def test_work_bound_wire_output_atomic_native_accounting(tmp_path, transport):
-    from src.utils.quick_scan_work_transport import bind_quick_scan_work
-
     wire, sent = transport
     wire.payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         # Use the same original SQLite, rather than a second ledger.
         from tests.unit.test_quick_scan_question_pack_store import _members
 
         member = _members(store, count=1)[0]
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]):
-            result = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="one"
-            )
+        work_dispatch = dataclasses.replace(
+            dispatch,
+            work=WorkBinding(
+                store=store, work_item_id=member["work_item_id"], lease=member["lease"]
+            ),
+        )
+        result = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+            user_context="one", dispatch_context=work_dispatch
+        )
     saved = QuickScanWorkStore(store.path).get_research_visible_output(
         result["receipt"]["attempt_id"]
     )
@@ -86,10 +91,9 @@ def test_question_pack_wire_shared_output_and_mapping(pack, transport, monkeypat
         "mimo",
         "https://api.xiaomimimo.com/v1/chat/completions",
     )
-    with _bindings(pack):
-        result = ResearchChatSession(c, system_prefix="stable", tools=TOOLS).step(
-            user_context="answer this pack"
-        )
+    result = ResearchChatSession(c, system_prefix="stable", tools=TOOLS).step(
+        user_context="answer this pack", dispatch_context=_bindings(pack)
+    )
     store, members, _ = pack
     physical = result["receipt"]["work_attempt_id"]
     saved = QuickScanWorkStore(store.path).get_research_visible_output(physical)
@@ -122,10 +126,10 @@ def test_invalid_response_usage_is_charged_without_visible_output(tmp_path, tran
     else:
         value["choices"][0]["message"]["reasoning_content"] = {"private": "CANARY"}
     transport[0].payloads = [value]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         with pytest.raises(ResearchResponseValidationError) as error:
             ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="one"
+                user_context="one", dispatch_context=dispatch
             )
         assert "CANARY" not in str(error.value)
         status = store.get_quick_scan_budget_status("research-test")
@@ -153,12 +157,12 @@ def test_insert_failure_rolls_back_original_receipt_and_cost_without_repost(
         raise sqlite3.OperationalError("synthetic write failure")
 
     monkeypatch.setattr(mod, "persist_visible_output", fail)
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         session = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS)
         with pytest.raises(QuickScanWorkPersistenceError) as error:
-            session.step(user_context="one")
+            session.step(user_context="one", dispatch_context=dispatch)
         with pytest.raises(RuntimeError):
-            session.step(user_context="retry")
+            session.step(user_context="retry", dispatch_context=dispatch)
         attempt_id = error.value.attempt_receipt["attempt_id"]
         assert store.get_research_visible_output(attempt_id) is not None
         status = store.get_quick_scan_budget_status("research-test")
@@ -195,10 +199,10 @@ def test_paid_output_projection_failure_recovers_durable_answer_without_repost(
 
     monkeypatch.setattr(mod, "persist_visible_output", fail)
     expected_content = payload["choices"][0]["message"]["content"]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         with pytest.raises(QuickScanWorkPersistenceError) as error:
             ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="one"
+                user_context="one", dispatch_context=dispatch
             )
         attempt_id = error.value.attempt_receipt.get(
             "work_attempt_id", error.value.attempt_receipt["attempt_id"]
@@ -226,9 +230,9 @@ def test_visible_output_same_duplicate_idempotent_different_rejected(tmp_path, t
     from src.utils.quick_scan_research_output import persist
 
     transport[0].payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         result = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-            user_context="one"
+            user_context="one", dispatch_context=dispatch
         )
     ref = result["receipt"]["work_attempt_id"]
     visible = store.get_research_visible_output(ref)["visible_output"]
@@ -254,9 +258,9 @@ def test_visible_output_same_duplicate_idempotent_different_rejected(tmp_path, t
 )
 def test_corrupt_output_rejects_without_replay_or_network(tmp_path, transport, column, value):
     transport[0].payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         result = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-            user_context="one"
+            user_context="one", dispatch_context=dispatch
         )
     with sqlite3.connect(store.path) as conn:
         conn.execute("DROP TRIGGER quick_scan_research_visible_output_no_update")
@@ -270,10 +274,10 @@ def test_unknown_ref_and_transport_timeout_have_no_replay(tmp_path, transport):
     import requests
 
     transport[0].payloads = [requests.Timeout("PRIVATE_REASONING_CANARY")]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         with pytest.raises(Exception):
             ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="one"
+                user_context="one", dispatch_context=dispatch
             )
     assert store.get_research_visible_output("unknown") is None
     with sqlite3.connect(store.path) as conn:
@@ -286,9 +290,9 @@ def test_v22_migration_preserves_original_receipt_without_backfill(tmp_path, tra
     from tests.c06_legacy_fixture import remove_c06_additions
 
     transport[0].payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         result = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-            user_context="one"
+            user_context="one", dispatch_context=dispatch
         )
     with sqlite3.connect(store.path) as conn:
         original = conn.execute("SELECT * FROM quick_scan_attempt_response").fetchall()
@@ -316,12 +320,12 @@ def test_ambiguous_sdk_id_never_guesses_between_physical_attempts(tmp_path, tran
         SimpleNamespace(uuid4=lambda: uuid.UUID("11111111-1111-4111-8111-111111111111")),
     )
     transport[0].payloads = [response(), response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         one = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-            user_context="one"
+            user_context="one", dispatch_context=dispatch
         )
         two = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-            user_context="two"
+            user_context="two", dispatch_context=dispatch
         )
     assert store.get_research_visible_output(one["receipt"]["work_attempt_id"]) is not None
     assert store.get_research_visible_output(two["receipt"]["work_attempt_id"]) is not None
@@ -355,13 +359,13 @@ def test_mixed_normal_and_recovery_provider_id_is_still_ambiguous(tmp_path, tran
 
     monkeypatch.setattr(output_module, "persist_visible_output", fail_second_projection)
     transport[0].payloads = [response(), response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         first = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-            user_context="first physical request"
+            user_context="first physical request", dispatch_context=dispatch
         )
         with pytest.raises(QuickScanWorkPersistenceError):
             ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="second physical request"
+                user_context="second physical request", dispatch_context=dispatch
             )
 
     with sqlite3.connect(store.path) as connection:
@@ -400,10 +404,10 @@ def test_failed_recovery_stage_rolls_back_paid_receipt_and_output_together(
         lambda *args, **kwargs: (_ for _ in ()).throw(sqlite3.OperationalError("journal failed")),
     )
     transport[0].payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         with pytest.raises(QuickScanWorkPersistenceError):
             ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="atomic crash boundary"
+                user_context="atomic crash boundary", dispatch_context=dispatch
             )
 
     with sqlite3.connect(store.path) as connection:
@@ -435,9 +439,10 @@ def test_pack_schema_failure_retains_each_native_receipt_and_one_charge(
         "mimo",
         "https://api.xiaomimimo.com/v1/chat/completions",
     )
-    with _bindings(pack):
-        with pytest.raises(ResearchResponseValidationError) as error:
-            ResearchChatSession(c, system_prefix="stable", tools=TOOLS).step(user_context="pack")
+    with pytest.raises(ResearchResponseValidationError) as error:
+        ResearchChatSession(c, system_prefix="stable", tools=TOOLS).step(
+            user_context="pack", dispatch_context=_bindings(pack)
+        )
     store, members, _ = pack
     assert store.get_research_visible_output(error.value.attempt_receipt["attempt_id"]) is None
     assert store.get_quick_scan_budget_status("pack-transport")["requests"] == 1
@@ -454,15 +459,12 @@ def test_pack_schema_failure_retains_each_native_receipt_and_one_charge(
 
 
 def test_expired_work_lease_retains_native_late_receipt_without_output(tmp_path, transport):
-    from src.utils.quick_scan_work_transport import (
-        QuickScanWorkUncertainError,
-        bind_quick_scan_work,
-    )
+    from src.utils.quick_scan_work_transport import QuickScanWorkUncertainError
     from tests.unit.test_quick_scan_question_pack_store import _members
 
     clock = [1800000000.0]
     transport[0].payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         store.clock = lambda: clock[0]
         member = _members(store, count=1)[0]
         old_post = transport[0].post.side_effect
@@ -473,11 +475,16 @@ def test_expired_work_lease_retains_native_late_receipt_without_output(tmp_path,
             return value
 
         transport[0].post.side_effect = post
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]):
-            with pytest.raises(QuickScanWorkUncertainError) as error:
-                ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                    user_context="one"
-                )
+        work_dispatch = dataclasses.replace(
+            dispatch,
+            work=WorkBinding(
+                store=store, work_item_id=member["work_item_id"], lease=member["lease"]
+            ),
+        )
+        with pytest.raises(QuickScanWorkUncertainError) as error:
+            ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+                user_context="one", dispatch_context=work_dispatch
+            )
         assert store.get_research_visible_output(error.value.attempt_receipt["attempt_id"]) is None
     with sqlite3.connect(store.path) as conn:
         assert conn.execute("SELECT COUNT(*) FROM quick_scan_attempt_response").fetchone()[0] == 1
@@ -492,10 +499,10 @@ def test_echoed_endpoint_credential_is_charged_but_never_persisted(tmp_path, tra
     value = response()
     value["choices"][0]["message"]["content"] = "echo SECRET_KEY_CANARY"
     transport[0].payloads = [value]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         with pytest.raises(ResearchResponseValidationError) as error:
             ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="one"
+                user_context="one", dispatch_context=dispatch
             )
         assert "SECRET_KEY_CANARY" not in str(error.value)
         assert store.get_research_visible_output(error.value.attempt_receipt["attempt_id"]) is None
@@ -527,9 +534,10 @@ def test_pack_insert_failure_retains_paid_answer_for_zero_request_recovery(
         "mimo",
         "https://api.xiaomimimo.com/v1/chat/completions",
     )
-    with _bindings(pack):
-        with pytest.raises(QuickScanWorkPersistenceError) as error:
-            ResearchChatSession(c, system_prefix="stable", tools=TOOLS).step(user_context="pack")
+    with pytest.raises(QuickScanWorkPersistenceError) as error:
+        ResearchChatSession(c, system_prefix="stable", tools=TOOLS).step(
+            user_context="pack", dispatch_context=_bindings(pack)
+        )
     store, members, _ = pack
     assert store.get_research_visible_output(error.value.attempt_receipt["attempt_id"])
     status = store.get_quick_scan_budget_status("pack-transport")
@@ -562,7 +570,6 @@ def test_work_insert_failure_rolls_back_original_response_and_cost(
     tmp_path, transport, monkeypatch
 ):
     import src.storage.research_output_repo as mod
-    from src.utils.quick_scan_work_transport import bind_quick_scan_work
     from tests.unit.test_quick_scan_question_pack_store import _members
 
     transport[0].payloads = [response()]
@@ -571,13 +578,18 @@ def test_work_insert_failure_rolls_back_original_response_and_cost(
         raise sqlite3.OperationalError("synthetic output write failure")
 
     monkeypatch.setattr(mod, "persist_visible_output", fail)
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         member = _members(store, count=1)[0]
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]):
-            with pytest.raises(QuickScanWorkPersistenceError) as error:
-                ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                    user_context="one"
-                )
+        work_dispatch = dataclasses.replace(
+            dispatch,
+            work=WorkBinding(
+                store=store, work_item_id=member["work_item_id"], lease=member["lease"]
+            ),
+        )
+        with pytest.raises(QuickScanWorkPersistenceError) as error:
+            ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+                user_context="one", dispatch_context=work_dispatch
+            )
         assert store.get_research_visible_output(error.value.attempt_receipt["attempt_id"])
     with sqlite3.connect(store.path) as conn:
         assert conn.execute("SELECT COUNT(*) FROM quick_scan_attempt_response").fetchone()[0] == 1
@@ -616,10 +628,10 @@ def test_bound_external_evidence_is_sent_and_projected_from_original_owner(
     wire.payloads = [response(actual_model=model)]
     c = client()
     c.model, c.provider_name, c.base_url = model, "mimo", url
-    with _external_answer_bindings(args, context, "mimo", model):
-        result = ResearchChatSession(c, system_prefix="trusted", tools=TOOLS).step(
-            user_context="question"
-        )
+    result = ResearchChatSession(c, system_prefix="trusted", tools=TOOLS).step(
+        user_context="question",
+        dispatch_context=_external_answer_bindings(args, context, "mimo", model),
+    )
     body = sent[0]["json"]
     assert context["context_sha256"] in body["messages"][-1]["content"]
     assert "Margin disclosure" in body["messages"][-1]["content"]
@@ -655,11 +667,11 @@ def test_controller_tool_private_markers_cannot_be_durable(tmp_path, transport, 
     value = response(tools=True, arguments=json.dumps(arguments))
     value["choices"][0]["message"]["tool_calls"][0]["function"]["name"] = "submit_answers"
     transport[0].payloads = [value]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         with pytest.raises(ResearchResponseValidationError) as error:
             ResearchChatSession(
                 client(), system_prefix="stable", tools=tools, tool_argument_validation="controller"
-            ).step(user_context="one")
+            ).step(user_context="one", dispatch_context=dispatch)
         assert "PRIVATE_REASONING_CANARY" not in str(error.value)
         assert store.get_research_visible_output(error.value.attempt_receipt["attempt_id"]) is None
     with sqlite3.connect(store.path) as conn:
@@ -678,9 +690,9 @@ def test_rehashed_visible_payload_still_requires_original_native_receipt_digest(
     from src.utils.quick_scan_research_output import visible_output_sha256
 
     transport[0].payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         result = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-            user_context="one"
+            user_context="one", dispatch_context=dispatch
         )
     physical = result["receipt"]["work_attempt_id"]
     saved = store.get_research_visible_output(physical)
@@ -722,9 +734,9 @@ def test_historical_native_receipt_cannot_gain_fabricated_visible_output(
 
     monkeypatch.setattr(QuickScanSendAttempt, "record_response", legacy_record)
     transport[0].payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         result = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-            user_context="one"
+            user_context="one", dispatch_context=dispatch
         )
     physical = result["receipt"]["work_attempt_id"]
     original_receipt = store.get_attempt_response(physical)["receipt"]
@@ -756,12 +768,12 @@ def test_pack_foreign_actual_model_keeps_known_charge_receipt_and_unknown_barrie
         "mimo",
         "https://api.xiaomimimo.com/v1/chat/completions",
     )
-    with _bindings(pack):
-        session = ResearchChatSession(c, system_prefix="stable", tools=TOOLS)
-        with pytest.raises(ResearchResponseValidationError) as error:
-            session.step(user_context="pack")
-        with pytest.raises(RuntimeError):
-            session.step(user_context="retry")
+    session = ResearchChatSession(c, system_prefix="stable", tools=TOOLS)
+    pack_dispatch = _bindings(pack)
+    with pytest.raises(ResearchResponseValidationError) as error:
+        session.step(user_context="pack", dispatch_context=pack_dispatch)
+    with pytest.raises(RuntimeError):
+        session.step(user_context="retry", dispatch_context=pack_dispatch)
     store, members, _ = pack
     assert store.get_research_visible_output(error.value.attempt_receipt["attempt_id"]) is None
     with sqlite3.connect(store.path) as conn:

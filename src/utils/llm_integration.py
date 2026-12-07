@@ -7,6 +7,7 @@
 
 import copy
 import hashlib
+import inspect
 import json
 import time
 import uuid
@@ -17,12 +18,12 @@ from threading import Lock
 from typing import Any, Callable, Dict, List, Optional, Sequence, TypeVar, cast
 
 from src.core.models import Question, SearchResult
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding
 from src.interfaces.search_provider import SearchProvider
 from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
 from src.utils.quick_scan_work_transport import (
     QuickScanBudgetDeferredError,
-    bind_quick_scan_route,
     external_answer_search_mode,
     quick_scan_retry_cost_pending,
 )
@@ -30,6 +31,16 @@ from src.utils.quick_scan_work_transport import (
 logger = get_logger(__name__)
 
 T = TypeVar("T")
+
+
+def _accepts_dispatch_context(func: Any) -> bool:
+    try:
+        parameters = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return False
+    return "dispatch_context" in parameters or any(
+        parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
+    )
 
 
 # ============================================================================
@@ -992,7 +1003,9 @@ class OrderedSearchProviderCascade(SearchProvider):
             attempts[0]["policy_transition"] = {"at_boundary": True}
         self._last_policy_transition = None
 
-    def _wait_for_preferred_capacity(self, route_id: str) -> bool:
+    def _wait_for_preferred_capacity(
+        self, route_id: str, *, dispatch_context: Optional[DispatchContext] = None
+    ) -> bool:
         """Wait a bounded time for only the preferred route's own in-flight slot.
 
         Never bypasses the wait by falling back to another route. Capacity is
@@ -1006,24 +1019,21 @@ class OrderedSearchProviderCascade(SearchProvider):
         dispatching untracked capacity.
         """
         deadline = time.monotonic() + self.PREFERRED_CAPACITY_WAIT_SECONDS
-        while self._preferred_route_busy(route_id):
+        while self._preferred_route_busy(route_id, dispatch_context=dispatch_context):
             if time.monotonic() >= deadline:
                 return False
             time.sleep(self.PREFERRED_CAPACITY_POLL_SECONDS)
         return True
 
-    def _preferred_route_busy(self, route_id: str) -> bool:
-        from src.utils.quick_scan_work_transport import (
-            current_quick_scan_budget_binding,
-            own_reservation_held,
-        )
-
+    def _preferred_route_busy(
+        self, route_id: str, *, dispatch_context: Optional[DispatchContext] = None
+    ) -> bool:
         # Q09: while THIS dispatch holds its own mark-time reservation the
         # route must not be treated as busy by its own wait loop (admission
         # already enforced capacity atomically at reserve time).
-        if own_reservation_held():
+        if dispatch_context is not None and dispatch_context.own_reservation_held:
             return False
-        budget = current_quick_scan_budget_binding()
+        budget = None if dispatch_context is None else dispatch_context.budget
         if budget is None:
             return False
         store = budget.store
@@ -1043,13 +1053,19 @@ class OrderedSearchProviderCascade(SearchProvider):
             return False
         return bool(in_flight >= route_limit)
 
-    def search(self, query: str) -> List[SearchResult]:
+    def search(
+        self, query: str, *, dispatch_context: Optional[DispatchContext] = None
+    ) -> List[SearchResult]:
         """Compatibility search path; quick-scan uses search_question instead."""
-        return self.search_question(Question(text=query))
+        return self.search_question(Question(text=query), dispatch_context=dispatch_context)
 
-    def search_question(self, question: Question) -> List[SearchResult]:
+    def search_question(
+        self, question: Question, *, dispatch_context: Optional[DispatchContext] = None
+    ) -> List[SearchResult]:
         """Try eligible ordered providers for one question, stopping on an answer."""
-        return cast(List[SearchResult], self._search_ordered(question))
+        return cast(
+            List[SearchResult], self._search_ordered(question, dispatch_context=dispatch_context)
+        )
 
     def search_question_pack(
         self,
@@ -1058,6 +1074,7 @@ class OrderedSearchProviderCascade(SearchProvider):
         thinking_enabled: bool = True,
         max_output_tokens: int = 8192,
         standalone: bool = False,
+        dispatch_context: Optional[DispatchContext] = None,
     ):
         """Use the same ordered policy for one physical question pack."""
         import re
@@ -1065,7 +1082,7 @@ class OrderedSearchProviderCascade(SearchProvider):
         from src.providers.llm_client import validate_search_generation_controls
 
         if not standalone and (
-            not self.require_search or external_answer_search_mode() is not None
+            not self.require_search or external_answer_search_mode(dispatch_context) is not None
         ):
             raise ValueError("question packs require the native verified-search dispatcher")
         if type(thinking_enabled) is not bool or type(max_output_tokens) is not int:
@@ -1090,6 +1107,7 @@ class OrderedSearchProviderCascade(SearchProvider):
             thinking_enabled=thinking_enabled,
             max_output_tokens=max_output_tokens,
             standalone=standalone,
+            dispatch_context=dispatch_context,
         )
 
     def _search_ordered(
@@ -1100,6 +1118,7 @@ class OrderedSearchProviderCascade(SearchProvider):
         thinking_enabled=True,
         max_output_tokens=8192,
         standalone: bool = False,
+        dispatch_context: Optional[DispatchContext] = None,
     ):
         """One policy engine; pack diagnostics never become financial answers."""
         from src.providers.llm_provider import QuestionPackSearchResult
@@ -1167,7 +1186,9 @@ class OrderedSearchProviderCascade(SearchProvider):
             if (
                 not isinstance(attempts, list)
                 or not attempts
-                or not quick_scan_retry_cost_pending(attempts[-1])
+                or not quick_scan_retry_cost_pending(
+                    attempts[-1], dispatch_context=dispatch_context
+                )
             ):
                 return False
             route_trace.append(
@@ -1203,7 +1224,9 @@ class OrderedSearchProviderCascade(SearchProvider):
         if self.routes:
             preferred = self.routes[0]
             preferred_id = preferred.get("id")
-            if not self._wait_for_preferred_capacity(preferred_id):
+            if not self._wait_for_preferred_capacity(
+                preferred_id, dispatch_context=dispatch_context
+            ):
                 route_trace.append(
                     {
                         "decision": "budget_deferred",
@@ -1269,7 +1292,7 @@ class OrderedSearchProviderCascade(SearchProvider):
             if (
                 self.require_search
                 and search_capability is not True
-                and external_answer_search_mode() != "external_context_only"
+                and external_answer_search_mode(dispatch_context) != "external_context_only"
             ):
                 skip_reason = (
                     "skipped_missing_web_search"
@@ -1324,42 +1347,57 @@ class OrderedSearchProviderCascade(SearchProvider):
                 request_count += 1
                 attempt_start = len(sent_attempts)
                 try:
-                    with bind_quick_scan_route(
+                    route_binding = RouteBinding(
                         route_id=route_id,
                         provider=route_context["provider_config_ref"],
                         model_requested=route_context["requested_model"]
                         or getattr(provider, "model", None),
                         quota_group=quota_group,
                         model_resolution=route.get("model_resolution"),
-                    ):
-                        if question_pack is not None:
-                            provider_search = cast(
-                                Callable[..., QuestionPackSearchResult], provider_search
-                            )
-                            pack_result = None
-                            pack_kwargs: Dict[str, Any] = {
-                                "thinking_enabled": thinking_enabled,
-                                "max_output_tokens": max_output_tokens,
-                            }
-                            if standalone:
-                                pack_kwargs["standalone"] = True
-                            pack_result = provider_search(question_pack, **pack_kwargs)
-                            if not isinstance(pack_result, QuestionPackSearchResult):
-                                raise ValueError("provider returned a non-pack response")
-                            results = list(pack_result.results)
-                            if not results:
-                                details = dict(pack_result.execution_metadata)
-                                results = [
-                                    SearchResult(
-                                        title="Question pack dispatch diagnostic",
-                                        snippet="No valid member answer",
-                                        source="question_pack_diagnostic",
-                                        status="error",
-                                        metadata={**details, "execution": dict(details)},
-                                    )
-                                ]
-                        elif callable(provider_search):
+                    )
+                    route_dispatch = (
+                        dispatch_context.with_route(route_binding)
+                        if dispatch_context is not None
+                        else DispatchContext(route=route_binding)
+                    )
+                    if question_pack is not None:
+                        provider_search = cast(
+                            Callable[..., QuestionPackSearchResult], provider_search
+                        )
+                        pack_result = None
+                        pack_kwargs: Dict[str, Any] = {
+                            "thinking_enabled": thinking_enabled,
+                            "max_output_tokens": max_output_tokens,
+                        }
+                        if standalone:
+                            pack_kwargs["standalone"] = True
+                        if _accepts_dispatch_context(provider_search):
+                            pack_kwargs["dispatch_context"] = route_dispatch
+                        pack_result = provider_search(question_pack, **pack_kwargs)
+                        if not isinstance(pack_result, QuestionPackSearchResult):
+                            raise ValueError("provider returned a non-pack response")
+                        results = list(pack_result.results)
+                        if not results:
+                            details = dict(pack_result.execution_metadata)
+                            results = [
+                                SearchResult(
+                                    title="Question pack dispatch diagnostic",
+                                    snippet="No valid member answer",
+                                    source="question_pack_diagnostic",
+                                    status="error",
+                                    metadata={**details, "execution": dict(details)},
+                                )
+                            ]
+                    elif callable(provider_search):
+                        if _accepts_dispatch_context(provider_search):
+                            results = provider_search(question, dispatch_context=route_dispatch)
+                        else:
                             results = provider_search(question)
+                    else:
+                        if _accepts_dispatch_context(provider.search):
+                            results = provider.search(
+                                question.text, dispatch_context=route_dispatch
+                            )
                         else:
                             results = provider.search(question.text)
                 except QuickScanBudgetDeferredError as error:

@@ -2,15 +2,12 @@
 
 import pytest
 
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
 from src.providers.llm_client import LLMClient
 from src.utils.quick_scan_work_store import (
     LeaseFencedError,
     QuickScanWorkStore,
     WorkConflictError,
-)
-from src.utils.quick_scan_work_transport import (
-    bind_quick_scan_route,
-    bind_quick_scan_work,
 )
 from tests.unit.test_quick_scan_work_transport import (
     _create_claimed_item,
@@ -28,12 +25,15 @@ def received(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "src.providers.llm_client.http_client_manager.get_sync_session", lambda: session
     )
-    with bind_quick_scan_work(store, work, lease), bind_quick_scan_route(
-        route_id="primary", provider="configured", model_requested="fixture-model"
-    ):
-        LLMClient(
-            "synthetic", "fixture-model", "https://api.openai.com/v1/responses"
-        ).send_search_request("synthetic")
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work, lease=lease),
+        route=RouteBinding(
+            route_id="primary", provider="configured", model_requested="fixture-model"
+        ),
+    )
+    LLMClient(
+        "synthetic", "fixture-model", "https://api.openai.com/v1/responses"
+    ).send_search_request("synthetic", dispatch_context=dispatch)
     attempt = store.list_attempts(work)[0]
     return store, work, lease, attempt, clock
 

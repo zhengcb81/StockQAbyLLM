@@ -19,6 +19,11 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, cast
 
 from src.config.quick_scan_search_policy import policy_receipt
 from src.core.models import Question
+from src.interfaces.dispatch_context import (
+    BudgetBinding,
+    DispatchContext,
+    PromptPolicyContext,
+)
 from src.providers import llm_client
 from src.runners.company_run_request import CompanyRunCoordinates, CompanyRunRequest
 from src.utils import (
@@ -356,49 +361,50 @@ def prepare_company_model_execution(
 def execute_company_model_dispatch(
     execution: CompanyModelExecution,
     *,
-    bind_quick_scan_budget: Callable[..., Any],
-    standard_answer_transport: Callable[..., Any],
+    configure_budget_binding: Optional[Callable[..., BudgetBinding]] = None,
 ) -> "QABatchResult":
     """Run the bound dispatch exactly once and return its batch result."""
-
-    def process_selected_questions():
-        if execution.shared_document is None:
-            return execution.engine.process_questions(
-                execution.questions, **execution.processing_options
-            )
-        if (
-            execution.approved_session is None
-            or execution.work_lifecycle is None
-            or execution.quick_scan_policy is None
-            or not execution.quick_scan_policy["configured"]
-        ):
-            raise ValueError("shared_company_original_configured_owner_required")
-        quick_scan_shared_routes.run_ordered_company_scan(
-            execution.work_lifecycle,
-            [
-                (route, provider.client if provider is not None else None)
-                for route, provider in zip(execution.execution_routes, execution.route_providers)
-            ],
-            config=execution.shared_document,
-            questions=execution.questions,
+    prompt = PromptPolicyContext(complete_standard_transport=bool(execution.complete_transport))
+    budget: Optional[BudgetBinding] = None
+    if execution.quick_scan_policy is not None and execution.quick_scan_policy["configured"]:
+        if execution.budget_store is None:
+            raise RuntimeError("quick-scan budget binding: budget store is not bound")
+        if configure_budget_binding is None:
+            raise RuntimeError("quick-scan budget binding: configurator is not bound")
+        budget = configure_budget_binding(
+            execution.budget_store,
+            execution.shared_budget_policy or execution.quick_scan_policy,
             cost_resolver=execution.cost_resolver,
-            question_pack_size=execution.processing_options.get("question_pack_size", 1),
-            thinking_enabled=execution.thinking_enabled is not False,
-            max_output_tokens=(
-                execution.max_output_tokens if execution.max_output_tokens is not None else 8192
-            ),
-            recovery_only=execution.recovery_only,
         )
-        return execution.engine.hydrate_questions(cast(List[Question], execution.questions))
+    base_dispatch = DispatchContext(prompt=prompt, budget=budget)
 
-    with standard_answer_transport(execution.complete_transport):
-        if execution.quick_scan_policy is not None and execution.quick_scan_policy["configured"]:
-            if execution.budget_store is None:
-                raise RuntimeError("quick-scan budget binding: budget store is not bound")
-            with bind_quick_scan_budget(
-                execution.budget_store,
-                execution.shared_budget_policy or execution.quick_scan_policy,
-                cost_resolver=execution.cost_resolver,
-            ):
-                return cast("QABatchResult", process_selected_questions())
-        return cast("QABatchResult", process_selected_questions())
+    if execution.shared_document is None:
+        return execution.engine.process_questions(
+            execution.questions,
+            **execution.processing_options,
+            dispatch_context=base_dispatch,
+        )
+    if (
+        execution.approved_session is None
+        or execution.work_lifecycle is None
+        or execution.quick_scan_policy is None
+        or not execution.quick_scan_policy["configured"]
+    ):
+        raise ValueError("shared_company_original_configured_owner_required")
+    quick_scan_shared_routes.run_ordered_company_scan(
+        execution.work_lifecycle,
+        [
+            (route, provider.client if provider is not None else None)
+            for route, provider in zip(execution.execution_routes, execution.route_providers)
+        ],
+        config=execution.shared_document,
+        questions=execution.questions,
+        cost_resolver=execution.cost_resolver,
+        question_pack_size=execution.processing_options.get("question_pack_size", 1),
+        thinking_enabled=execution.thinking_enabled is not False,
+        max_output_tokens=(
+            execution.max_output_tokens if execution.max_output_tokens is not None else 8192
+        ),
+        recovery_only=execution.recovery_only,
+    )
+    return execution.engine.hydrate_questions(cast(List[Question], execution.questions))

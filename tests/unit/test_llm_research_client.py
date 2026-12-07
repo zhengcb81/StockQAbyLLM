@@ -8,13 +8,13 @@ from unittest.mock import Mock
 import pytest
 import requests
 
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding
 from src.providers.llm_client import LLMClient, LLMTransportAttemptError
 from src.providers.llm_research_client import ResearchChatSession
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import (
     QuickScanWorkUncertainError,
-    bind_quick_scan_budget,
-    bind_quick_scan_route,
+    configure_budget_binding,
 )
 
 TOOLS = [
@@ -178,15 +178,18 @@ def budget(tmp_path, *, cost=True, cap=6, sealed_prior_unknown=False, independen
             },
         )
 
-    with bind_quick_scan_budget(
-        store, policy, cost_resolver=resolver, independent_task=independent_task
-    ), bind_quick_scan_route(
-        route_id="research",
-        provider="deepseek",
-        model_requested="deepseek-flash",
-        quota_group="test",
-    ):
-        yield store
+    dispatch = DispatchContext(
+        budget=configure_budget_binding(
+            store, policy, cost_resolver=resolver, independent_task=independent_task
+        ),
+        route=RouteBinding(
+            route_id="research",
+            provider="deepseek",
+            model_requested="deepseek-flash",
+            quota_group="test",
+        ),
+    )
+    yield store, dispatch
 
 
 def client():
@@ -203,10 +206,10 @@ def test_real_tool_round_trip_retains_thinking_only_in_memory(tmp_path, transpor
     wire, sent = transport
     wire.payloads = [response(tools=True), response()]
     session = ResearchChatSession(client(), system_prefix="Stable question set", tools=TOOLS)
-    with budget(tmp_path) as store:
-        a = session.step(user_context="Read record A")
+    with budget(tmp_path) as (store, ctx):
+        a = session.step(user_context="Read record A", dispatch_context=ctx)
         assert a["tool_calls"][0]["arguments"] == {"key": "A"}
-        b = session.step(tool_results={"call_1": '{"value":42}'})
+        b = session.step(tool_results={"call_1": '{"value":42}'}, dispatch_context=ctx)
         assert b["content"] == '{"answer":42}'
         assert store.get_quick_scan_budget_status("research-test")["requests"] == 2
     body = sent[1]["json"]
@@ -240,10 +243,10 @@ def test_unbudgeted_call_never_posts(transport):
 def test_only_actual_pending_tool_ids_may_be_answered(tmp_path, transport, result):
     transport[0].payloads = [response(tools=True)]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
-    with budget(tmp_path):
-        session.step(user_context="read")
+    with budget(tmp_path) as (_store, ctx):
+        session.step(user_context="read", dispatch_context=ctx)
         with pytest.raises(ValueError):
-            session.step(tool_results=result)
+            session.step(tool_results=result, dispatch_context=ctx)
     assert len(transport[1]) == 1
 
 
@@ -259,48 +262,48 @@ def test_only_actual_pending_tool_ids_may_be_answered(tmp_path, transport, resul
 def test_semantic_failure_keeps_physical_cost_and_blocks_resend(tmp_path, transport, payload):
     transport[0].payloads = [payload]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, ctx):
         with pytest.raises(LLMTransportAttemptError):
-            session.step(user_context="test")
+            session.step(user_context="test", dispatch_context=ctx)
         assert store.get_quick_scan_budget_status("research-test")["requests"] == 1
         with pytest.raises(RuntimeError):
-            session.step(user_context="retry")
+            session.step(user_context="retry", dispatch_context=ctx)
     assert len(transport[1]) == 1
 
 
 def test_missing_cache_stays_unknown_and_cannot_dispatch_again(tmp_path, transport):
     transport[0].payloads = [response(cache=False)]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
-    with budget(tmp_path) as store:
-        answer = session.step(user_context="test")
+    with budget(tmp_path) as (store, ctx):
+        answer = session.step(user_context="test", dispatch_context=ctx)
         assert answer["usage_observation"]["cached_input_tokens"] is None
         assert answer["receipt"].get("usage") is None
         assert store.get_quick_scan_budget_status("research-test")["unreconciled_attempts"] == 1
         with pytest.raises(RuntimeError):
-            session.step(user_context="again")
+            session.step(user_context="again", dispatch_context=ctx)
     assert len(transport[1]) == 1
 
 
 def test_timeout_is_single_send_sanitized_and_not_retried(tmp_path, transport):
     transport[0].payloads = [requests.Timeout("SECRET_KEY_CANARY PRIVATE_REASONING_CANARY")]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, ctx):
         with pytest.raises(Exception) as error:
-            session.step(user_context="test")
+            session.step(user_context="test", dispatch_context=ctx)
         assert "CANARY" not in str(error.value)
         assert store.get_quick_scan_budget_status("research-test")["unreconciled_attempts"] == 1
         with pytest.raises(RuntimeError):
-            session.step(user_context="again")
+            session.step(user_context="again", dispatch_context=ctx)
     assert len(transport[1]) == 1
 
 
 def test_budget_cap_is_enforced_before_next_http(tmp_path, transport):
     transport[0].payloads = [response(), response()]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
-    with budget(tmp_path, cap=1):
-        session.step(user_context="one")
+    with budget(tmp_path, cap=1) as (_store, ctx):
+        session.step(user_context="one", dispatch_context=ctx)
         with pytest.raises(RuntimeError):
-            session.step(user_context="two")
+            session.step(user_context="two", dispatch_context=ctx)
     assert len(transport[1]) == 1
 
 
@@ -328,9 +331,9 @@ def test_declared_output_is_reserved_before_http(tmp_path, transport):
         max_output_tokens=1024,
         session_output_tokens=1000,
     )
-    with budget(tmp_path):
+    with budget(tmp_path) as (_store, ctx):
         with pytest.raises(RuntimeError):
-            session.step(user_context="test")
+            session.step(user_context="test", dispatch_context=ctx)
     assert not transport[1]
 
 
@@ -340,8 +343,8 @@ def test_later_client_mutation_cannot_change_endpoint_or_model(tmp_path, transpo
     c.base_url = "https://evil.example/steal"
     c.model = "another-model"
     transport[0].payloads = [response()]
-    with budget(tmp_path):
-        session.step(user_context="test")
+    with budget(tmp_path) as (_store, ctx):
+        session.step(user_context="test", dispatch_context=ctx)
     assert transport[0].post.call_args.args == ("https://api.deepseek.com/chat/completions",)
     assert transport[1][0]["json"]["model"] == "deepseek-flash"
 
@@ -360,12 +363,12 @@ def test_incoherent_usage_does_not_settle_or_reopen_session(tmp_path, transport,
     payload["usage"].update(change)
     transport[0].payloads = [payload]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
-    with budget(tmp_path) as store:
-        answer = session.step(user_context="test")
+    with budget(tmp_path) as (store, ctx):
+        answer = session.step(user_context="test", dispatch_context=ctx)
         assert "usage" not in answer["receipt"]
         assert store.get_quick_scan_budget_status("research-test")["unreconciled_attempts"] == 1
         with pytest.raises(RuntimeError):
-            session.step(user_context="test")
+            session.step(user_context="test", dispatch_context=ctx)
     assert len(transport[1]) == 1
 
 
@@ -383,12 +386,12 @@ def test_concurrent_reentry_does_not_send(transport):
 def test_nonobject_http_json_keeps_response_and_freezes_session(tmp_path, transport):
     transport[0].payloads = [[]]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, ctx):
         with pytest.raises(LLMTransportAttemptError):
-            session.step(user_context="test")
+            session.step(user_context="test", dispatch_context=ctx)
         assert store.get_quick_scan_budget_status("research-test")["requests"] == 1
         with pytest.raises(RuntimeError):
-            session.step(user_context="test")
+            session.step(user_context="test", dispatch_context=ctx)
     assert len(transport[1]) == 1
 
 
@@ -406,13 +409,13 @@ def test_explicit_independent_session_continues_after_sealed_old_unknown(tmp_pat
     transport[0].payloads = [response(tools=True), response()]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
     task = {"task_id": "later-task", "task_sha256": "c" * 64}
-    with budget(tmp_path, sealed_prior_unknown=True, independent_task=task) as store:
+    with budget(tmp_path, sealed_prior_unknown=True, independent_task=task) as (store, ctx):
         with sqlite3.connect(store.path) as conn:
             before = conn.execute(
                 "SELECT * FROM quick_scan_budget_attempt WHERE budget_attempt_id='DISPATCH_prior_unknown'"
             ).fetchone()
-        session.step(user_context="read first")
-        result = session.step(tool_results={"call_1": '{"value":42}'})
+        session.step(user_context="read first", dispatch_context=ctx)
+        result = session.step(tool_results={"call_1": '{"value":42}'}, dispatch_context=ctx)
         assert result["content"] == '{"answer":42}'
         status = store.get_quick_scan_budget_status("research-test", include_isolation=True)
         assert status["requests"] == 3 and status["spent_micros"] == 2000
@@ -434,8 +437,8 @@ def test_ordinary_session_reuses_a_proven_stopped_slot_and_preserves_the_unknown
 ):
     transport[0].payloads = [response()]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
-    with budget(tmp_path, sealed_prior_unknown=True) as store:
-        session.step(user_context="ordinary binding")
+    with budget(tmp_path, sealed_prior_unknown=True) as (store, ctx):
+        session.step(user_context="ordinary binding", dispatch_context=ctx)
         totals = store.get_quick_scan_budget_status("research-test")
         assert (totals["requests"], totals["reserved_micros"], totals["unreconciled_attempts"]) == (
             2,
@@ -449,10 +452,10 @@ def test_independent_session_new_unknown_still_blocks_resend(tmp_path, transport
     transport[0].payloads = [response(), requests.ConnectionError("synthetic connection failure")]
     session = ResearchChatSession(client(), system_prefix="rules", tools=TOOLS)
     task = {"task_id": "later-task", "task_sha256": "c" * 64}
-    with budget(tmp_path, sealed_prior_unknown=True, independent_task=task) as store:
-        session.step(user_context="first success")
+    with budget(tmp_path, sealed_prior_unknown=True, independent_task=task) as (store, ctx):
+        session.step(user_context="first success", dispatch_context=ctx)
         with pytest.raises(QuickScanWorkUncertainError):
-            session.step(user_context="next becomes unknown")
+            session.step(user_context="next becomes unknown", dispatch_context=ctx)
         status = store.get_quick_scan_budget_status("research-test", include_isolation=True)
         assert status["requests"] == 3 and status["spent_micros"] == 1000
         assert status["reserved_micros"] == 1000000
@@ -460,7 +463,7 @@ def test_independent_session_new_unknown_still_blocks_resend(tmp_path, transport
             status["unreconciled_attempts"] == 2 and status["blocking_unreconciled_attempts"] == 1
         )
         with pytest.raises(RuntimeError, match="inspection_or_new_admission"):
-            session.step(user_context="never resend unknown")
+            session.step(user_context="never resend unknown", dispatch_context=ctx)
     assert len(transport[1]) == 2
 
 
@@ -496,7 +499,7 @@ def test_native_final_channel_delegates_original_search_once(
 
     monkeypatch.setattr(native, "send_search_request", original_search)
     monkeypatch.setattr(
-        module, "require_budgeted_research_send", lambda: None
+        module, "require_budgeted_research_send", lambda _ctx=None: None
     )  # Owner/budget covered by native software E2E.
     session = ResearchChatSession(
         native,
@@ -516,6 +519,7 @@ def test_native_final_channel_delegates_original_search_once(
         max_output_tokens=max_output_tokens,
         json_mode=True,
         research_final_json=True,
+        dispatch_context=None,
     )
     assert result["receipt"]["search_status"] == "executed" and result["tool_calls"] == []
     assert result["usage_observation"]["prompt_tokens"] == (140 if has_usage else None)

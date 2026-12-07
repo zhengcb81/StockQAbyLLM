@@ -90,8 +90,8 @@ def test_actual_sdk_delayed_response_obeys_new_claim_policy_without_renewal(
 
     import tests.unit.test_known_pack_continuation as fixtures
     from src.core.qa_engine import QAEngine
+    from src.interfaces.dispatch_context import DispatchContext, PromptPolicyContext
     from src.providers import llm_client
-    from src.providers.base_llm_provider import standard_answer_transport
     from src.utils import quick_scan_work_transport as transport
 
     original_lifecycle = fixtures.QuickScanWorkLifecycle
@@ -139,18 +139,21 @@ def test_actual_sdk_delayed_response_obeys_new_claim_policy_without_renewal(
     session.post.side_effect = delayed_post
 
     def execute():
-        with standard_answer_transport(True), transport.bind_quick_scan_budget(
-            store,
-            policy,
-            cost_resolver=lambda _: {
-                "actual_cost": 0.03,
-                "pricing_ref": "fixture-price",
-                "source_ref": "synthetic-rate",
-            },
-        ):
-            return QAEngine(
-                provider, progress_reporter=Mock(), work_item_lifecycle=lifecycle
-            ).process_questions(questions[:2], question_pack_size=2)
+        dispatch = DispatchContext(
+            prompt=PromptPolicyContext(complete_standard_transport=True),
+            budget=transport.configure_budget_binding(
+                store,
+                policy,
+                cost_resolver=lambda _: {
+                    "actual_cost": 0.03,
+                    "pricing_ref": "fixture-price",
+                    "source_ref": "synthetic-rate",
+                },
+            ),
+        )
+        return QAEngine(
+            provider, progress_reporter=Mock(), work_item_lifecycle=lifecycle
+        ).process_questions(questions[:2], question_pack_size=2, dispatch_context=dispatch)
 
     batch = execute()
     assert session.post.call_count == 1, (

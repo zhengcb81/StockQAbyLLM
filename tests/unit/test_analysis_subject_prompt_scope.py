@@ -7,7 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from src.core.models import Question
-from src.providers.base_llm_provider import analysis_subject_scope
+from src.interfaces.dispatch_context import (
+    DispatchContext,
+    PromptPolicyContext,
+    build_analysis_subject_scope,
+)
 from src.providers.llm_provider import LLMProvider
 from src.runners.llm_runner import _owner_analysis_scope
 
@@ -26,12 +30,22 @@ def provider():
     return value
 
 
+def _scoped_dispatch(subject=SUBJECT, *, standard=False):
+    return DispatchContext(
+        prompt=PromptPolicyContext(
+            complete_standard_transport=standard,
+            analysis_subject_scope=build_analysis_subject_scope(subject),
+        )
+    )
+
+
 def test_single_prompt_restricts_perimeter_without_changing_question_text():
     value = provider()
     question = "A frozen, unchanged question?"
     legacy = value._build_prompt(question, question_id="IQS_01")
-    with analysis_subject_scope(SUBJECT):
-        scoped = value._build_prompt(question, question_id="IQS_01")
+    scoped = value._build_prompt(
+        question, question_id="IQS_01", dispatch_context=_scoped_dispatch()
+    )
     assert (
         "ISSUER_LEGAL_ONLY" in scoped
         and "NOT verification of a consolidated reporting perimeter" in scoped
@@ -53,8 +67,7 @@ def test_pack_uses_same_owner_scope_and_preserves_all_ids():
         Question(text="Frozen question two", question_id="IQS_02"),
     ]
     before = [q.text for q in questions]
-    with analysis_subject_scope(SUBJECT):
-        prompt = value._build_prompt("", question_pack=questions)
+    prompt = value._build_prompt("", question_pack=questions, dispatch_context=_scoped_dispatch())
     assert "ISSUER_LEGAL_ONLY" in prompt and "IQS_01" in prompt and "IQS_02" in prompt
     assert [q.text for q in questions] == before
 
@@ -62,8 +75,8 @@ def test_pack_uses_same_owner_scope_and_preserves_all_ids():
 def test_original_consolidated_scope_retains_identical_legacy_prompt():
     value = provider()
     legacy = value._build_prompt("Q", question_id="IQS_01")
-    with analysis_subject_scope({**SUBJECT, "scope_kind": "consolidated_reporting_group"}):
-        assert value._build_prompt("Q", question_id="IQS_01") == legacy
+    consolidated = _scoped_dispatch({**SUBJECT, "scope_kind": "consolidated_reporting_group"})
+    assert value._build_prompt("Q", question_id="IQS_01", dispatch_context=consolidated) == legacy
 
 
 def test_scope_never_leaks_across_threads_or_exception():
@@ -73,42 +86,44 @@ def test_scope_never_leaks_across_threads_or_exception():
     def render(scoped):
         if not scoped:
             return value._build_prompt("Q")
-        with analysis_subject_scope(SUBJECT):
-            return value._build_prompt("Q")
+        return value._build_prompt("Q", dispatch_context=_scoped_dispatch())
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(render, [True, False] * 10))
     assert all(
         ("ISSUER_LEGAL_ONLY" in item) == (index % 2 == 0) for index, item in enumerate(results)
     )
-    with pytest.raises(RuntimeError):
-        with analysis_subject_scope(SUBJECT):
-            raise RuntimeError("synthetic exit")
     assert value._build_prompt("Q") == legacy
 
 
 def test_foreign_issuer_scope_rejected_before_any_provider_call():
     value = provider()
     value.entity_id = "ENT_OTHER"
-    with analysis_subject_scope(SUBJECT), pytest.raises(ValueError, match="issuer_mismatch"):
-        value._build_prompt("Q")
+    with pytest.raises(ValueError, match="issuer_mismatch"):
+        value._build_prompt("Q", dispatch_context=_scoped_dispatch())
 
 
 def test_runner_takes_subject_from_original_native_session_not_question_metadata():
     # The runner consumes the owner port's public detached projection.
     approved = SimpleNamespace(analysis_subject=lambda: dict(SUBJECT))
-    with _owner_analysis_scope(approved):
-        assert "ISSUER_LEGAL_ONLY" in provider()._build_prompt("Q")
-    with _owner_analysis_scope(SimpleNamespace(analysis_subject=lambda: None)):
-        assert "ISSUER_LEGAL_ONLY" not in provider()._build_prompt("Q")
+    ctx = DispatchContext(
+        prompt=PromptPolicyContext(analysis_subject_scope=_owner_analysis_scope(approved))
+    )
+    assert "ISSUER_LEGAL_ONLY" in provider()._build_prompt("Q", dispatch_context=ctx)
+    none_ctx = DispatchContext(
+        prompt=PromptPolicyContext(
+            analysis_subject_scope=_owner_analysis_scope(
+                SimpleNamespace(analysis_subject=lambda: None)
+            )
+        )
+    )
+    assert "ISSUER_LEGAL_ONLY" not in provider()._build_prompt("Q", dispatch_context=none_ctx)
 
 
 @pytest.mark.parametrize("packed", [False, True])
 def test_prompt_requires_comparable_unique_metrics_and_question_level_evidence(packed):
     """Both actual prompt routes preserve scope/data and explain known gaps."""
     import json
-
-    from src.providers.base_llm_provider import standard_answer_transport
 
     value = provider()
     question = Question(
@@ -117,12 +132,14 @@ def test_prompt_requires_comparable_unique_metrics_and_question_level_evidence(p
         metadata={"scope": "entity", "scope_id": ISSUER},
     )
     before = (question.text, dict(question.metadata))
-    with analysis_subject_scope(SUBJECT), standard_answer_transport(True):
-        prompt = (
-            value._build_prompt("", question_pack=[question])
-            if packed
-            else value._build_prompt(question.text, question_id=question.question_id)
+    ctx = _scoped_dispatch(SUBJECT, standard=True)
+    prompt = (
+        value._build_prompt("", question_pack=[question], dispatch_context=ctx)
+        if packed
+        else value._build_prompt(
+            question.text, question_id=question.question_id, dispatch_context=ctx
         )
+    )
     assert "copy the provided target entity_id, company_name and question_id EXACTLY" in prompt
     assert "character for character" in prompt and "do not add entity/company identity" in prompt
     assert "subject, generation, manifest, provenance" in prompt

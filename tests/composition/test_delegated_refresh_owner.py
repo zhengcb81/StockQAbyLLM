@@ -23,7 +23,7 @@ from src.utils.quick_scan_refresh_admission import (
     RefreshAdmissionService,
 )
 from src.utils.quick_scan_refresh_execution import prepare_execution
-from src.utils.quick_scan_work_transport import bind_quick_scan_budget
+from src.utils.quick_scan_work_transport import configure_budget_binding
 from tests.composition.test_c06_subject_public_e2e import actual as actual
 from tests.composition.test_c06_subject_public_e2e import invoke
 from tests.delegated_fixture import setup_delegated
@@ -133,25 +133,30 @@ def test_actual_public_delegation_native_admission_revocation_and_unknown_cost(
 
     @contextmanager
     def original_scope(work_handle):
-        with (
-            lifecycle.dispatch_context(work_handle, research_budget_managed=True),
-            bind_quick_scan_budget(store, policy),
-        ):
-            yield
+        import dataclasses
+
+        with lifecycle.dispatch_context(work_handle, research_budget_managed=True) as work_ctx:
+            yield dataclasses.replace(work_ctx, budget=configure_budget_binding(store, policy))
 
     # This is a different approved, original work with no native send. Prove
     # its owner pre-POST guard is valid before any timeout or revocation.
     from src.utils.quick_scan_work_transport import _check_owner_refresh_guard
 
-    with original_scope(other_handle):
-        _check_owner_refresh_guard()
-        with original_scope(handle):
+    with original_scope(other_handle) as other_dispatch:
+        _check_owner_refresh_guard(other_dispatch)
+        with original_scope(handle) as handle_dispatch:
             with pytest.raises(UncertainTransportOutcome) as timeout:
-                sdk.step(user_context="scripted timeout, do not retry")
+                sdk.step(
+                    user_context="scripted timeout, do not retry",
+                    dispatch_context=handle_dispatch,
+                )
             assert timeout.value.attempt_receipt["failure_type"] == "ReadTimeout"
             assert len(posts) == 1
             with pytest.raises(RuntimeError, match="requires_inspection_or_new_admission"):
-                sdk.step(user_context="same SDK session remains fenced")
+                sdk.step(
+                    user_context="same SDK session remains fenced",
+                    dispatch_context=handle_dispatch,
+                )
         with closing(store._connect()) as connection:
             prior_budget = [
                 dict(row) for row in connection.execute("SELECT * FROM quick_scan_budget_attempt")
@@ -169,7 +174,10 @@ def test_actual_public_delegation_native_admission_revocation_and_unknown_cost(
             "delegated-revoke",
         )
         with pytest.raises(Exception) as refused:
-            fresh_sdk().step(user_context="independent approved unsent work must be revoked")
+            fresh_sdk().step(
+                user_context="independent approved unsent work must be revoked",
+                dispatch_context=other_dispatch,
+            )
         chain = []
         error = refused.value
         while error is not None:

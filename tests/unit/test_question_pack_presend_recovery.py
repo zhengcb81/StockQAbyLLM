@@ -45,8 +45,8 @@ def _fail_begin(pack, monkeypatch, action):
         raise RuntimeError(SECRET)
 
     monkeypatch.setattr(store, "mark_question_pack_send_intent", fail)
-    with _bindings(pack), pytest.raises(transport.QuickScanWorkPersistenceError) as caught:
-        _begin()
+    with pytest.raises(transport.QuickScanWorkPersistenceError) as caught:
+        _begin(dispatch_context=_bindings(pack))
     return caught.value
 
 
@@ -102,7 +102,7 @@ def test_presend_failure_releases_exact_pack_and_fences_old_worker(pack, monkeyp
         expected_reason = "owner_guard_rejected"
         calls = []
 
-        def guard():
+        def guard(_ctx=None):
             with closing(sqlite3.connect(store.path, timeout=0.01)) as probe:
                 probe.execute("BEGIN IMMEDIATE")
                 probe.rollback()
@@ -123,8 +123,8 @@ def test_presend_failure_releases_exact_pack_and_fences_old_worker(pack, monkeyp
             raise source
 
         monkeypatch.setattr(store, "mark_question_pack_send_intent", failure)
-    with _bindings(pack), pytest.raises(transport.QuickScanWorkPersistenceError) as caught:
-        _begin()
+    with pytest.raises(transport.QuickScanWorkPersistenceError) as caught:
+        _begin(dispatch_context=_bindings(pack))
     error = caught.value
     assert all(store.get_item(wid)["status"] == "pending" for wid, _ in members)
     diagnostic = error.diagnostic
@@ -175,15 +175,15 @@ def test_presend_failure_releases_exact_pack_and_fences_old_worker(pack, monkeyp
         )
     monkeypatch.setattr(store, "mark_question_pack_send_intent", original_mark)
     monkeypatch.setattr(store, "persist_subject_dispatch_receipt", original_persist)
-    with _bindings((store, tuple(fresh_members), _clock)):
-        continued = transport.begin_quick_scan_send(
-            PROMPT + " after recovery",
-            SYSTEM,
-            model_requested="mimo-v2.6-flash",
-            provider_actual="mimo",
-            execution_attempt_id="22222222-2222-4222-8222-222222222222",
-            request_payload_sha256="a" * 64,
-        )
+    continued = transport.begin_quick_scan_send(
+        PROMPT + " after recovery",
+        SYSTEM,
+        model_requested="mimo-v2.6-flash",
+        provider_actual="mimo",
+        execution_attempt_id="22222222-2222-4222-8222-222222222222",
+        request_payload_sha256="a" * 64,
+        dispatch_context=_bindings((store, tuple(fresh_members), _clock)),
+    )
     assert continued.question_pack_id != observed["pack_id"]
     assert store.get_question_pack(continued.question_pack_id)["phase"] == "send_intent"
 
@@ -261,8 +261,11 @@ def test_known_unsent_preparation_failure_returns_original_scope_to_pending(
 
     if failure != "invalid_payload":
         monkeypatch.setattr(store, "prepare_question_pack", prepare)
-    with _bindings(pack), pytest.raises(Exception) as caught:
-        _begin(**({"request_payload_sha256": "bad"} if failure == "invalid_payload" else {}))
+    with pytest.raises(Exception) as caught:
+        _begin(
+            dispatch_context=_bindings(pack),
+            **({"request_payload_sha256": "bad"} if failure == "invalid_payload" else {}),
+        )
     assert all(store.get_item(wid)["status"] == "pending" for wid, _lease in members)
     assert caught.value.diagnostic["released_unsent"] is True
     assert release.call_count == len(members)  # One cleanup, never a second old-lease release.
@@ -385,8 +388,8 @@ def test_real_uncertain_outcome_is_never_released_or_reclassified(pack, monkeypa
         raise source
 
     monkeypatch.setattr(store, "mark_question_pack_send_intent", fail)
-    with _bindings(pack), pytest.raises(transport.QuickScanWorkPersistenceError) as caught:
-        _begin()
+    with pytest.raises(transport.QuickScanWorkPersistenceError) as caught:
+        _begin(dispatch_context=_bindings(pack))
     assert caught.value.__cause__ is source
     assert caught.value.diagnostic["released_unsent"] is False
     assert all(store.get_item(wid)["status"] == "leased" for wid, _ in members)

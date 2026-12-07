@@ -194,12 +194,13 @@ class TestLLM09RequestCacheIsolation:
 
     def test_llm09_durable_request_key_changes_with_cutoff_date_and_model(self, tmp_path):
         """持久请求键（REQ_）随截止日/模型变化，且不落正文。"""
-        from src.utils.quick_scan_work_store import QuickScanWorkStore
-        from src.utils.quick_scan_work_transport import (
-            begin_quick_scan_send,
-            bind_quick_scan_route,
-            bind_quick_scan_work,
+        from src.interfaces.dispatch_context import (
+            DispatchContext,
+            RouteBinding,
+            WorkBinding,
         )
+        from src.utils.quick_scan_work_store import QuickScanWorkStore
+        from src.utils.quick_scan_work_transport import begin_quick_scan_send
 
         def durable_key(sub: str, prompt: str, model: str = "fixture-model") -> str:
             store_root = tmp_path / sub
@@ -224,13 +225,13 @@ class TestLLM09RequestCacheIsolation:
             )
             lease = store.claim(item["work_item_id"], lease_seconds=30)
             assert lease is not None
-            with (
-                bind_quick_scan_work(store, item["work_item_id"], lease),
-                bind_quick_scan_route(
+            dispatch = DispatchContext(
+                work=WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease),
+                route=RouteBinding(
                     route_id="primary-route", provider="primary", model_requested=model
                 ),
-            ):
-                handle = begin_quick_scan_send(prompt, "system")
+            )
+            handle = begin_quick_scan_send(prompt, "system", dispatch_context=dispatch)
             assert handle is not None
             attempts = store.list_attempts(item["work_item_id"])
             return attempts[0]["request_cache_key"]

@@ -15,13 +15,13 @@ from tests.unit.test_llm_research_client import transport as transport
 def test_explicit_final_json_omits_function_controls_but_keeps_metering(tmp_path, transport):
     wire, sent = transport
     wire.payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, dispatch):
         result = ResearchChatSession(
             client(),
             system_prefix="Return strict answers JSON.",
             tools=[],
             response_channel="final_json",
-        ).step(user_context="synthetic")
+        ).step(user_context="synthetic", dispatch_context=dispatch)
     assert (
         len(sent) == 1 and "tools" not in sent[0]["json"] and "tool_choice" not in sent[0]["json"]
     )
@@ -39,9 +39,9 @@ def test_mode_mismatch_does_not_silently_change_old_default(tools, channel):
 def test_undeclared_provider_tool_in_final_json_cannot_become_carrier(tmp_path, transport):
     wire, sent = transport
     wire.payloads = [response(tools=True)]
-    with budget(tmp_path):
+    with budget(tmp_path) as (_store, dispatch):
         with pytest.raises(ResearchResponseValidationError):
             ResearchChatSession(
                 client(), system_prefix="strict JSON", tools=[], response_channel="final_json"
-            ).step(user_context="synthetic")
+            ).step(user_context="synthetic", dispatch_context=dispatch)
     assert len(sent) == 1 and "tools" not in sent[0]["json"]

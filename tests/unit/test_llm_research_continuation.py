@@ -22,11 +22,15 @@ def test_tool_turn_contains_new_pack_after_all_actual_tool_results(tmp_path, tra
     wire.payloads = [response(tools=True), response()]
     client = make_client()
     session = ResearchChatSession(client, system_prefix="Synthetic continuation test", tools=TOOLS)
-    with budget(tmp_path):
-        first = session.step(user_context="Requested question IDs: IQS_01,IQS_02,IQS_04")
+    with budget(tmp_path) as (_store, dispatch):
+        first = session.step(
+            user_context="Requested question IDs: IQS_01,IQS_02,IQS_04",
+            dispatch_context=dispatch,
+        )
         second = session.step(
             tool_results={"call_1": '{"committed":["IQS_01","IQS_02","IQS_04"]}'},
             continuation_context="Requested question IDs: IQS_05,IQS_06,IQS_07",
+            dispatch_context=dispatch,
         )
     messages = sent[1]["json"]["messages"]
     assert [m["role"] for m in messages[-2:]] == ["tool", "user"]
@@ -42,10 +46,12 @@ def test_continuation_context_rejects_invalid_value_before_any_new_post(tmp_path
     wire.payloads = [response(tools=True)]
     client = make_client()
     session = ResearchChatSession(client, system_prefix="Synthetic", tools=TOOLS)
-    with budget(tmp_path):
-        session.step(user_context="first pack")
+    with budget(tmp_path) as (_store, dispatch):
+        session.step(user_context="first pack", dispatch_context=dispatch)
         with pytest.raises(ValueError):
-            session.step(tool_results={"call_1": "{}"}, continuation_context=bad)
+            session.step(
+                tool_results={"call_1": "{}"}, continuation_context=bad, dispatch_context=dispatch
+            )
     assert len(sent) == 1
 
 
@@ -53,7 +59,7 @@ def test_continuation_context_rejects_invalid_value_before_any_new_post(tmp_path
 def test_continuation_requires_actual_pending_turn(tmp_path, transport, bad):
     wire, sent = transport
     session = ResearchChatSession(make_client(), system_prefix="Synthetic", tools=TOOLS)
-    with budget(tmp_path):
+    with budget(tmp_path) as (_store, dispatch):
         with pytest.raises(ValueError):
-            session.step(user_context="first", continuation_context=bad)
+            session.step(user_context="first", continuation_context=bad, dispatch_context=dispatch)
     assert sent == []

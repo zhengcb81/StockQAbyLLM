@@ -17,6 +17,7 @@ from typing import Any, Dict, Optional, Tuple, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from src.config.settings import DEFAULT_TIMEOUT, MAX_TOKENS, TEMPERATURE
+from src.interfaces.dispatch_context import DispatchContext
 from src.interfaces.model_resolution import (
     model_resolution_allowed,
     model_resolution_sha256,
@@ -1695,6 +1696,7 @@ class LLMClient:
         max_output_tokens: Optional[int] = None,
         json_mode: bool = False,
         research_final_json: bool = False,
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> LLMSearchResponse:
         """Call an allowlisted Responses web_search route and preserve its receipt."""
         validate_search_generation_controls(thinking_enabled, max_output_tokens)
@@ -1702,7 +1704,9 @@ class LLMClient:
             raise ValueError("research_final_json must be boolean")
         if type(json_mode) is not bool:
             raise ValueError("json_mode must be an explicit boolean")
-        prompt, system_prompt, external_mode = render_external_request(prompt, system_prompt)
+        prompt, system_prompt, external_mode = render_external_request(
+            prompt, system_prompt, dispatch_context=dispatch_context
+        )
         requested_model = self.model
         endpoint, provider, protocol = resolve_search_endpoint(
             self.base_url,
@@ -1751,12 +1755,14 @@ class LLMClient:
             thinking_enabled is not None
             or max_output_tokens is not None
             or json_mode
-            or quick_scan_request_identity_required()
+            or quick_scan_request_identity_required(dispatch_context)
         )
         send_generation_options = (
             {"request_payload_sha256": request_payload_sha256} if capture_request_identity else {}
         )
-        resolution = frozen_quick_scan_model_resolution(self.model_resolution)
+        resolution = frozen_quick_scan_model_resolution(
+            self.model_resolution, dispatch_context=dispatch_context
+        )
         attempt_id = str(uuid.uuid4())
         assert_controlled_generation_payload(data, provider=provider, protocol=protocol)
         work_attempt = begin_quick_scan_send(
@@ -1766,6 +1772,7 @@ class LLMClient:
             model_resolution=resolution,
             execution_attempt_id=attempt_id,
             provider_actual=provider,
+            dispatch_context=dispatch_context,
             **send_generation_options,
         )
         if work_attempt is not None:
@@ -1869,7 +1876,9 @@ class LLMClient:
                 "work_attempt_id": work_attempt.attempt_id,
                 "final_receipt": sanitize_transport_receipt(result.execution_metadata),
             }
-        attach_external_use_proof(work_attempt, result.execution_metadata)
+        attach_external_use_proof(
+            work_attempt, result.execution_metadata, dispatch_context=dispatch_context
+        )
         return result
 
 
@@ -1955,12 +1964,15 @@ class AsyncLLMClient:
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
         json_mode: bool = False,
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> LLMSearchResponse:
         """Async counterpart of the same allowlisted search adapter."""
         validate_search_generation_controls(thinking_enabled, max_output_tokens)
         if type(json_mode) is not bool:
             raise ValueError("json_mode must be an explicit boolean")
-        prompt, system_prompt, external_mode = render_external_request(prompt, system_prompt)
+        prompt, system_prompt, external_mode = render_external_request(
+            prompt, system_prompt, dispatch_context=dispatch_context
+        )
         requested_model = self.model
         endpoint, provider, protocol = resolve_search_endpoint(
             self.base_url,
@@ -2009,12 +2021,14 @@ class AsyncLLMClient:
             thinking_enabled is not None
             or max_output_tokens is not None
             or json_mode
-            or quick_scan_request_identity_required()
+            or quick_scan_request_identity_required(dispatch_context)
         )
         send_generation_options = (
             {"request_payload_sha256": request_payload_sha256} if capture_request_identity else {}
         )
-        resolution = frozen_quick_scan_model_resolution(self.model_resolution)
+        resolution = frozen_quick_scan_model_resolution(
+            self.model_resolution, dispatch_context=dispatch_context
+        )
         attempt_id = str(uuid.uuid4())
         assert_controlled_generation_payload(data, provider=provider, protocol=protocol)
         work_attempt = begin_quick_scan_send(
@@ -2024,6 +2038,7 @@ class AsyncLLMClient:
             model_resolution=resolution,
             execution_attempt_id=attempt_id,
             provider_actual=provider,
+            dispatch_context=dispatch_context,
             **send_generation_options,
         )
         if work_attempt is not None:
@@ -2115,7 +2130,9 @@ class AsyncLLMClient:
                 "work_attempt_id": work_attempt.attempt_id,
                 "final_receipt": sanitize_transport_receipt(result.execution_metadata),
             }
-        attach_external_use_proof(work_attempt, result.execution_metadata)
+        attach_external_use_proof(
+            work_attempt, result.execution_metadata, dispatch_context=dispatch_context
+        )
         return result
 
 

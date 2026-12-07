@@ -4,23 +4,27 @@ The SQL fixture deliberately tests store guards below owner registration. It
 does not claim public owner admission; that is tested by the owner adapter.
 """
 
+import dataclasses
 import json
 import sqlite3
 
 import pytest
 
+from src.interfaces.dispatch_context import WorkBinding
 from src.interfaces.model_resolution import model_resolution_sha256
 from src.providers.llm_research_client import ResearchChatSession
-from src.utils.quick_scan_research_session import _encode, _sha, bind, register
+from src.utils.quick_scan_research_session import (
+    _encode,
+    _sha,
+    build_session_binding,
+    register,
+)
 from src.utils.quick_scan_work_store import (
     LeaseFencedError,
     QuickScanWorkStore,
     WorkConflictError,
 )
-from src.utils.quick_scan_work_transport import (
-    QuickScanWorkPersistenceError,
-    bind_quick_scan_work,
-)
+from src.utils.quick_scan_work_transport import QuickScanWorkPersistenceError
 from tests.unit.test_llm_research_client import TOOLS, budget, client
 from tests.unit.test_llm_research_client import deny_network as deny_network
 from tests.unit.test_llm_research_client import response
@@ -60,18 +64,28 @@ def seed(store, member, *, cap=3):
 def test_actual_native_work_sdk_two_turns_and_zero_post_reopen(tmp_path, transport):
     wire, sent = transport
     wire.payloads = [response(tools=True), response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, base_ctx):
         member = _members(store, count=1)[0]
         sid = seed(store, member)
         session = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS)
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind(
-            store, member["work_item_id"], member["lease"], sid, intent_sha256="1" * 64
-        ):
-            first = session.step(user_context="first")
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind(
-            store, member["work_item_id"], member["lease"], sid, intent_sha256="2" * 64
-        ):
-            second = session.step(tool_results={first["tool_calls"][0]["id"]: "observed result"})
+        ctx1 = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+            research_session=build_session_binding(
+                store, member["work_item_id"], member["lease"], sid, intent_sha256="1" * 64
+            ),
+        )
+        first = session.step(user_context="first", dispatch_context=ctx1)
+        ctx2 = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+            research_session=build_session_binding(
+                store, member["work_item_id"], member["lease"], sid, intent_sha256="2" * 64
+            ),
+        )
+        second = session.step(
+            tool_results={first["tool_calls"][0]["id"]: "observed result"}, dispatch_context=ctx2
+        )
         attempts = store.list_attempts(member["work_item_id"])
         assert len(attempts) == 2 and all(a["phase"] == "response_available" for a in attempts)
         assert store.get_quick_scan_budget_status("research-test")["requests"] == 2
@@ -101,16 +115,19 @@ def test_actual_native_work_sdk_two_turns_and_zero_post_reopen(tmp_path, transpo
 def test_legacy_single_work_still_refuses_second_generation(tmp_path, transport):
     wire, sent = transport
     wire.payloads = [response(), response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, base_ctx):
         member = _members(store, count=1)[0]
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]):
+        ctx = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+        )
+        ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+            user_context="one", dispatch_context=ctx
+        )
+        with pytest.raises(QuickScanWorkPersistenceError):
             ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="one"
+                user_context="two", dispatch_context=ctx
             )
-            with pytest.raises(QuickScanWorkPersistenceError):
-                ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                    user_context="two"
-                )
     assert len(sent) == 1
 
 
@@ -121,15 +138,19 @@ def test_legacy_single_work_still_refuses_second_generation(tmp_path, transport)
 def test_registered_continuation_cannot_become_a_retry_bypass(tmp_path, transport, kind):
     wire, sent = transport
     wire.payloads = [response(), response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, base_ctx):
         member = _members(store, count=1)[0]
         sid = seed(store, member, cap=1 if kind == "cap" else 3)
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind(
-            store, member["work_item_id"], member["lease"], sid, intent_sha256="1" * 64
-        ):
-            ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="one"
-            )
+        ctx = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+            research_session=build_session_binding(
+                store, member["work_item_id"], member["lease"], sid, intent_sha256="1" * 64
+            ),
+        )
+        ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+            user_context="one", dispatch_context=ctx
+        )
         attempt = store.list_attempts(member["work_item_id"])[0]
         kwargs = dict(
             route_id="research",
@@ -188,7 +209,7 @@ def test_registration_refuses_boolean_owner_authority(tmp_path):
 def test_original_lease_expiry_fence_is_not_relaxed(tmp_path, transport):
     wire, sent = transport
     wire.payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, _ctx):
         member = _members(store, count=1)[0]
         sid = seed(store, member)
         store.now = lambda: 4_000_000_000
@@ -210,7 +231,7 @@ def test_original_lease_expiry_fence_is_not_relaxed(tmp_path, transport):
 def test_readonly_owner_preview_borrows_original_budget_snapshot(tmp_path):
     from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
 
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, _ctx):
         expected = store.get_quick_scan_budget_status("research-test")
         view = ReadOnlyWorkView(store.path)
         with view.inspection_transaction() as connection:
@@ -228,15 +249,19 @@ def test_original_intent_join_survives_os_restart_without_network(tmp_path, tran
 
     wire, sent = transport
     wire.payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, base_ctx):
         member = _members(store, count=1)[0]
         sid = seed(store, member)
-        with bind_quick_scan_work(store, member["work_item_id"], member["lease"]), bind(
-            store, member["work_item_id"], member["lease"], sid, intent_sha256="1" * 64
-        ):
-            result = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
-                user_context="one"
-            )
+        ctx = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+            research_session=build_session_binding(
+                store, member["work_item_id"], member["lease"], sid, intent_sha256="1" * 64
+            ),
+        )
+        result = ResearchChatSession(client(), system_prefix="stable", tools=TOOLS).step(
+            user_context="one", dispatch_context=ctx
+        )
     code = """import json,socket,sys
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_research_session import find_attempt_for_task_intent
@@ -279,7 +304,7 @@ def test_readonly_v22_remains_supported_without_migration(tmp_path):
     from src.utils.quick_scan_refresh_inspect import ReadOnlyWorkView
     from tests.c06_legacy_fixture import remove_c06_additions
 
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, _ctx):
         expected = store.get_quick_scan_budget_status("research-test")
     with sqlite3.connect(store.path) as connection:
         remove_c06_additions(connection, after_version=22)
@@ -297,18 +322,21 @@ def test_original_paid_turn_cannot_be_admitted_twice_without_session_workflow(tm
 
     wire, sent = transport
     wire.payloads = [response()]
-    with budget(tmp_path) as store:
+    with budget(tmp_path) as (store, base_ctx):
         member = _members(store, count=1)[0]
         sid = seed(store, member)
-        with (
-            bind_quick_scan_work(store, member["work_item_id"], member["lease"]),
-            bind(store, member["work_item_id"], member["lease"], sid, intent_sha256="1" * 64),
-        ):
-            first = ResearchChatSession(
-                client(),
-                system_prefix="stable",
-                tools=TOOLS,
-            ).step(user_context="one")
+        ctx = dataclasses.replace(
+            base_ctx,
+            work=WorkBinding(store, member["work_item_id"], member["lease"]),
+            research_session=build_session_binding(
+                store, member["work_item_id"], member["lease"], sid, intent_sha256="1" * 64
+            ),
+        )
+        first = ResearchChatSession(
+            client(),
+            system_prefix="stable",
+            tools=TOOLS,
+        ).step(user_context="one", dispatch_context=ctx)
     budget_before = store.get_quick_scan_budget_status("research-test")
     before = store.path.read_bytes()
     assert budget_before["requests"] == len(sent) == 1

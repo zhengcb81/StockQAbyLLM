@@ -208,15 +208,16 @@ PUBLIC_API_CONTRACTS = {
         },
     ),
     "src.utils.quick_scan_research_intent": (
-        "stockqa.utils-quick_scan_research_intent-module/1.2.0",
+        "stockqa.utils-quick_scan_research_intent-module/2.0.0",
         {
             "api_research_intent_encode",
             "api_research_intent_hash",
             "api_research_intent_ddl_v23",
-            "api_research_intent_bind",
+            "api_research_intent_build_binding",
             "api_research_intent_binding_from_row",
             "api_research_intent_get_response",
-            "api_research_intent_bind_native_send",
+            "api_research_intent_prepare_native_send",
+            "api_research_intent_record_native_send",
             "api_research_intent_anchor_original_receipt",
             "api_research_intent_endpoint_profile_id",
             "api_research_intent_is_endpoint_profile_id",
@@ -236,11 +237,11 @@ PUBLIC_API_CONTRACTS = {
         },
     ),
     "src.utils.quick_scan_research_session": (
-        "stockqa.quick-scan-research-session-module/1.0.0",
+        "stockqa.quick-scan-research-session-module/2.0.0",
         {
             "api_research_session_ddl_v23",
             "api_research_session_register",
-            "api_research_session_bind",
+            "api_research_session_build_binding",
             "api_research_session_active_id",
             "api_research_session_guard_turn",
             "api_research_session_attach_turn",
@@ -279,14 +280,16 @@ PUBLIC_API_CONTRACTS = {
         },
     ),
     "src.utils.quick_scan_work_transport": (
-        "stockqa.quick-scan-work-transport-module/1.2.0",
+        "stockqa.quick-scan-work-transport-module/2.0.0",
         {
-            "current_quick_scan_budget_binding",
-            "current_quick_scan_work_binding",
-            "current_quick_scan_question_pack_binding",
-            "current_quick_scan_owner_refresh_guard",
+            "OwnerRefreshScope",
+            "build_external_question_context_binding",
+            "build_owner_refresh_scope",
+            "capture_owner_refresh_scope",
+            "configure_budget_binding",
             "project_quick_scan_search",
             "project_question_pack_transport",
+            "validate_owner_refresh_guard",
         },
     ),
     "src.utils.quick_scan_refresh_inspect": (
@@ -705,16 +708,23 @@ def test_research_channel_capabilities_are_a_versioned_provider_export():
 
 
 def test_transport_public_context_accessors_never_export_mutable_contextvars():
+    import contextvars
+
     expected = {
-        "current_quick_scan_work_binding",
-        "current_quick_scan_question_pack_binding",
-        "current_quick_scan_owner_refresh_guard",
+        "configure_budget_binding",
+        "build_external_question_context_binding",
+        "validate_owner_refresh_guard",
+        "build_owner_refresh_scope",
+        "capture_owner_refresh_scope",
+        "project_quick_scan_search",
+        "project_question_pack_transport",
     }
     assert expected <= transport.MODULE_API_EXPORTS
     assert not {
         name for name in transport.MODULE_API_EXPORTS if name.startswith("api_work_transport_")
     }
     for name in expected:
-        getter = getattr(transport, name)
-        assert callable(getter)
-        assert not hasattr(getter, "set") and not hasattr(getter, "reset")
+        member = getattr(transport, name)
+        assert callable(member)
+        assert not hasattr(member, "set") and not hasattr(member, "reset")
+    assert not any(isinstance(value, contextvars.ContextVar) for value in vars(transport).values())

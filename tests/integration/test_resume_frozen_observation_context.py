@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from src.core.qa_engine import QAEngine
-from src.providers.base_llm_provider import standard_answer_transport
+from src.interfaces.dispatch_context import DispatchContext, PromptPolicyContext
 from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_owner_refresh_api import adapt_owner_refresh
 from src.utils.quick_scan_result_outbox import canonical_sha256
@@ -89,23 +89,27 @@ def prepared_unsent(tmp_path, monkeypatch, old_count=2):
 
 def execute(values, selected=None):
     store, provider, lifecycle, questions, session, policy, *_ = values
-    with standard_answer_transport(True), transport.bind_quick_scan_budget(
-        store,
-        policy,
-        cost_resolver=lambda _: {
-            "actual_cost": 0.03,
-            "pricing_ref": "fixture-price",
-            "source_ref": "synthetic-rate",
-        },
-    ):
-        return QAEngine(
-            provider, progress_reporter=Mock(), work_item_lifecycle=lifecycle
-        ).process_questions(
-            questions[:2] if selected is None else selected,
-            question_pack_size=2,
-            thinking_enabled=True,
-            max_output_tokens=32768,
-        )
+    dispatch = DispatchContext(
+        prompt=PromptPolicyContext(complete_standard_transport=True),
+        budget=transport.configure_budget_binding(
+            store,
+            policy,
+            cost_resolver=lambda _: {
+                "actual_cost": 0.03,
+                "pricing_ref": "fixture-price",
+                "source_ref": "synthetic-rate",
+            },
+        ),
+    )
+    return QAEngine(
+        provider, progress_reporter=Mock(), work_item_lifecycle=lifecycle
+    ).process_questions(
+        questions[:2] if selected is None else selected,
+        question_pack_size=2,
+        thinking_enabled=True,
+        max_output_tokens=32768,
+        dispatch_context=dispatch,
+    )
 
 
 def test_original_unsent_context_resumes_under_new_run_and_seals_without_rewriting(

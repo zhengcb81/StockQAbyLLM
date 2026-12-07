@@ -410,11 +410,11 @@ def test_research_output_schema_keeps_the_native_step_and_versioned_owner_export
     )
 
     assert quick_scan_research_session.MODULE_API_PROTOCOL == (
-        "stockqa.quick-scan-research-session-module/1.0.0"
+        "stockqa.quick-scan-research-session-module/2.0.0"
     )
     assert "api_research_session_ddl_v23" in quick_scan_research_session.MODULE_API_EXPORTS
     assert quick_scan_research_intent.MODULE_API_PROTOCOL == (
-        "stockqa.utils-quick_scan_research_intent-module/1.2.0"
+        "stockqa.utils-quick_scan_research_intent-module/2.0.0"
     )
     assert "api_research_intent_ddl_v23" in quick_scan_research_intent.MODULE_API_EXPORTS
     assert {

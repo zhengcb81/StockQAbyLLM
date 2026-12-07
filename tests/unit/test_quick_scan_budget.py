@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding
 from src.providers.llm_client import AsyncLLMClient, LLMClient
 from src.utils.quick_scan_work_store import (
     SCHEMA_VERSION,
@@ -18,8 +19,7 @@ from src.utils.quick_scan_work_store import (
 )
 from src.utils.quick_scan_work_transport import (
     QuickScanBudgetDeferredError,
-    bind_quick_scan_budget,
-    bind_quick_scan_route,
+    configure_budget_binding,
 )
 
 
@@ -541,15 +541,17 @@ def test_budget_denial_happens_before_sync_http_post(tmp_path, monkeypatch):
         provider_name="openai",
     )
 
-    with bind_quick_scan_budget(store, policy):
-        with bind_quick_scan_route(
+    dispatch = DispatchContext(
+        budget=configure_budget_binding(store, policy),
+        route=RouteBinding(
             route_id="route-a1",
             provider="provider-a1",
             model_requested="fixture-a",
             quota_group="A",
-        ):
-            with pytest.raises(QuickScanBudgetDeferredError, match="budget_cost_limit"):
-                client.send_search_request("budget denied before send")
+        ),
+    )
+    with pytest.raises(QuickScanBudgetDeferredError, match="budget_cost_limit"):
+        client.send_search_request("budget denied before send", dispatch_context=dispatch)
 
     session.post.assert_not_called()
 
@@ -602,24 +604,26 @@ def test_search_clients_settle_and_persist_the_same_durable_budget_ledger(
     )
 
     async def dispatch():
-        with bind_quick_scan_budget(
-            store,
-            policy,
-            cost_resolver=lambda _receipt: {
-                "actual_cost": 0.75,
-                "pricing_ref": "fixture-price-v1",
-                "source_ref": "async-provider-usage-fixture",
-            },
-        ):
-            with bind_quick_scan_route(
+        ctx = DispatchContext(
+            budget=configure_budget_binding(
+                store,
+                policy,
+                cost_resolver=lambda _receipt: {
+                    "actual_cost": 0.75,
+                    "pricing_ref": "fixture-price-v1",
+                    "source_ref": "async-provider-usage-fixture",
+                },
+            ),
+            route=RouteBinding(
                 route_id="route-a1",
                 provider="provider-a1",
                 model_requested="fixture-a",
                 quota_group="A",
-            ):
-                if is_async:
-                    return await client.send_search_request_async("fixture question")
-                return client.send_search_request("fixture question")
+            ),
+        )
+        if is_async:
+            return await client.send_search_request_async("fixture question", dispatch_context=ctx)
+        return client.send_search_request("fixture question", dispatch_context=ctx)
 
     result = asyncio.run(dispatch())
     status = store.get_quick_scan_budget_status(policy["policy_id"])

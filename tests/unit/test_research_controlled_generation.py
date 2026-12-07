@@ -1,10 +1,15 @@
 """Native SQLite comparison grants; synthetic fixtures, no HTTP or owner gold."""
 
 import copy
-from contextlib import ExitStack
 
 import pytest
 
+from src.interfaces.dispatch_context import (
+    DispatchContext,
+    QuestionPackBinding,
+    RouteBinding,
+    WorkBinding,
+)
 from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_work_control import project_owner_control
 from tests.unit import test_quick_scan_known_outcome as original
@@ -93,30 +98,33 @@ def test_registered_deepseek_chat_payload_is_accepted_without_writing_or_dispatc
     tmp_path, monkeypatch, pack_size
 ):
     store, item, lease, policy = material(tmp_path, monkeypatch, pack_size)
-    with ExitStack() as scope:
-        scope.enter_context(
-            transport.bind_quick_scan_work(store, item["work_item_id"], lease)
+    _dispatch = DispatchContext(
+        work=(
+            WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease)
             if pack_size == 1
-            else transport.bind_quick_scan_question_pack(store, ((item["work_item_id"], lease),))
-        )
-        scope.enter_context(
-            transport.bind_owner_refresh_guard(
-                approved_owner_refresh_port(store=store, work_item_ids=(item["work_item_id"],))
-            )
-        )
-        scope.enter_context(
-            transport.bind_quick_scan_route(
-                route_id="research-target", provider="deepseek", model_requested="deepseek-flash"
-            )
-        )
-        scope.enter_context(transport.bind_quick_scan_budget(store, policy))
-        before = store.path.read_bytes()
-        transport.assert_controlled_generation_payload(
-            dict(model="deepseek-flash", thinking={"type": "enabled"}, max_tokens=16384),
-            provider="deepseek",
-            protocol="deepseek_chat_completions",
-        )
-        assert store.path.read_bytes() == before and store.list_attempts(item["work_item_id"]) == []
+            else None
+        ),
+        question_pack=(
+            QuestionPackBinding(store=store, members=((item["work_item_id"], lease),))
+            if pack_size != 1
+            else None
+        ),
+        owner_refresh=approved_owner_refresh_port(
+            store=store, work_item_ids=(item["work_item_id"],)
+        ),
+        route=RouteBinding(
+            route_id="research-target", provider="deepseek", model_requested="deepseek-flash"
+        ),
+        budget=transport.configure_budget_binding(store, policy),
+    )
+    assert _dispatch.route is not None
+    before = store.path.read_bytes()
+    transport.assert_controlled_generation_payload(
+        dict(model="deepseek-flash", thinking={"type": "enabled"}, max_tokens=16384),
+        provider="deepseek",
+        protocol="deepseek_chat_completions",
+    )
+    assert store.path.read_bytes() == before and store.list_attempts(item["work_item_id"]) == []
 
 
 @pytest.mark.parametrize(
@@ -166,30 +174,31 @@ def test_chat_support_never_weakens_existing_native_controls(tmp_path, monkeypat
         route_id = "another-route"
     elif fault == "protocol":
         protocol = "unverified_chat"
-    with ExitStack() as scope:
-        scope.enter_context(
-            transport.bind_quick_scan_question_pack(store, ((item["work_item_id"], lease),))
-        )
-        if fault != "guard":
-            scope.enter_context(
-                transport.bind_owner_refresh_guard(
-                    approved_owner_refresh_port(store=store, work_item_ids=(item["work_item_id"],))
-                )
+    _dispatch = DispatchContext(
+        question_pack=QuestionPackBinding(store=store, members=((item["work_item_id"], lease),)),
+        owner_refresh=(
+            None
+            if fault == "guard"
+            else approved_owner_refresh_port(store=store, work_item_ids=(item["work_item_id"],))
+        ),
+        route=(
+            None
+            if fault == "route_missing"
+            else RouteBinding(
+                route_id=route_id, provider="deepseek", model_requested="deepseek-flash"
             )
-        if fault != "route_missing":
-            scope.enter_context(
-                transport.bind_quick_scan_route(
-                    route_id=route_id, provider="deepseek", model_requested="deepseek-flash"
-                )
-            )
-        if fault != "budget_missing":
-            scope.enter_context(transport.bind_quick_scan_budget(store, policy))
-        before = store.path.read_bytes()
-        # SQA-G06: per-POST route/model/thinking/token locks are removed so failover and
-        # dynamic controls proceed; non-dict payloads / non-str provider/protocol fail closed.
-        transport.assert_controlled_generation_payload(body, provider=provider, protocol=protocol)
-        with pytest.raises(
-            transport.QuickScanWorkPersistenceError, match="controlled_generation_payload_invalid"
-        ):
-            transport.assert_controlled_generation_payload(body, provider=None, protocol=protocol)
-        assert store.path.read_bytes() == before and store.list_attempts(item["work_item_id"]) == []
+        ),
+        budget=(
+            None if fault == "budget_missing" else transport.configure_budget_binding(store, policy)
+        ),
+    )
+    assert _dispatch.question_pack is not None
+    before = store.path.read_bytes()
+    # SQA-G06: per-POST route/model/thinking/token locks are removed so failover and
+    # dynamic controls proceed; non-dict payloads / non-str provider/protocol fail closed.
+    transport.assert_controlled_generation_payload(body, provider=provider, protocol=protocol)
+    with pytest.raises(
+        transport.QuickScanWorkPersistenceError, match="controlled_generation_payload_invalid"
+    ):
+        transport.assert_controlled_generation_payload(body, provider=None, protocol=protocol)
+    assert store.path.read_bytes() == before and store.list_attempts(item["work_item_id"]) == []

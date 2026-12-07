@@ -235,6 +235,7 @@ def mark(
     budget_policy,
     budget_route,
     company_request_scope=None,
+    owner_refresh=None,
     repo: QuestionPackStoragePort | None = None,
 ):
     storage = question_pack_storage() if repo is None else repo
@@ -256,6 +257,7 @@ def mark(
             budget_policy,
             budget_attempt_id=budget_id,
             company_request_scope=company_request_scope,
+            owner_refresh=owner_refresh,
             **budget_route,
             model_resolution=pack["model_resolution"],
         )

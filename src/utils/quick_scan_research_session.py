@@ -7,9 +7,9 @@ Only a validated, durable visible response may precede a continuation.
 
 from __future__ import annotations
 
-import contextvars
-from contextlib import contextmanager
+from typing import Optional
 
+from src.interfaces.dispatch_context import ResearchSessionBinding
 from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
 from src.storage.research_session_repo import (
     encode_registration,
@@ -31,10 +31,6 @@ from src.storage.work_schema_research import (
 
 _encode = encode_registration
 _sha = registration_sha256
-
-_ACTIVE: contextvars.ContextVar[tuple | None] = contextvars.ContextVar(
-    "native_research_session", default=None
-)
 
 
 def register(
@@ -88,32 +84,35 @@ def register(
     return session_id
 
 
-@contextmanager
-def bind(store, work_item_id, lease, session_id, *, intent_sha256):
-    """Bind only this native work; never applies to budget-only or pack sends."""
-    if _ACTIVE.get() is not None:
-        _fail("nested_binding")
+def build_session_binding(
+    store, work_item_id, lease, session_id, *, intent_sha256
+) -> ResearchSessionBinding:
+    """Build an immutable ResearchSessionBinding for one native work turn."""
     _sha256(intent_sha256, "research intent hash")
-    value = (store, work_item_id, lease, session_id, intent_sha256)
-    token = _ACTIVE.set(value)
-    try:
-        yield
-    finally:
-        _ACTIVE.reset(token)
+    return ResearchSessionBinding(
+        store=store,
+        work_item_id=work_item_id,
+        lease=lease,
+        session_id=session_id,
+        intent_sha256=intent_sha256,
+    )
 
 
-def active_id(store, work_item_id, lease):
-    value = _ACTIVE.get()
-    if value is None:
+def active_id(
+    store,
+    work_item_id,
+    lease,
+    session: Optional[ResearchSessionBinding] = None,
+) -> Optional[str]:
+    if session is None:
         return None
-    if value[:3] != (store, work_item_id, lease):
+    if (session.store, session.work_item_id, session.lease) != (store, work_item_id, lease):
         _fail("active_work_mismatch")
-    return value[3]
+    return session.session_id
 
 
-def active_intent_sha256():
-    value = _ACTIVE.get()
-    return None if value is None else value[4]
+def active_intent_sha256(session: Optional[ResearchSessionBinding] = None) -> Optional[str]:
+    return None if session is None else session.intent_sha256
 
 
 def guard_turn(store, connection, item, lease, previous, **options):
@@ -135,10 +134,10 @@ def find_attempt_for_task_intent(store, work_item_id, task_sha256, intent_sha256
 
 # Versioned schema-owner export. Peer modules compose this DDL through the
 # declared contract rather than reaching into an unversioned implementation name.
-MODULE_API_PROTOCOL = "stockqa.quick-scan-research-session-module/1.0.0"
+MODULE_API_PROTOCOL = "stockqa.quick-scan-research-session-module/2.0.0"
 api_research_session_ddl_v23 = DDL_RESEARCH_SESSION
 api_research_session_register = register
-api_research_session_bind = bind
+api_research_session_build_binding = build_session_binding
 api_research_session_active_id = active_id
 api_research_session_guard_turn = guard_turn
 api_research_session_attach_turn = attach_turn
@@ -152,7 +151,7 @@ MODULE_API_EXPORTS = frozenset(
     {
         "api_research_session_ddl_v23",
         "api_research_session_register",
-        "api_research_session_bind",
+        "api_research_session_build_binding",
         "api_research_session_active_id",
         "api_research_session_guard_turn",
         "api_research_session_attach_turn",

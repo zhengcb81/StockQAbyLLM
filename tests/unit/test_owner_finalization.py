@@ -205,9 +205,11 @@ def _scope_lifecycle(native, *, owner=None, budget=True):
 
 
 def test_research_scope_keeps_native_budget_guard_and_default_q09_reservation(native):
+    import dataclasses
+
     from src.utils.quick_scan_work_transport import (
         QuickScanWorkPersistenceError,
-        bind_quick_scan_budget,
+        configure_budget_binding,
         own_reservation_held,
         require_budgeted_research_send,
     )
@@ -220,16 +222,16 @@ def test_research_scope_keeps_native_budget_guard_and_default_q09_reservation(na
 
     owner = approved_owner_refresh_session(store=mapper.store)
     lifecycle, handle, policy = _scope_lifecycle(native, owner=owner)
-    with lifecycle.dispatch_context(handle):
-        assert own_reservation_held() is True
-    assert own_reservation_held() is False
-    with lifecycle.dispatch_context(handle, research_budget_managed=True):
-        assert own_reservation_held() is False
+    with lifecycle.dispatch_context(handle) as ctx:
+        assert own_reservation_held(ctx) is True
+    assert own_reservation_held(None) is False
+    with lifecycle.dispatch_context(handle, research_budget_managed=True) as ctx:
+        assert own_reservation_held(ctx) is False
         with pytest.raises(QuickScanWorkPersistenceError, match="durable_budget_binding"):
-            require_budgeted_research_send()
-        with bind_quick_scan_budget(mapper.store, policy):
-            require_budgeted_research_send()
-    assert own_reservation_held() is False
+            require_budgeted_research_send(ctx)
+        budgeted = dataclasses.replace(ctx, budget=configure_budget_binding(mapper.store, policy))
+        require_budgeted_research_send(budgeted)
+    assert own_reservation_held(None) is False
     assert len(mapper.store.list_attempts(native[1]["work_item_id"])) == 1
 
 
@@ -364,10 +366,10 @@ def test_paid_mode_mapping_projection_restores_and_reseals_original_answer(nativ
 
 
 def test_nested_work_cannot_inherit_another_leases_native_budget_authority(native):
-    from src.utils.quick_scan_work_transport import (
-        bind_quick_scan_work,
-        own_reservation_held,
-    )
+    import dataclasses
+
+    from src.interfaces.dispatch_context import WorkBinding
+    from src.utils.quick_scan_work_transport import own_reservation_held
     from tests.unit.owner_refresh_port_test_support import (
         approved_owner_refresh_session,
     )
@@ -378,10 +380,12 @@ def test_nested_work_cannot_inherit_another_leases_native_budget_authority(nativ
         native, owner=approved_owner_refresh_session(store=store)
     )
     second, second_lease, _ = _new_work(store, "NESTED")
-    assert not own_reservation_held()
-    with lifecycle.dispatch_context(claimed):
-        assert own_reservation_held()
-        with bind_quick_scan_work(store, second, second_lease):
-            assert not own_reservation_held()
-        assert own_reservation_held()
-    assert not own_reservation_held()
+    assert not own_reservation_held(None)
+    with lifecycle.dispatch_context(claimed) as outer:
+        assert own_reservation_held(outer)
+        inner = dataclasses.replace(
+            outer, work=WorkBinding(store=store, work_item_id=second, lease=second_lease)
+        )
+        assert not own_reservation_held(inner)
+        assert own_reservation_held(outer)
+    assert not own_reservation_held(None)

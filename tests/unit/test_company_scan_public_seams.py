@@ -140,8 +140,10 @@ def test_external_final_json_uses_original_budgeted_chat_transport(tmp_path, mon
         response_channel="final_json",
         max_output_tokens=32768,
     )
-    with budget(tmp_path):
-        result = session.step(user_context="original external short context")
+    with budget(tmp_path) as (_store, dispatch):
+        result = session.step(
+            user_context="original external short context", dispatch_context=dispatch
+        )
     assert len(sent) == 1
     assert sent[0]["max_tokens"] == 32768 and sent[0]["thinking"] == {"type": "enabled"}
     assert "tools" not in sent[0] and result["content"] == '{"answer":42}'

@@ -11,6 +11,7 @@ import pytest
 import requests
 
 from src.core.models import Question
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
 from src.providers.llm_provider import LLMProvider
 from src.utils.quick_scan_work_store import (
     QuickScanWorkStore,
@@ -20,8 +21,6 @@ from src.utils.quick_scan_work_transport import (
     QuickScanSendAttempt,
     QuickScanWorkPersistenceError,
     QuickScanWorkUncertainError,
-    bind_quick_scan_route,
-    bind_quick_scan_work,
 )
 
 
@@ -159,8 +158,13 @@ def test_q10_sync_repair_records_two_attempts_and_final_http_identity(tmp_path, 
     route = {"route_id": "openai-route", "provider": "openai", "model_requested": "model-a"}
     if alias:
         route["model_resolution"] = resolution
-    with bind_quick_scan_work(store, work_id, lease), bind_quick_scan_route(**route):
-        results = provider.search_question(Question("Synthetic question", question_id="CORE_01"))
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        route=RouteBinding(**route),
+    )
+    results = provider.search_question(
+        Question("Synthetic question", question_id="CORE_01"), dispatch_context=dispatch
+    )
     assert results[0].status == "scored"
     assert results[0].score == 8
     assert session.post.call_count == 2
@@ -191,11 +195,14 @@ def test_q10_sync_repair_uncertain_outcome_propagates_without_third_post(tmp_pat
     session = _q10_sync_http(
         monkeypatch, [_q10_sync_response("initial"), requests.Timeout("synthetic uncertain repair")]
     )
-    with bind_quick_scan_work(store, work_id, lease), bind_quick_scan_route(
-        route_id="openai-route", provider="openai", model_requested="model-a"
-    ):
-        with pytest.raises(QuickScanWorkUncertainError):
-            provider.search_question(Question("Synthetic question", question_id="CORE_01"))
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        route=RouteBinding(route_id="openai-route", provider="openai", model_requested="model-a"),
+    )
+    with pytest.raises(QuickScanWorkUncertainError):
+        provider.search_question(
+            Question("Synthetic question", question_id="CORE_01"), dispatch_context=dispatch
+        )
     assert session.post.call_count == 2
     attempts = store.list_attempts(work_id)
     assert len(attempts) == 2
@@ -221,11 +228,14 @@ def test_q10_sync_repair_persistence_error_propagates_without_retry_or_success(
         return original(attempt, **kwargs)
 
     monkeypatch.setattr(QuickScanSendAttempt, "record_response", record_response)
-    with bind_quick_scan_work(store, work_id, lease), bind_quick_scan_route(
-        route_id="openai-route", provider="openai", model_requested="model-a"
-    ):
-        with pytest.raises(QuickScanWorkPersistenceError, match="synthetic repair"):
-            provider.search_question(Question("Synthetic question", question_id="CORE_01"))
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        route=RouteBinding(route_id="openai-route", provider="openai", model_requested="model-a"),
+    )
+    with pytest.raises(QuickScanWorkPersistenceError, match="synthetic repair"):
+        provider.search_question(
+            Question("Synthetic question", question_id="CORE_01"), dispatch_context=dispatch
+        )
     assert session.post.call_count == 2
     assert len(set(written)) == 2
     assert len(store.list_attempts(work_id)) == 2
@@ -750,8 +760,10 @@ def _diagnostic_pack_provider(tmp_path, monkeypatch, *, verified=True):
 
     config, metadata, trusted = _final_diagnostic_fixture(tmp_path)
     metadata.update(response_status="completed" if verified else "length", work_transport={})
-    monkeypatch.setattr(transport, "assert_question_pack_binding", lambda *args: None)
-    monkeypatch.setattr(transport, "project_question_pack_transport", lambda *args: trusted)
+    monkeypatch.setattr(transport, "assert_question_pack_binding", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        transport, "project_question_pack_transport", lambda *args, **kwargs: trusted
+    )
     provider = object.__new__(LLMProvider)
     provider.api_key = "fixture-only"
     provider.require_search = True

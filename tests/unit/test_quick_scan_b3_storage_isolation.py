@@ -200,17 +200,18 @@ pack.guard_individual(None, _StoreScope(), "ATT_1", repo=_GuardRepo())
 intent_hash = "a" * 64
 lease = imported["src.utils.quick_scan_work_store"].Lease("tok-1", 1)
 store_sentinel = object()
-with session.bind(store_sentinel, "WORK_1", lease, "RSESSION_1", intent_sha256=intent_hash):
-    assert session.active_id(store_sentinel, "WORK_1", lease) == "RSESSION_1"
-    assert session.active_intent_sha256() == intent_hash
-    try:
-        with session.bind(store_sentinel, "WORK_1", lease, "RSESSION_2", intent_sha256=intent_hash):
-            pass
-    except AssertionError as error:
-        assert "src.storage.research_session_repo.reject_session" in str(error)
-    else:
-        raise SystemExit("nested research session binding was accepted")
-assert session.active_id(store_sentinel, "WORK_1", lease) is None
+binding = session.build_session_binding(
+    store_sentinel, "WORK_1", lease, "RSESSION_1", intent_sha256=intent_hash
+)
+assert session.active_id(store_sentinel, "WORK_1", lease, binding) == "RSESSION_1"
+assert session.active_intent_sha256(binding) == intent_hash
+try:
+    session.active_id(store_sentinel, "WORK_2", lease, binding)
+except AssertionError as error:
+    assert "src.storage.research_session_repo.reject_session" in str(error)
+else:
+    raise SystemExit("mismatched research session binding was accepted")
+assert session.active_id(store_sentinel, "WORK_1", lease, None) is None
 
 # 5. Business rule: admission path layout is pure deterministic hashing.
 paths = admission.execution_input_paths(Path("inputs"), {"entity_id": "ENT_1"})

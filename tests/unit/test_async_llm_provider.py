@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from src.core.models import Question
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
 from src.providers.async_llm_provider import AsyncLLMProvider
 from src.providers.llm_client import LLMTransportAttemptError
 from src.utils.quick_scan_work_store import (
@@ -20,8 +21,6 @@ from src.utils.quick_scan_work_transport import (
     QuickScanSendAttempt,
     QuickScanWorkPersistenceError,
     QuickScanWorkUncertainError,
-    bind_quick_scan_route,
-    bind_quick_scan_work,
 )
 from tests.unit.test_execution_feedback_intake import PYTHON, _offline_env
 
@@ -289,10 +288,15 @@ def test_async_format_repair_records_two_attempts_and_only_final_http_identity(
     route = {"route_id": "openai-route", "provider": "openai", "model_requested": "model-a"}
     if alias:
         route["model_resolution"] = resolution
-    with bind_quick_scan_work(store, work_id, lease), bind_quick_scan_route(**route):
-        results = asyncio.run(
-            provider.search_question_async(Question("Synthetic question", question_id="CORE_01"))
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        route=RouteBinding(**route),
+    )
+    results = asyncio.run(
+        provider.search_question_async(
+            Question("Synthetic question", question_id="CORE_01"), dispatch_context=dispatch
         )
+    )
     assert results[0].status == "scored"
     assert results[0].score == 8
     assert session.post.await_count == 2
@@ -323,15 +327,16 @@ def test_async_repair_uncertain_outcome_propagates_without_third_post(tmp_path, 
     session = _install_http(
         monkeypatch, [_response("initial"), httpx.ReadTimeout("synthetic uncertain repair")]
     )
-    with bind_quick_scan_work(store, work_id, lease), bind_quick_scan_route(
-        route_id="openai-route", provider="openai", model_requested="model-a"
-    ):
-        with pytest.raises(QuickScanWorkUncertainError):
-            asyncio.run(
-                provider.search_question_async(
-                    Question("Synthetic question", question_id="CORE_01")
-                )
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        route=RouteBinding(route_id="openai-route", provider="openai", model_requested="model-a"),
+    )
+    with pytest.raises(QuickScanWorkUncertainError):
+        asyncio.run(
+            provider.search_question_async(
+                Question("Synthetic question", question_id="CORE_01"), dispatch_context=dispatch
             )
+        )
     assert session.post.await_count == 2
     attempts = store.list_attempts(work_id)
     assert len(attempts) == 2
@@ -353,15 +358,16 @@ def test_async_repair_persistence_error_propagates_without_retry_or_success(tmp_
         return original(attempt, **kwargs)
 
     monkeypatch.setattr(QuickScanSendAttempt, "record_response", record_response)
-    with bind_quick_scan_work(store, work_id, lease), bind_quick_scan_route(
-        route_id="openai-route", provider="openai", model_requested="model-a"
-    ):
-        with pytest.raises(QuickScanWorkPersistenceError, match="synthetic repair"):
-            asyncio.run(
-                provider.search_question_async(
-                    Question("Synthetic question", question_id="CORE_01")
-                )
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=lease),
+        route=RouteBinding(route_id="openai-route", provider="openai", model_requested="model-a"),
+    )
+    with pytest.raises(QuickScanWorkPersistenceError, match="synthetic repair"):
+        asyncio.run(
+            provider.search_question_async(
+                Question("Synthetic question", question_id="CORE_01"), dispatch_context=dispatch
             )
+        )
     assert session.post.await_count == 2
     assert len(set(written)) == 2
     assert len(store.list_attempts(work_id)) == 2
@@ -377,7 +383,7 @@ def test_sync_provider_owns_closes_loop_and_preserves_callers_loop(monkeypatch):
     observed = []
     cancelled = []
 
-    async def search(_):
+    async def search(_, **_kwargs):
         loop = asyncio.get_running_loop()
         observed.append(loop)
 

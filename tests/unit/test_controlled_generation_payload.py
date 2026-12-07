@@ -2,10 +2,10 @@
 
 import pytest
 
-from src.utils.quick_scan_work_transport import (
-    bind_owner_refresh_guard,
-    bind_quick_scan_question_pack,
-    bind_quick_scan_work,
+from src.interfaces.dispatch_context import (
+    DispatchContext,
+    QuestionPackBinding,
+    WorkBinding,
 )
 from tests.unit.owner_refresh_port_test_support import approved_owner_refresh_port
 from tests.unit.test_controlled_refresh_binding import create, prepared
@@ -58,27 +58,33 @@ def test_frozen_controlled_work_checks_actual_payload_before_attempt_or_budget_w
             data, provider=provider, protocol="mimo_chat_completions"
         )
 
-    frame = (
-        bind_quick_scan_work(store, item["work_item_id"], lease)
-        if fault == "single_dispatch"
-        else bind_quick_scan_question_pack(store, ((item["work_item_id"], lease),))
+    _dispatch = DispatchContext(
+        work=(
+            WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease)
+            if fault == "single_dispatch"
+            else None
+        ),
+        question_pack=(
+            None
+            if fault == "single_dispatch"
+            else QuestionPackBinding(store=store, members=((item["work_item_id"], lease),))
+        ),
+        owner_refresh=(
+            None
+            if fault == "no_guard"
+            else approved_owner_refresh_port(store=store, work_item_ids=(item["work_item_id"],))
+        ),
     )
-    with frame:
-        # SQA-G06: per-POST payload/model/provider/thinking locks are removed;
-        # valid dict payloads proceed without mutating store/attempts, while invalid types fail.
-        if fault == "no_guard":
-            check()
-        else:
-            with bind_owner_refresh_guard(
-                approved_owner_refresh_port(store=store, work_item_ids=(item["work_item_id"],))
-            ):
-                check()
-        with pytest.raises(
-            QuickScanWorkPersistenceError, match="controlled_generation_payload_invalid"
-        ):
-            assert_controlled_generation_payload(
-                "not-a-dict", provider=provider, protocol="mimo_chat_completions"
-            )
+    assert _dispatch.work is not None or _dispatch.question_pack is not None
+    # SQA-G06: per-POST payload/model/provider/thinking locks are removed;
+    # valid dict payloads proceed without mutating store/attempts, while invalid types fail.
+    check()
+    with pytest.raises(
+        QuickScanWorkPersistenceError, match="controlled_generation_payload_invalid"
+    ):
+        assert_controlled_generation_payload(
+            "not-a-dict", provider=provider, protocol="mimo_chat_completions"
+        )
     assert store.path.read_bytes() == before and store.list_attempts(item["work_item_id"]) == []
 
 

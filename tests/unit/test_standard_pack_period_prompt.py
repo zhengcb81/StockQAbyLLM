@@ -6,11 +6,11 @@ from unittest.mock import Mock
 import pytest
 
 from src.core.models import Question
+from src.interfaces.dispatch_context import DispatchContext, PromptPolicyContext
 from src.providers import llm_provider as module
-from src.providers.base_llm_provider import BaseLLMProvider, standard_answer_transport
+from src.providers.base_llm_provider import BaseLLMProvider
 from src.providers.llm_client import SearchCapabilityUnavailable
 from src.providers.llm_provider import LLMProvider
-from src.utils import quick_scan_work_transport as transport
 
 
 @pytest.fixture(autouse=True)
@@ -31,10 +31,13 @@ def subject():
     return value, questions
 
 
+def _std(enabled: bool = True) -> DispatchContext:
+    return DispatchContext(prompt=PromptPolicyContext(complete_standard_transport=enabled))
+
+
 def test_full_standard_pack_defines_evidence_period_and_forward_metric_window(subject):
     provider, questions = subject
-    with standard_answer_transport(True):
-        prompt = provider._build_prompt("", question_pack=questions)
+    prompt = provider._build_prompt("", question_pack=questions, dispatch_context=_std(True))
     for rule in (
         "Top-level period_start/period_end describe the evidence or financial coverage period",
         "confirmable on or before the information cutoff",
@@ -55,26 +58,29 @@ def test_full_standard_pack_defines_evidence_period_and_forward_metric_window(su
 @pytest.mark.parametrize("standard", [False, True])
 def test_single_prompt_retains_original_base_behavior(subject, standard):
     provider, _ = subject
-    with standard_answer_transport(standard):
-        assert provider._build_prompt(
-            "Frozen single question", question_id="IQS_19"
-        ) == BaseLLMProvider._build_prompt(provider, "Frozen single question", question_id="IQS_19")
+    ctx = _std(standard)
+    assert provider._build_prompt(
+        "Frozen single question", question_id="IQS_19", dispatch_context=ctx
+    ) == BaseLLMProvider._build_prompt(
+        provider, "Frozen single question", question_id="IQS_19", dispatch_context=ctx
+    )
 
 
 def test_nonstandard_pack_is_byte_identical_to_base_and_context_restores(subject):
     provider, questions = subject
-    with standard_answer_transport(False):
-        before = provider._build_prompt("", question_pack=questions)
-        assert before == BaseLLMProvider._build_question_pack_prompt(provider, questions)
-    with standard_answer_transport(True):
-        assert "direct JSON object (NOT a quoted JSON string)" in provider._build_prompt(
-            "", question_pack=questions
-        )
-    with standard_answer_transport(False):
-        assert provider._build_prompt("", question_pack=questions) == before
-        assert "single-line JSON object string" in before
-        assert "Top-level period_start/period_end describe" not in before
-        assert "FULL-STANDARD SELF-CHECK" not in before
+    before = provider._build_prompt("", question_pack=questions, dispatch_context=_std(False))
+    assert before == BaseLLMProvider._build_question_pack_prompt(
+        provider, questions, dispatch_context=_std(False)
+    )
+    assert "direct JSON object (NOT a quoted JSON string)" in provider._build_prompt(
+        "", question_pack=questions, dispatch_context=_std(True)
+    )
+    assert (
+        provider._build_prompt("", question_pack=questions, dispatch_context=_std(False)) == before
+    )
+    assert "single-line JSON object string" in before
+    assert "Top-level period_start/period_end describe" not in before
+    assert "FULL-STANDARD SELF-CHECK" not in before
 
 
 @pytest.mark.parametrize("standard", [False, True])
@@ -89,12 +95,12 @@ def test_real_pack_send_path_uses_mode_specific_generated_prompt(
     provider.client = SimpleNamespace(
         supports_web_search=True, supports_search_json_mode=True, send_search_request=send
     )
-    monkeypatch.setattr(transport, "assert_question_pack_binding", Mock())
-    monkeypatch.setattr(module, "external_answer_search_mode", lambda: None)
+    monkeypatch.setattr("src.utils.quick_scan_work_transport.assert_question_pack_binding", Mock())
+    monkeypatch.setattr(module, "external_answer_search_mode", lambda _ctx=None: None)
     monkeypatch.setattr(module, "final_answer_diagnostic_policy", lambda _: None)
-    with standard_answer_transport(standard):
-        expected = provider._build_prompt("", question_pack=questions)
-        result = provider.search_question_pack(questions)
+    ctx = _std(standard)
+    expected = provider._build_prompt("", question_pack=questions, dispatch_context=ctx)
+    result = provider.search_question_pack(questions, dispatch_context=ctx)
     send.assert_called_once()
     assert send.call_args.args[0] == expected
     assert "provisional integer score from 1 to 10" in send.call_args.args[0]
@@ -116,8 +122,7 @@ def test_full_standard_pack_self_check_keeps_every_original_member_complete(subj
         Question("Frozen diagnostic question three.", question_id="DUPONT_03"),
         Question("Frozen diagnostic question four.", question_id="DUPONT_04"),
     ]
-    with standard_answer_transport(True):
-        prompt = provider._build_prompt("", question_pack=questions)
+    prompt = provider._build_prompt("", question_pack=questions, dispatch_context=_std(True))
     assert "For every original question_id, emit its own complete standard answer object" in prompt
     assert "Never merge answers or omit a requested question_id" in prompt
     assert (
@@ -138,8 +143,7 @@ def test_full_standard_pack_self_check_keeps_every_original_member_complete(subj
 
 def test_full_standard_pack_self_check_states_schema_length_limits(subject):
     provider, questions = subject
-    with standard_answer_transport(True):
-        prompt = provider._build_prompt("", question_pack=questions)
+    prompt = provider._build_prompt("", question_pack=questions, dispatch_context=_std(True))
     assert "Obey every schema maxLength before emission" in prompt
     assert (
         "standard-1 summary is at most 800 characters and coverage.reason at most 350 characters"
@@ -150,8 +154,7 @@ def test_full_standard_pack_self_check_states_schema_length_limits(subject):
 
 def test_full_standard_pack_never_uses_unknown_as_answer_status(subject):
     provider, questions = subject
-    with standard_answer_transport(True):
-        prompt = provider._build_prompt("", question_pack=questions)
+    prompt = provider._build_prompt("", question_pack=questions, dispatch_context=_std(True))
     assert "Use status=not_applicable only when the question is genuinely inapplicable" in prompt
     assert "use status=search_unavailable only when search is actually unavailable" in prompt
     assert (
@@ -169,10 +172,8 @@ def test_real_single_question_path_sends_quality_rules_without_rewriting_frozen_
     stopped = Mock(side_effect=RuntimeError("synthetic SDK boundary stop"))
     provider._call_llm_api = stopped
     original = questions[0].text
-    with standard_answer_transport(True), pytest.raises(
-        RuntimeError, match="synthetic SDK boundary stop"
-    ):
-        provider.search_question(questions[0])
+    with pytest.raises(RuntimeError, match="synthetic SDK boundary stop"):
+        provider.search_question(questions[0], dispatch_context=_std(True))
     stopped.assert_called_once()
     prompt = stopped.call_args.args[0]
     assert original in prompt and questions[0].text == original

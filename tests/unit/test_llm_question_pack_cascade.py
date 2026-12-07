@@ -93,9 +93,12 @@ def test_confirmed_quota_refusal_uses_next_route_and_keeps_physical_trace():
     assert [r["http_status_code"] for r in response.results[0].metadata["attempts"]] == [429, 200]
     assert response.execution_metadata["dispatch_outcome"]["state"] == "completed"
     assert response.execution_metadata["route_trace"][-1]["route_id"] == "second"
-    second.search_question_pack.assert_called_once_with(
-        inputs, thinking_enabled=True, max_output_tokens=4096
-    )
+    second.search_question_pack.assert_called_once()
+    call_args = second.search_question_pack.call_args
+    assert call_args.args == (inputs,)
+    assert call_args.kwargs["thinking_enabled"] is True
+    assert call_args.kwargs["max_output_tokens"] == 4096
+    assert call_args.kwargs["dispatch_context"].route.route_id == "second"
     first.search_question.assert_not_called()
     second.search_question.assert_not_called()
 
@@ -178,5 +181,7 @@ def test_single_path_preserved_without_pack_options():
     question = questions()[0]
     result = cascade(first, second).search_question(question)
     assert result[0].score == 7
-    first.search_question.assert_called_once_with(question)
+    first.search_question.assert_called_once()
+    assert first.search_question.call_args.args == (question,)
+    assert first.search_question.call_args.kwargs["dispatch_context"].route.route_id == "first"
     first.search_question_pack.assert_not_called()

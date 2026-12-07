@@ -21,6 +21,7 @@ from src.config.quick_scan_search_policy import (
     assert_policy_frozen,
 )
 from src.interfaces.owner_work_decision_authority import authorize_owner_work_decision
+from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
 from src.interfaces.quick_scan_work_values import ENTITY_ID as ENTITY_ID
 from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError as BudgetAdmissionError,
@@ -250,6 +251,7 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         model_resolution: Optional[dict] = None,
         independent_task: Optional[dict] = None,
         company_request_scope=None,
+        owner_refresh: Optional[QuickScanOwnerRefreshPort] = None,
     ) -> dict:
         """Atomically reserve cost, request count, and global/group/route slots."""
         return self.__budget.reserve_budget_attempt(
@@ -262,6 +264,7 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
             model_resolution=model_resolution,
             independent_task=independent_task,
             company_request_scope=company_request_scope,
+            owner_refresh=owner_refresh,
         )
 
     def configure_prepaid_search_quota(self, budget_policy, search_policy, *, update_existing=True):
@@ -633,6 +636,7 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         budget_policy: Optional[dict] = None,
         budget_route: Optional[dict] = None,
         company_request_scope=None,
+        owner_refresh: Optional[QuickScanOwnerRefreshPort] = None,
     ) -> SendPermit:
         """Commit intent with synchronous=FULL before returning permission to POST."""
         return self.__attempts.mark_send_intent(
@@ -642,6 +646,7 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
             budget_policy=budget_policy,
             budget_route=budget_route,
             company_request_scope=company_request_scope,
+            owner_refresh=owner_refresh,
         )
 
     def record_attempt_outcome(
@@ -1081,7 +1086,13 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
         )
 
     def mark_question_pack_send_intent(
-        self, pack_id: str, *, budget_policy: dict, budget_route: dict, company_request_scope=None
+        self,
+        pack_id: str,
+        *,
+        budget_policy: dict,
+        budget_route: dict,
+        company_request_scope=None,
+        owner_refresh: Optional[QuickScanOwnerRefreshPort] = None,
     ) -> dict:
         """Atomically mark every member and reserve exactly one physical budget."""
         from src.utils.quick_scan_question_pack_journal import (
@@ -1096,6 +1107,7 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
                 budget_policy=budget_policy,
                 budget_route=budget_route,
                 company_request_scope=company_request_scope,
+                owner_refresh=owner_refresh,
             ),
         )
 

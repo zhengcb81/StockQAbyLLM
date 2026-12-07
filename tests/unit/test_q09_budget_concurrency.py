@@ -719,21 +719,24 @@ def test_runner_glue_reserves_before_dispatch(
 
 def test_budget_authority_is_scoped_to_an_actual_work(tmp_path: Path) -> None:
     """A real budget permit does not mutate the surrounding dispatch context."""
+    from src.interfaces.dispatch_context import DispatchContext, WorkBinding
     from src.interfaces.quick_scan_work_values import WorkBudgetAuthority
-    from src.utils.quick_scan_work_transport import (
-        bind_quick_scan_work,
-        own_reservation_held,
-    )
+    from src.utils.quick_scan_work_transport import own_reservation_held
 
-    assert not own_reservation_held()
+    assert not own_reservation_held(None)
     policy = _policy(max_cost=10, max_per_attempt=3)
     store = _store(tmp_path, policy)
     lc = _lifecycle(store, policy=policy, route=_route(policy))
     handle = lc.before_question(_q("IQS_05", "问题 IQS_05"))
     assert handle["claimed"] is True
-    assert not own_reservation_held()
-    with bind_quick_scan_work(
-        store, handle["work_item_id"], handle["lease"], budget_authority=WorkBudgetAuthority.LEASE
-    ):
-        assert own_reservation_held()
-    assert not own_reservation_held()
+    assert not own_reservation_held(None)
+    dispatch = DispatchContext(
+        work=WorkBinding(
+            store=store,
+            work_item_id=handle["work_item_id"],
+            lease=handle["lease"],
+            budget_authority=WorkBudgetAuthority.LEASE,
+        )
+    )
+    assert own_reservation_held(dispatch)
+    assert not own_reservation_held(DispatchContext())

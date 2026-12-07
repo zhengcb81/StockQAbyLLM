@@ -9,9 +9,11 @@ import pytest
 @pytest.mark.parametrize(
     "module",
     (
+        "src.interfaces.dispatch_context",
         "src.interfaces.execution_evidence",
         "src.interfaces.model_resolution",
         "src.interfaces.quick_scan_work_values",
+        "src.interfaces.work_store_ports",
     ),
 )
 def test_contract_loads_without_runtime_or_io_modules(tmp_path, module):

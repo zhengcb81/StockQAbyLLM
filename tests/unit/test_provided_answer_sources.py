@@ -1,6 +1,7 @@
 """Actual sent short context is an answer source, never a search receipt."""
 
 import copy
+import dataclasses
 import hashlib
 import json
 from contextlib import closing
@@ -11,7 +12,7 @@ import pytest
 
 from src.providers.llm_client import LLMClient
 from src.utils.quick_scan_provided_context import canonical, prepare_provided_context
-from src.utils.quick_scan_research_intent import bind_intent
+from src.utils.quick_scan_research_intent import build_intent_binding
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import project_quick_scan_answer_sources
 from tests.unit.test_llm_client import _b01_thinking_response
@@ -21,8 +22,10 @@ from tests.unit.test_quick_scan_question_pack_transport import _bindings, _v2_co
 
 def test_provided_context_binding_is_optional_and_does_not_repurpose_members(tmp_path):
     store = QuickScanWorkStore(tmp_path / "work.sqlite")
-    with bind_intent(store, "a" * 64, "b" * 64, ["WORK_original"], provided_context=None):
-        pass
+    binding = build_intent_binding(
+        store, "a" * 64, "b" * 64, ["WORK_original"], provided_context=None
+    )
+    assert binding.provided_context is None
     with store._connect() as connection:
         columns = {
             row[1] for row in connection.execute("PRAGMA table_info(quick_scan_research_intent)")
@@ -153,17 +156,20 @@ def send(f, *, omitted=False):
         f.task, f.dynamic, store=f.store, work_item_ids=[f.work_id], subject=f.subject
     )
     prompt = canonical({**f.dynamic, "evidence": []} if omitted else f.dynamic)
-    with (
+    dispatch = dataclasses.replace(
         _bindings((f.store, ((f.work_id, f.lease),), [1800000000.0])),
-        bind_intent(f.store, "a" * 64, "b" * 64, [f.work_id], provided_context=prepared),
-    ):
-        return f.client.send_search_request(
-            prompt,
-            "Frozen original rules",
-            thinking_enabled=True,
-            max_output_tokens=2048,
-            research_final_json=True,
-        )
+        research_intent=build_intent_binding(
+            f.store, "a" * 64, "b" * 64, [f.work_id], provided_context=prepared
+        ),
+    )
+    return f.client.send_search_request(
+        prompt,
+        "Frozen original rules",
+        thinking_enabled=True,
+        max_output_tokens=2048,
+        research_final_json=True,
+        dispatch_context=dispatch,
+    )
 
 
 def _checkpoint_provided_only_citation(provided):
@@ -361,17 +367,18 @@ def test_v25_migration_keeps_old_intent_and_receipt_bytes(provided):
 
     f = provided
     # An ordinary old intent has no provided data and retains its exact hash.
-    with (
+    dispatch = dataclasses.replace(
         _bindings((f.store, ((f.work_id, f.lease),), [1800000000.0])),
-        bind_intent(f.store, "a" * 64, "c" * 64, [f.work_id]),
-    ):
-        f.client.send_search_request(
-            "Original old input",
-            "Frozen rules",
-            thinking_enabled=True,
-            max_output_tokens=2048,
-            research_final_json=True,
-        )
+        research_intent=build_intent_binding(f.store, "a" * 64, "c" * 64, [f.work_id]),
+    )
+    f.client.send_search_request(
+        "Original old input",
+        "Frozen rules",
+        thinking_enabled=True,
+        max_output_tokens=2048,
+        research_final_json=True,
+        dispatch_context=dispatch,
+    )
     with sqlite3.connect(f.store.path) as connection:
         before = connection.execute(
             "SELECT task_sha256,intent_sha256,native_attempt_id,request_payload_sha256,work_item_ids_json,binding_sha256 FROM quick_scan_research_intent"
@@ -456,13 +463,16 @@ def test_original_research_sdk_messages_carrier_binds_provided_context(provided,
     prepared = prepare_provided_context(
         f.task, f.dynamic, store=f.store, work_item_ids=[f.work_id], subject=f.subject
     )
-    with (
+    dispatch = dataclasses.replace(
         _bindings((f.store, ((f.work_id, f.lease),), [1800000000.0])),
-        bind_intent(f.store, "a" * 64, "d" * 64, [f.work_id], provided_context=prepared),
-    ):
-        result = ResearchChatSession(f.client, system_prefix="Original rules", tools=TOOLS).step(
-            user_context="Original directive\n" + canonical(f.dynamic)
-        )
+        research_intent=build_intent_binding(
+            f.store, "a" * 64, "d" * 64, [f.work_id], provided_context=prepared
+        ),
+    )
+    result = ResearchChatSession(f.client, system_prefix="Original rules", tools=TOOLS).step(
+        user_context="Original directive\n" + canonical(f.dynamic),
+        dispatch_context=dispatch,
+    )
     assert len(posts) == 1
     assert posts[0]["messages"][-1]["role"] == "user"
     with closing(f.store._connect()) as connection:

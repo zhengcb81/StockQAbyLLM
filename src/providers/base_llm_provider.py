@@ -7,11 +7,8 @@
 
 import json
 import os
-import re
 from abc import abstractmethod
-from contextlib import contextmanager
-from contextvars import ContextVar
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, List, Optional
 
 from src.config.llm_config import LLMConfig
 from src.config.settings import (
@@ -20,6 +17,13 @@ from src.config.settings import (
     DEFAULT_TIMEOUT,
 )
 from src.core.models import Question, SearchResult
+from src.interfaces.dispatch_context import (
+    AnalysisSubjectScope,
+    DispatchContext,
+)
+from src.interfaces.dispatch_context import (
+    build_analysis_subject_scope as build_analysis_subject_scope,
+)
 from src.interfaces.model_resolution import normalize_model_resolution
 from src.interfaces.search_provider import SearchProvider
 from src.utils.logger import get_logger
@@ -115,81 +119,15 @@ _FACT_ITEM_FIELDS = (
     "stay empty. Do not guess dates, company IDs, or commercial stages."
 )
 
-_STANDARD_ANSWER_TRANSPORT: ContextVar[bool] = ContextVar(
-    "quick_scan_standard_answer_transport", default=False
-)
 
-
-@contextmanager
-def standard_answer_transport(enabled: bool) -> Iterator[None]:
-    """Explicitly turn the complete standard-answer transport on for one run.
-
-    The runner sets this only when the run carries the frozen IQS observation
-    context; nothing switches it on implicitly, and the scope dies with the
-    ``with`` block so a later run can never inherit it.
-    """
-    token = _STANDARD_ANSWER_TRANSPORT.set(bool(enabled))
-    try:
-        yield
-    finally:
-        _STANDARD_ANSWER_TRANSPORT.reset(token)
-
-
-def standard_answer_transport_enabled() -> bool:
-    return _STANDARD_ANSWER_TRANSPORT.get()
-
-
-_ANALYSIS_SUBJECT_SCOPE: ContextVar[Optional[Dict[str, str]]] = ContextVar(
-    "quick_scan_analysis_subject_scope", default=None
-)
-
-
-@contextmanager
-def analysis_subject_scope(subject: Dict[str, Any]) -> Iterator[None]:
-    """Render only the original owner's issuer-only boundary, never infer a group.
-
-    The runner binds this AFTER the original owner permission check. Frozen
-    question text stays untouched; this context enters the actual request hash.
-    Other historical scope kinds leave their prompt bytes unchanged.
-    """
-    rule = None
-    if subject.get("scope_kind") == "standalone_issuer":
-        issuer, subject_id = subject.get("primary_issuer_id"), subject.get("analysis_subject_id")
-        if (
-            not isinstance(issuer, str)
-            or not re.fullmatch(r"ENT_[A-Za-z0-9_-]{1,100}", issuer)
-            or not isinstance(subject_id, str)
-            or not re.fullmatch(r"ASJ_[A-Za-z0-9_-]{1,100}", subject_id)
-        ):
-            raise ValueError("analysis_subject_scope_identity_invalid")
-        rule = (
-            f"Owner-bound analysis subject: {subject_id}; primary issuer: {issuer}.\n"
-            "Research boundary: ISSUER_LEGAL_ONLY (standalone_issuer). This is a choice of the legal issuer as the research subject, "
-            "NOT a claim that it has no subsidiaries, and NOT verification of a consolidated reporting perimeter.\n"
-            "Do not attribute a consolidated group's, subsidiary's or another security's financial or operating numbers to this legal issuer. "
-            "Keep the perimeter of each numerical measurement explicit; omit a measurement whose attribution is unverified. "
-            "Clearly labeled group context may inform a provisional qualitative judgment about this issuer's business, "
-            "without being asserted as a parent-company measurement. Do not require parent-only accounts "
-            "or make the absence of a verified consolidated perimeter an automatic null-score condition. "
-            "Keep the original question_id and state any judgment-critical scope uncertainty briefly. "
-            "Do not silently switch the research subject or fill an unknown with a middle score.\n"
-        )
-    token = _ANALYSIS_SUBJECT_SCOPE.set(
-        {"entity_id": subject["primary_issuer_id"], "rule": rule} if rule else None
-    )
-    try:
-        yield
-    finally:
-        _ANALYSIS_SUBJECT_SCOPE.reset(token)
-
-
-def _analysis_scope_prompt(entity_id: Optional[str]) -> str:
-    scope = _ANALYSIS_SUBJECT_SCOPE.get()
+def _analysis_scope_prompt(
+    entity_id: Optional[str], scope: Optional[AnalysisSubjectScope] = None
+) -> str:
     if scope is None:
         return ""
-    if entity_id != scope["entity_id"]:
+    if entity_id != scope.entity_id:
         raise ValueError("analysis_subject_scope_issuer_mismatch")
-    return scope["rule"]
+    return scope.rule
 
 
 def mask_api_key(api_key: str) -> str:
@@ -326,10 +264,24 @@ class BaseLLMProvider(SearchProvider):
         *,
         question_pack: Optional[List[Question]] = None,
         response_kind: str = "score",
+        dispatch_context: Optional[DispatchContext] = None,
     ) -> str:
         """Build an answer prompt with stable question and issuer identity bindings."""
         if question_pack is not None:
-            return self._build_question_pack_prompt(question_pack)
+            return self._build_question_pack_prompt(
+                question_pack, dispatch_context=dispatch_context
+            )
+        complete_standard = (
+            bool(dispatch_context.prompt.complete_standard_transport)
+            if dispatch_context is not None
+            else False
+        )
+        scope = (
+            dispatch_context.prompt.analysis_subject_scope if dispatch_context is not None else None
+        )
+        external_mode = (
+            dispatch_context.external_answer_search_mode if dispatch_context is not None else None
+        )
         company_context = f"Target company name: {self.company_name}\n" if self.company_name else ""
         identity_context = (
             f"Target stable entity_id: {self.entity_id}\n"
@@ -387,21 +339,19 @@ class BaseLLMProvider(SearchProvider):
             "question_id must equal the ones inside the description. "
             + item_rule
             + "Keep summary non-empty with no leading or trailing whitespace."
-            if standard_answer_transport_enabled()
+            if complete_standard
             else ""
         )
 
-        from src.utils.quick_scan_work_transport import external_answer_search_mode
-
         search_rule = (
             "Use the provided external evidence context for this exact company and question. No native search tool is provided; missing evidence remains unknown."
-            if external_answer_search_mode() == "external_context_only"
+            if external_mode == "external_context_only"
             else "Before answering, you MUST invoke the provided web_search tool at least once for the stated company and question, then base the answer on the retrieved results. Do not skip the search even if you think you already know the answer."
         )
         return f"""You are a professional investment analyst. Use current public information.
 {search_rule}
 
-{company_context}{identity_context}{question_identity}{_analysis_scope_prompt(self.entity_id)}Question:
+{company_context}{identity_context}{question_identity}{_analysis_scope_prompt(self.entity_id, scope)}Question:
 {question}
 
 Requirements:
@@ -416,9 +366,14 @@ Requirements:
   "score": {score_example},
   "information_as_of": "<YYYY-MM-DD latest verified cited fact/publication date (not today's date); null when unknown>",
   "description": "<reasoning and evidence>"
-}}{standard_answer_rule}\n{_QUESTION_EVIDENCE_QUALITY_RULE}{_QUICK_SCAN_RESEARCH_RULE if standard_answer_transport_enabled() else ''}"""
+}}{standard_answer_rule}\n{_QUESTION_EVIDENCE_QUALITY_RULE}{_QUICK_SCAN_RESEARCH_RULE if complete_standard else ''}"""
 
-    def _build_question_pack_prompt(self, questions: List[Question]) -> str:
+    def _build_question_pack_prompt(
+        self,
+        questions: List[Question],
+        *,
+        dispatch_context: Optional[DispatchContext] = None,
+    ) -> str:
         """Keep original question data while defining exactly one multi-answer root."""
         items = []
         has_facts = False
@@ -454,7 +409,14 @@ Requirements:
             "missing_fields": ["verified question-specific evidence"],
             "coverage": {"status": "unknown", "reason": "No verified question-specific evidence."},
         }
-        direct_standard_objects = standard_answer_transport_enabled()
+        direct_standard_objects = (
+            bool(dispatch_context.prompt.complete_standard_transport)
+            if dispatch_context is not None
+            else False
+        )
+        scope = (
+            dispatch_context.prompt.analysis_subject_scope if dispatch_context is not None else None
+        )
         example = {
             "answers": [
                 {
@@ -489,7 +451,7 @@ Requirements:
             f"Target company name: {self.company_name}\n"
             f"Target stable entity_id: {self.entity_id}\n"
             "Answer only for this exact issuer. Do not mix another company's data.\n"
-            f"{_analysis_scope_prompt(self.entity_id)}"
+            f"{_analysis_scope_prompt(self.entity_id, scope)}"
             "Questions as JSON data:\n"
             f"{encoded}\n\nRequirements:\n"
             "1. Preserve each question_id and its original meaning, anchors and business scope. "

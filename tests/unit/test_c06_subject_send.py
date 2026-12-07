@@ -5,11 +5,11 @@ import hashlib
 import json
 import runpy
 import sqlite3
-from contextlib import ExitStack
 from pathlib import Path
 
 import pytest
 
+from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
 from src.utils import quick_scan_observation_context as ctx
 from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_result_outbox import canonical_sha256
@@ -133,25 +133,23 @@ def test_context_is_frozen_before_answer_and_restart_cannot_rebind(tmp_path):
 
 
 def bindings(store, item, lease, registrar):
-    stack = ExitStack()
-    stack.enter_context(transport.bind_quick_scan_work(store, item["work_item_id"], lease))
-    stack.enter_context(
-        transport.bind_quick_scan_route(
+    return DispatchContext(
+        work=WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease),
+        route=RouteBinding(
             route_id="preferred", provider="user-config-ref", model_requested="mimo-v2.6-pro"
-        )
+        ),
+        subject_dispatch_registrar=registrar,
     )
-    if registrar is not None:
-        stack.enter_context(transport.bind_subject_dispatch_registrar(registrar))
-    return stack
 
 
-def begin():
+def begin(dispatch_context):
     return transport.begin_quick_scan_send(
         "actual prompt",
         "actual system",
         model_requested="mimo-v2.6-pro",
         provider_actual="mimo",
         execution_attempt_id="11111111-1111-4111-8111-111111111111",
+        dispatch_context=dispatch_context,
     )
 
 
@@ -165,24 +163,23 @@ def test_before_send_records_actual_provider_uuid_and_distinct_local_work_attemp
         events.append(copy.deepcopy(request))
         return receipt(request)
 
-    with bindings(store, item, lease, register):
-        handle = begin()
-        saved = store.get_subject_dispatch_receipt(handle.attempt_id)
-        assert saved["receipt"]["dispatch_request"] == events[0]
-        assert events[0]["work_attempt_id"] == handle.attempt_id
-        assert events[0]["execution_attempt_id"] == "11111111-1111-4111-8111-111111111111"
-        assert events[0]["provider"] == "mimo" and events[0]["route_provider"] == "user-config-ref"
-        assert (
-            saved["receipt"]["dispatch_request"]["dispatch_work_prompt_sha256"]
-            == hashlib.sha256(b"actual system\0actual prompt").hexdigest()
-        )
-        assert (
-            saved["receipt"]["dispatch_request"]["dispatch_prompt_sha256"]
-            == hashlib.sha256(b"actual prompt").hexdigest()
-        )
+    handle = begin(bindings(store, item, lease, register))
+    saved = store.get_subject_dispatch_receipt(handle.attempt_id)
+    assert saved["receipt"]["dispatch_request"] == events[0]
+    assert events[0]["work_attempt_id"] == handle.attempt_id
+    assert events[0]["execution_attempt_id"] == "11111111-1111-4111-8111-111111111111"
+    assert events[0]["provider"] == "mimo" and events[0]["route_provider"] == "user-config-ref"
+    assert (
+        saved["receipt"]["dispatch_request"]["dispatch_work_prompt_sha256"]
+        == hashlib.sha256(b"actual system\0actual prompt").hexdigest()
+    )
+    assert (
+        saved["receipt"]["dispatch_request"]["dispatch_prompt_sha256"]
+        == hashlib.sha256(b"actual prompt").hexdigest()
+    )
+    handle.consume_for_post()
+    with pytest.raises(transport.QuickScanWorkPersistenceError):
         handle.consume_for_post()
-        with pytest.raises(transport.QuickScanWorkPersistenceError):
-            handle.consume_for_post()
     reopened = QuickScanWorkStore(store.path, clock=lambda: clock[0])
     assert reopened.get_subject_dispatch_receipt(handle.attempt_id) == saved
 
@@ -205,9 +202,9 @@ def test_failed_registration_never_marks_paid_send_intent(tmp_path, failure):
         )
         return pre
 
-    with bindings(store, item, lease, None if failure == "missing" else register):
-        with pytest.raises(transport.QuickScanWorkPersistenceError):
-            begin()
+    dispatch = bindings(store, item, lease, None if failure == "missing" else register)
+    with pytest.raises(transport.QuickScanWorkPersistenceError):
+        begin(dispatch)
     (attempt,) = store.list_attempts(item["work_item_id"])
     assert attempt["phase"] == "abandoned_unsent"
     assert store.get_subject_dispatch_receipt(attempt["attempt_id"]) is None
@@ -233,25 +230,27 @@ def test_direct_mark_cannot_bypass_missing_context2_receipt(tmp_path):
 
 def test_old_contextless_transport_still_has_no_owner_registration_requirement(tmp_path):
     store, item, lease, clock = work(tmp_path)
-    with transport.bind_quick_scan_work(
-        store, item["work_item_id"], lease
-    ), transport.bind_quick_scan_route(
-        route_id="legacy", provider="mimo", model_requested="mimo-v2.6-pro"
-    ):
-        assert (
-            transport.begin_quick_scan_send("prompt", "system", model_requested="mimo-v2.6-pro")
-            is not None
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease),
+        route=RouteBinding(route_id="legacy", provider="mimo", model_requested="mimo-v2.6-pro"),
+    )
+    assert (
+        transport.begin_quick_scan_send(
+            "prompt", "system", model_requested="mimo-v2.6-pro", dispatch_context=dispatch
         )
+        is not None
+    )
 
 
 def test_context2_cannot_be_added_after_an_existing_send_intent(tmp_path):
     store, item, lease, clock = work(tmp_path)
-    with transport.bind_quick_scan_work(
-        store, item["work_item_id"], lease
-    ), transport.bind_quick_scan_route(
-        route_id="legacy", provider="mimo", model_requested="mimo-v2.6-pro"
-    ):
-        transport.begin_quick_scan_send("prompt", "system", model_requested="mimo-v2.6-pro")
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease),
+        route=RouteBinding(route_id="legacy", provider="mimo", model_requested="mimo-v2.6-pro"),
+    )
+    transport.begin_quick_scan_send(
+        "prompt", "system", model_requested="mimo-v2.6-pro", dispatch_context=dispatch
+    )
     with pytest.raises(WorkConflictError, match="before"):
         store.freeze_observation_context_before_send(item["work_item_id"], lease, v2())
 
@@ -346,18 +345,22 @@ def test_actual_llm_client_generates_and_preserves_execution_uuid_before_registr
         base_url="https://api.openai.com/v1/responses",
         provider_name="openai",
     )
-    with transport.bind_quick_scan_work(
-        store, item["work_item_id"], lease
-    ), transport.bind_quick_scan_route(
-        route_id="preferred", provider="user-config-ref", model_requested="fixture-model"
-    ), transport.bind_subject_dispatch_registrar(
-        register
-    ):
-        result = (
-            asyncio.run(client.send_search_request_async("actual prompt", "actual system"))
-            if async_mode
-            else client.send_search_request("actual prompt", "actual system")
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease),
+        route=RouteBinding(
+            route_id="preferred", provider="user-config-ref", model_requested="fixture-model"
+        ),
+        subject_dispatch_registrar=register,
+    )
+    result = (
+        asyncio.run(
+            client.send_search_request_async(
+                "actual prompt", "actual system", dispatch_context=dispatch
+            )
         )
+        if async_mode
+        else client.send_search_request("actual prompt", "actual system", dispatch_context=dispatch)
+    )
     assert session.post.call_count == 1
     assert (
         requests[0]["provider"] == "openai" and requests[0]["route_provider"] == "user-config-ref"
@@ -368,8 +371,7 @@ def test_actual_llm_client_generates_and_preserves_execution_uuid_before_registr
 
 def test_persisted_subject_receipt_is_sql_immutable(tmp_path):
     store, item, lease, clock = work(tmp_path, context=v2())
-    with bindings(store, item, lease, receipt):
-        begin()
+    begin(bindings(store, item, lease, receipt))
     with sqlite3.connect(store.path) as con:
         for sql in (
             "DELETE FROM quick_scan_subject_send_receipt",
@@ -439,23 +441,27 @@ def test_actual_bound_client_keeps_terminal_failure_and_known_configuration(
         base_url="https://api.openai.com/v1/responses",
         provider_name="openai",
     )
-    with transport.bind_quick_scan_work(
-        store, item["work_item_id"], lease
-    ), transport.bind_quick_scan_route(
-        route_id="preferred", provider="user-config-ref", model_requested="fixture-model"
-    ), transport.bind_subject_dispatch_registrar(
-        register
-    ):
-        expected_error = (
-            transport.QuickScanWorkUncertainError
-            if failure in {"timeout", "invalid-json"}
-            else llm_client.LLMTransportAttemptError
-        )
-        with pytest.raises(expected_error) as caught:
-            if async_mode:
-                asyncio.run(client.send_search_request_async("actual prompt", "actual system"))
-            else:
-                client.send_search_request("actual prompt", "actual system")
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=item["work_item_id"], lease=lease),
+        route=RouteBinding(
+            route_id="preferred", provider="user-config-ref", model_requested="fixture-model"
+        ),
+        subject_dispatch_registrar=register,
+    )
+    expected_error = (
+        transport.QuickScanWorkUncertainError
+        if failure in {"timeout", "invalid-json"}
+        else llm_client.LLMTransportAttemptError
+    )
+    with pytest.raises(expected_error) as caught:
+        if async_mode:
+            asyncio.run(
+                client.send_search_request_async(
+                    "actual prompt", "actual system", dispatch_context=dispatch
+                )
+            )
+        else:
+            client.send_search_request("actual prompt", "actual system", dispatch_context=dispatch)
     assert session.post.call_count == 1
     actual = caught.value.attempt_receipt
     assert actual["attempt_id"] == registered[0]["execution_attempt_id"]

@@ -1414,12 +1414,15 @@ def test_q10_unsent_repair_after_prior_response_remains_uncertain_without_replay
 ):
     from unittest.mock import Mock
 
+    from src.interfaces.dispatch_context import (
+        DispatchContext,
+        RouteBinding,
+        WorkBinding,
+    )
     from src.providers.llm_client import LLMClient
     from src.utils.quick_scan_work_transport import (
         QuickScanWorkPersistenceError,
-        bind_quick_scan_budget,
-        bind_quick_scan_route,
-        bind_quick_scan_work,
+        configure_budget_binding,
     )
 
     now = [1_800_000_000.0]
@@ -1502,15 +1505,18 @@ def test_q10_unsent_repair_after_prior_response_remains_uncertain_without_replay
         "https://api.xiaomimimo.com/v1/chat/completions",
         provider_name="mimo",
     )
-    with bind_quick_scan_work(store, work_id, old_lease), bind_quick_scan_budget(store, policy):
-        with bind_quick_scan_route(
+    dispatch = DispatchContext(
+        work=WorkBinding(store=store, work_item_id=work_id, lease=old_lease),
+        budget=configure_budget_binding(store, policy),
+        route=RouteBinding(
             route_id="route-1",
             provider="mimo",
             model_requested=model,
             quota_group="synthetic-account",
-        ):
-            with pytest.raises(QuickScanWorkPersistenceError):
-                client.send_search_request("synthetic replay must not dispatch")
+        ),
+    )
+    with pytest.raises(QuickScanWorkPersistenceError):
+        client.send_search_request("synthetic replay must not dispatch", dispatch_context=dispatch)
     session.post.assert_not_called()
     assert store.get_answer_checkpoint(work_id) is None
     assert [attempt["attempt_id"] for attempt in store.list_attempts(work_id)] == [

@@ -483,11 +483,10 @@ def test_semantic_resources_reject_context_from_another_owner():
 
 
 def test_transport_context_keeps_the_port_not_the_session_bound_method():
+    from src.interfaces.dispatch_context import DispatchContext, WorkBinding
     from src.utils.quick_scan_work_transport import (
         _check_owner_refresh_guard,
-        bind_owner_refresh_guard,
-        bind_quick_scan_work,
-        current_quick_scan_owner_refresh_guard,
+        validate_owner_refresh_guard,
     )
 
     calls = []
@@ -501,11 +500,13 @@ def test_transport_context_keeps_the_port_not_the_session_bound_method():
     owner = _approved_owner(store)
     owner.check = lambda: calls.append("checked")
     port = adapt_owner_refresh(owner)
-    with bind_quick_scan_work(store, "W1", object()), bind_owner_refresh_guard(port):
-        current = current_quick_scan_owner_refresh_guard()
-        assert current is port
-        assert getattr(current, "__self__", None) is None
-        _check_owner_refresh_guard()
+    ctx = DispatchContext(
+        work=WorkBinding(store, "W1", object()),
+        owner_refresh=validate_owner_refresh_guard(port),
+    )
+    assert ctx.owner_refresh is port
+    assert getattr(ctx.owner_refresh, "__self__", None) is None
+    _check_owner_refresh_guard(ctx)
     assert calls == ["checked"]
 
 
@@ -517,73 +518,81 @@ def test_transport_context_keeps_the_port_not_the_session_bound_method():
     ],
 )
 def test_transport_guard_is_bound_to_the_current_store_and_work(bound_store, work_item_id, error):
+    from src.interfaces.dispatch_context import DispatchContext, WorkBinding
     from src.utils.quick_scan_work_transport import (
         QuickScanWorkPersistenceError,
         _check_owner_refresh_guard,
-        bind_owner_refresh_guard,
-        bind_quick_scan_work,
+        validate_owner_refresh_guard,
     )
     from tests.unit.owner_refresh_port_test_support import approved_owner_refresh_port
 
     store = object()
     port = approved_owner_refresh_port(store=store, work_item_ids=("W1",))
     active_store = object() if bound_store == "different" else store
-    with bind_quick_scan_work(active_store, work_item_id, object()), bind_owner_refresh_guard(port):
-        with pytest.raises(QuickScanWorkPersistenceError, match="owner_refresh_guard_rejected"):
-            _check_owner_refresh_guard()
+    ctx = DispatchContext(
+        work=WorkBinding(active_store, work_item_id, object()),
+        owner_refresh=validate_owner_refresh_guard(port),
+    )
+    with pytest.raises(QuickScanWorkPersistenceError, match="owner_refresh_guard_rejected"):
+        _check_owner_refresh_guard(ctx)
 
 
 def test_transport_rejects_arbitrary_callable_as_owner_guard():
-    from src.utils.quick_scan_work_transport import bind_owner_refresh_guard
+    from src.utils.quick_scan_work_transport import validate_owner_refresh_guard
 
     with pytest.raises(ValueError, match="owner_refresh_port_required"):
-        with bind_owner_refresh_guard(lambda: None):
-            pytest.fail("an arbitrary callback cannot stand in for an owner capability")
+        validate_owner_refresh_guard(lambda: None)
 
 
 def test_transport_rejects_owner_capability_without_concrete_work_scope(tmp_path):
+    from src.interfaces.dispatch_context import DispatchContext
     from src.utils.quick_scan_work_store import QuickScanWorkStore
     from src.utils.quick_scan_work_transport import (
         QuickScanWorkPersistenceError,
         _check_owner_refresh_guard,
-        bind_owner_refresh_guard,
-        bind_quick_scan_budget,
+        configure_budget_binding,
+        validate_owner_refresh_guard,
     )
     from tests.unit.owner_refresh_port_test_support import approved_owner_refresh_port
     from tests.unit.test_quick_scan_budget import _policy
 
     store = QuickScanWorkStore(tmp_path / "unscoped-owner.sqlite")
     owner_port = approved_owner_refresh_port(store=store, work_item_ids=())
-    with bind_quick_scan_budget(store, _policy()), bind_owner_refresh_guard(owner_port):
-        with pytest.raises(QuickScanWorkPersistenceError, match="owner_refresh_guard_rejected"):
-            _check_owner_refresh_guard()
+    ctx = DispatchContext(
+        budget=configure_budget_binding(store, _policy()),
+        owner_refresh=validate_owner_refresh_guard(owner_port),
+    )
+    with pytest.raises(QuickScanWorkPersistenceError, match="owner_refresh_guard_rejected"):
+        _check_owner_refresh_guard(ctx)
 
 
 def test_transport_guard_cannot_authorize_an_unbound_request():
+    from src.interfaces.dispatch_context import DispatchContext
     from src.utils.quick_scan_work_transport import (
         QuickScanWorkPersistenceError,
         _check_owner_refresh_guard,
-        bind_owner_refresh_guard,
+        validate_owner_refresh_guard,
     )
 
     store = SimpleNamespace()
     owner = _approved_owner(store)
     port = adapt_owner_refresh(owner)
-    with bind_owner_refresh_guard(port):
-        with pytest.raises(QuickScanWorkPersistenceError, match="owner_refresh_guard_rejected"):
-            _check_owner_refresh_guard()
+    ctx = DispatchContext(owner_refresh=validate_owner_refresh_guard(port))
+    with pytest.raises(QuickScanWorkPersistenceError, match="owner_refresh_guard_rejected"):
+        _check_owner_refresh_guard(ctx)
 
 
 @pytest.mark.parametrize("send_kind", ["external_search", "mcp_control"])
 def test_owner_change_blocks_external_permit_before_network_consumption(tmp_path, send_kind):
+    from src.interfaces.dispatch_context import DispatchContext, WorkBinding
     from src.utils.quick_scan_work_store import QuickScanWorkStore, SendPermit
     from src.utils.quick_scan_work_transport import (
         QuickScanBudgetBinding,
         QuickScanSendAttempt,
         QuickScanWorkPersistenceError,
         _check_owner_refresh_guard,
-        bind_owner_refresh_guard,
-        bind_quick_scan_work,
+        capture_owner_refresh_scope,
+        validate_owner_refresh_guard,
     )
     from tests.unit.owner_refresh_port_test_support import approved_owner_refresh_port
     from tests.unit.test_quick_scan_budget import _policy
@@ -621,13 +630,14 @@ def test_owner_change_blocks_external_permit_before_network_consumption(tmp_path
         **operation,
     )
 
-    with bind_quick_scan_work(store, row["work_item_id"], lease), bind_owner_refresh_guard(
-        owner_port
-    ):
-        _check_owner_refresh_guard()
-        state[0] = "changed"
-        with pytest.raises(QuickScanWorkPersistenceError, match="owner_refresh_guard_rejected"):
-            attempt.consume_for_post()
+    ctx = DispatchContext(
+        work=WorkBinding(store, row["work_item_id"], lease),
+        owner_refresh=validate_owner_refresh_guard(owner_port),
+    )
+    _check_owner_refresh_guard(ctx)
+    state[0] = "changed"
+    with pytest.raises(QuickScanWorkPersistenceError, match="owner_refresh_guard_rejected"):
+        attempt.consume_for_post(owner_refresh_scope=capture_owner_refresh_scope(ctx))
 
     assert checks == ["approved", "changed"]
     assert attempt._consumed is False

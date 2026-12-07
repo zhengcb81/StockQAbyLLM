@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Optional
 
 from src.core.models import Answer, QAResult, Question
+from src.interfaces.dispatch_context import DispatchContext, merge_dispatch_contexts
 from src.interfaces.quick_scan_lifecycle import (
     QuestionExecutionPort,
     RegisteredWorkPort,
@@ -34,6 +36,7 @@ from src.utils.quick_scan_owner_refresh_api import (
     owner_routing_policy,
 )
 from src.utils.quick_scan_result_outbox import canonical_sha256
+from src.utils.quick_scan_work_transport import configure_budget_binding
 
 _logger = get_package_logger(__name__)
 
@@ -368,6 +371,7 @@ class OwnerResearchServices:
         self._handles, self._observations, self._replayed_refs = {}, {}, {}
         self._task_binding = None
         self._active = False
+        self._active_dispatch: Optional[DispatchContext] = None
         self._responded_work_ids = set()
         self._validate_task()
         self._task_sha256 = canonical_sha256(self.task.raw)
@@ -720,11 +724,14 @@ class OwnerResearchServices:
                 ):
                     raise OwnerResearchRejected("runtime_original_batch_response_contract_required")
 
+    def active_dispatch(self) -> Optional[DispatchContext]:
+        """Return the instance-owned DispatchContext active inside generation_scope."""
+        return self._active_dispatch
+
     @contextmanager
     def generation_scope(self, envelope):
         if _owner_runtime_projection(self.owner).recovery_only:
             raise OwnerResearchRejected("paid_recovery_cannot_dispatch")
-        from src.utils.quick_scan_work_transport import bind_quick_scan_budget
 
         self._validate_envelope(envelope)
         if self.request_scope is not None:
@@ -781,23 +788,23 @@ class OwnerResearchServices:
                     self._handles[qid] = handle
         self._active = True
         try:
-            with ExitStack() as stack:
-                work = self.lifecycle.registered_research_work()
-                policy, budget_route = work.budget_policy, work.budget_route
-                if not isinstance(policy, dict) or not isinstance(budget_route, dict):
-                    raise OwnerResearchRejected("approved_native_budget_route_required")
-                handles = [self._handles[qid] for qid in selected]
-                binding = (
-                    self.lifecycle.dispatch_context(handles[0], research_budget_managed=True)
-                    if len(handles) == 1
-                    else self.lifecycle.dispatch_question_pack_context(handles)
-                )
-                stack.enter_context(binding)
+            work = self.lifecycle.registered_research_work()
+            policy, budget_route = work.budget_policy, work.budget_route
+            if not isinstance(policy, dict) or not isinstance(budget_route, dict):
+                raise OwnerResearchRejected("approved_native_budget_route_required")
+            handles = [self._handles[qid] for qid in selected]
+            binding = (
+                self.lifecycle.dispatch_context(handles[0], research_budget_managed=True)
+                if len(handles) == 1
+                else self.lifecycle.dispatch_question_pack_context(handles)
+            )
+            with binding as base_dispatch:
+                research_session = None
                 if self.native_session:
                     if len(handles) != 1:
                         raise OwnerResearchRejected("native_multiturn_question_pack_not_supported")
                     from src.utils.quick_scan_research_session import (
-                        api_research_session_bind as bind_native_session,
+                        api_research_session_build_binding as build_native_session,
                     )
                     from src.utils.quick_scan_research_session import (
                         api_research_session_register as register_native_session,
@@ -823,20 +830,18 @@ class OwnerResearchServices:
                     ):
                         raise OwnerResearchRejected("native_session_registration_changed")
                     self._native_session_ids[handle["work_item_id"]] = session_id
-                    stack.enter_context(
-                        bind_native_session(
-                            self.store,
-                            handle["work_item_id"],
-                            handle["lease"],
-                            session_id,
-                            intent_sha256=canonical_sha256(envelope["intent"]),
-                        )
+                    research_session = build_native_session(
+                        self.store,
+                        handle["work_item_id"],
+                        handle["lease"],
+                        session_id,
+                        intent_sha256=canonical_sha256(envelope["intent"]),
                     )
                 from src.utils.quick_scan_provided_context import (
                     api_provided_context_prepare as prepare_provided_context,
                 )
                 from src.utils.quick_scan_research_intent import (
-                    api_research_intent_bind as bind_intent,
+                    api_research_intent_build_binding as build_intent,
                 )
 
                 provided = prepare_provided_context(
@@ -849,26 +854,32 @@ class OwnerResearchServices:
                 endpoint_profile_id = self.endpoint_profile_id_for(
                     self.client, work, native_search=self.native_search
                 )
-                stack.enter_context(
-                    bind_intent(
-                        self.store,
-                        self._task_sha256,
-                        canonical_sha256(envelope["intent"]),
-                        [h["work_item_id"] for h in handles],
-                        provided_context=provided,
-                        endpoint_profile_id=endpoint_profile_id,
-                    )
+                research_intent = build_intent(
+                    self.store,
+                    self._task_sha256,
+                    canonical_sha256(envelope["intent"]),
+                    [h["work_item_id"] for h in handles],
+                    provided_context=provided,
+                    endpoint_profile_id=endpoint_profile_id,
                 )
-                stack.enter_context(
-                    bind_quick_scan_budget(
-                        self.store,
-                        policy,
-                        cost_resolver=self.cost_resolver,
-                        company_request_scope=self.request_scope,
-                    )
+                budget = configure_budget_binding(
+                    self.store,
+                    policy,
+                    cost_resolver=self.cost_resolver,
+                    company_request_scope=self.request_scope,
                 )
-                yield
+                dispatch = merge_dispatch_contexts(
+                    base_dispatch if isinstance(base_dispatch, DispatchContext) else None,
+                    DispatchContext(
+                        budget=budget,
+                        research_intent=research_intent,
+                        research_session=research_session,
+                    ),
+                )
+                self._active_dispatch = dispatch
+                yield dispatch
         finally:
+            self._active_dispatch = None
             self._active = False
 
     def client_for(self, envelope):
