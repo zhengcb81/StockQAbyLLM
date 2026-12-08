@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -218,6 +219,22 @@ def _build_wheel(root: Path, wheelhouse: Path, env: dict[str, str]) -> Path:
     return wheels[0]
 
 
+def _repo_build_artifacts() -> set[str]:
+    """Names of the in-place build artefacts setuptools may create at the root."""
+    names = {"build", "dist"}
+    names.update(path.name for path in REPO_ROOT.glob("*.egg-info"))
+    return {name for name in names if (REPO_ROOT / name).exists()}
+
+
+def _remove_build_artifacts(created: set[str]) -> None:
+    for name in sorted(created):
+        target = REPO_ROOT / name
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+        else:
+            target.unlink(missing_ok=True)
+
+
 @pytest.fixture(scope="module")
 def installed(tmp_path_factory: pytest.TempPathFactory) -> InstalledWheel:
     """Build the wheel once and install it into a fresh isolated venv."""
@@ -229,34 +246,39 @@ def installed(tmp_path_factory: pytest.TempPathFactory) -> InstalledWheel:
     assert list(empty.iterdir()) == []
     env = _child_env(root)
 
-    wheel = _build_wheel(root, wheelhouse, env)
+    preexisting_artifacts = _repo_build_artifacts()
+    try:
+        wheel = _build_wheel(root, wheelhouse, env)
 
-    venv = root / "venv"
-    created = _run(
-        [sys.executable, "-m", "venv", "--system-site-packages", str(venv)],
-        cwd=root,
-        env=env,
-    )
-    assert created.returncode == 0, created.stdout[-3000:] + created.stderr[-3000:]
-    python, script_dir = _venv_paths(venv)
-    assert python.is_file(), f"venv interpreter missing at {python}"
+        venv = root / "venv"
+        created = _run(
+            [sys.executable, "-m", "venv", "--system-site-packages", str(venv)],
+            cwd=root,
+            env=env,
+        )
+        assert created.returncode == 0, created.stdout[-3000:] + created.stderr[-3000:]
+        python, script_dir = _venv_paths(venv)
+        assert python.is_file(), f"venv interpreter missing at {python}"
 
-    install = _run(
-        [
-            str(python),
-            "-m",
-            "pip",
-            "install",
-            "--no-index",
-            "--no-deps",
-            "--no-build-isolation",
-            "--disable-pip-version-check",
-            str(wheel),
-        ],
-        cwd=root,
-        env=env,
-    )
-    assert install.returncode == 0, install.stdout[-3000:] + install.stderr[-3000:]
+        install = _run(
+            [
+                str(python),
+                "-m",
+                "pip",
+                "install",
+                "--no-index",
+                "--no-deps",
+                "--no-build-isolation",
+                "--disable-pip-version-check",
+                str(wheel),
+            ],
+            cwd=root,
+            env=env,
+        )
+        assert install.returncode == 0, install.stdout[-3000:] + install.stderr[-3000:]
+    finally:
+        # The suite must leave the checkout exactly as it found it.
+        _remove_build_artifacts(_repo_build_artifacts() - preexisting_artifacts)
 
     return InstalledWheel(
         root=root,

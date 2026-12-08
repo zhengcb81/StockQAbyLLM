@@ -25,6 +25,7 @@ from tests.integration.e2e_offline.harness import (
     POLICY_ID,
     QUESTIONS,
     ChildWorkspace,
+    default_responder,
     machine_json_lines,
     receipt_plan,
     serving,
@@ -313,3 +314,53 @@ def test_killed_child_leaves_no_live_process_behind(tmp_path):
         )
         assert probe.returncode == 0, probe.stderr
         assert "gone" in probe.stdout, f"killed child {child_pid} is still alive"
+
+
+def test_kill_before_dispatch_spends_nothing_and_leaves_no_attempt(tmp_path):
+    """The other half of the money rule: a kill before the POST costs zero requests."""
+    workspace = ChildWorkspace(tmp_path, base_url="https://127.0.0.1:0")
+    with serving(default_responder) as endpoint:
+        workspace.base_url = endpoint.base_url
+        workspace.materialize()
+        workspace.install_guard(allow_port=endpoint.port)
+
+        process = workspace.start()
+        try:
+            # Terminate immediately: the interpreter has barely started, so no
+            # paid request can have been dispatched yet.
+            killed_before_dispatch = process.pid
+            _terminate(process)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=60)
+
+        assert killed_before_dispatch > 0
+        assert endpoint.request_count == 0, "a pre-dispatch kill must spend nothing"
+        assert endpoint.requests == []
+        # No paid attempt, no reservation and no checkpoint may exist yet.
+        if workspace.database.exists():
+            assert _budget(workspace.database)["requests"] == 0
+            assert _budget(workspace.database)["reserved_micros"] == 0
+            assert _integrity(workspace.database) == "ok"
+            for question_id in _question_ids():
+                store = QuickScanWorkStore(workspace.database)
+                assert _phases_if_registered(store, question_id) in (
+                    [],
+                    ["prepared"],
+                    ["abandoned_unsent"],
+                )
+        assert not workspace.output_path.exists()
+        assert workspace.child_spawns == []
+
+        # Nothing was spent, so a later cold run must still be able to finish.
+        recovered = workspace.run(timeout=ANSWER_TIMEOUT_SECONDS)
+        assert recovered.returncode == 0, recovered.stdout[-4000:] + recovered.stderr[-4000:]
+        assert endpoint.request_count == len(QUESTIONS)
+        store = QuickScanWorkStore(workspace.database)
+        for question_id in _question_ids():
+            assert _phases_if_registered(store, question_id) == ["response_available"]
+        status = _budget(workspace.database)
+        assert status["requests"] == len(QUESTIONS)
+        assert status["unreconciled_attempts"] == 0
+        assert status["spent_micros"] > 0
