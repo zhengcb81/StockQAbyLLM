@@ -451,8 +451,7 @@ def test_same_native_transaction_refuses_unusable_proof_corruption_or_ineligible
 
 @pytest.mark.parametrize("downgrade", [False, True])
 def test_original_sdk_control_authority_new_grant_dialect_is_exact(tmp_path, downgrade):
-    from tests.unit.test_quick_scan_work_delegation_authority import fixture as wire
-    from tests.unit.test_quick_scan_work_delegation_authority import seal
+    from tests.unit.test_quick_scan_work_delegation_authority import fixture as wire, seal
 
     client, value = wire(tmp_path)
     request = value["request"]["decision_request"]

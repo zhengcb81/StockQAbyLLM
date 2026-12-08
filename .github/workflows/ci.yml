@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       needed: ${{ steps.plan.outputs.needed }}
+      python_changed: ${{ steps.plan.outputs.python_changed }}
       tests: ${{ steps.plan.outputs.tests }}
       platforms: ${{ steps.plan.outputs.platforms }}
       browser: ${{ steps.plan.outputs.browser }}
@@ -76,6 +77,12 @@ jobs:
       - name: Install dependencies
         if: steps.prior.outputs.cache-hit != 'true'
         run: python -m pip install -e ".[dev]"
+      - name: Run static checks (ruff, compileall, mypy)
+        if: steps.prior.outputs.cache-hit != 'true' && needs.scope.outputs.python_changed == 'true'
+        run: |
+          python -B -m ruff check src main.py main_with_llm.py scripts tests
+          python -B -m compileall -q src main.py main_with_llm.py scripts
+          python -B -m mypy src main.py main_with_llm.py scripts
       - name: Run selected owner cases
         id: selected
         if: steps.prior.outputs.cache-hit != 'true'

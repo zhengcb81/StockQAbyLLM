@@ -6,24 +6,21 @@
 """
 
 import json
-import math
 import re
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.core.models import REUSABLE_ANSWER_STATUSES
-from src.interfaces.json_fields import DuplicateJSONKeyError as _DuplicateJSONKeyError
 from src.interfaces.json_fields import (
+    DuplicateJSONKeyError as _DuplicateJSONKeyError,
+    NonFiniteJSONError as _NonFiniteJSONError,
+    loads_strict_json,
     reject_duplicate_json_keys as reject_duplicate_json_keys,
 )
 from src.interfaces.visible_answer_json import (
     FINAL_PRIVATE_FIELDS as FINAL_PRIVATE_FIELDS,
-)
-from src.interfaces.visible_answer_json import (
     FINAL_PRIVATE_TAG_PATTERN as FINAL_PRIVATE_TAG_PATTERN,
-)
-from src.interfaces.visible_answer_json import (
     load_visible_answer_json as load_visible_answer_json,
 )
 from src.utils.logger import get_logger, log_caught_failure
@@ -66,8 +63,8 @@ def _nested_answer_conflicts_with_outer(
     if not (candidate_text.startswith("{") and candidate_text.endswith("}")):
         return False
     try:
-        candidate = json.loads(candidate_text, object_pairs_hook=reject_duplicate_json_keys)
-    except _DuplicateJSONKeyError:
+        candidate = loads_strict_json(candidate_text, allow_identical_duplicates=True)
+    except (_DuplicateJSONKeyError, _NonFiniteJSONError):
         return True
     except json.JSONDecodeError:
         return False
@@ -420,29 +417,20 @@ class LLMResponseParser:
                 else None
             )
 
-            def reject_constant(
-                value: str, _diag: Optional[_PackDiagnosticCollector] = member_diagnostics
-            ) -> Any:
+            def _on_nonfinite(
+                _value: str, _diag: Optional[_PackDiagnosticCollector] = member_diagnostics
+            ) -> None:
                 _record_parse_diagnostic(_diag, "nonfinite_json_number")
-                raise ValueError("nonfinite JSON constant")
-
-            def finite_float(
-                value: str, _diag: Optional[_PackDiagnosticCollector] = member_diagnostics
-            ) -> float:
-                number = float(value)
-                if not math.isfinite(number):
-                    _record_parse_diagnostic(_diag, "nonfinite_json_number")
-                    raise ValueError("nonfinite JSON number")
-                return number
 
             standard_body = None
             if standard_answer_objects:
                 try:
-                    candidate = json.loads(
+                    candidate = loads_strict_json(
                         member.get("description", ""),
-                        object_pairs_hook=reject_duplicate_json_keys,
-                        parse_constant=reject_constant,
-                        parse_float=finite_float,
+                        reject_nonfinite=True,
+                        allow_identical_duplicates=True,
+                        nonfinite_error="nonfinite JSON number",
+                        on_nonfinite=_on_nonfinite,
                     )
                 except (TypeError, ValueError, RecursionError):
                     candidate = None
@@ -542,15 +530,13 @@ class LLMResponseParser:
                 )
                 return None
             try:
-                llm_response = json.loads(
-                    candidates[0], object_pairs_hook=reject_duplicate_json_keys
-                )
+                llm_response = loads_strict_json(candidates[0], allow_identical_duplicates=True)
             except _DuplicateJSONKeyError as source_error:
                 log_caught_failure(
                     logger, source_error, 30, "严格提取候选包含重复JSON字段；拒绝回答"
                 )
                 return None
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, _NonFiniteJSONError):
                 return None
             return self._validate_and_extract(
                 llm_response,
@@ -581,7 +567,7 @@ class LLMResponseParser:
     ) -> Optional[ParsedLLMAnswer]:
         """尝试直接解析 JSON。"""
         try:
-            llm_response = json.loads(content, object_pairs_hook=reject_duplicate_json_keys)
+            llm_response = loads_strict_json(content, allow_identical_duplicates=True)
             return self._validate_and_extract(
                 llm_response,
                 content,
@@ -591,7 +577,7 @@ class LLMResponseParser:
                 expected_company_name,
                 diagnostics=diagnostics,
             )
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, _NonFiniteJSONError):
             return None
 
     def _try_extract_json_with_regex(
@@ -605,13 +591,13 @@ class LLMResponseParser:
         """从普通文本提取完整外层 JSON 对象以保持旧CLI兼容。"""
         for json_str in _iter_top_level_json_objects(content):
             try:
-                llm_response = json.loads(json_str, object_pairs_hook=reject_duplicate_json_keys)
+                llm_response = loads_strict_json(json_str, allow_identical_duplicates=True)
             except _DuplicateJSONKeyError as source_error:
                 log_caught_failure(
                     logger, source_error, 30, "提取候选包含重复JSON字段；停止兼容提取"
                 )
                 return None
-            except json.JSONDecodeError as e:
+            except (json.JSONDecodeError, _NonFiniteJSONError) as e:
                 logger.debug("跳过无效JSON候选: %s", e)
                 continue
 

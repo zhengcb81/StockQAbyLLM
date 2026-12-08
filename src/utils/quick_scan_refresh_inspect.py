@@ -22,12 +22,12 @@ from src.storage.refresh_inspection_repo import (
 )
 from src.storage.work_ledger_queries import (
     READ_ONLY_VIEW_API_METHODS as READ_ONLY_VIEW_API_METHODS,
+    ReadOnlyWorkView as ReadOnlyWorkView,
 )
-from src.storage.work_ledger_queries import ReadOnlyWorkView as ReadOnlyWorkView
 from src.storage.work_schema_base import (
     READ_ONLY_SCHEMA_VERSIONS as READ_ONLY_SCHEMA_VERSIONS,
+    SCHEMA_VERSION as SCHEMA_VERSION,
 )
-from src.storage.work_schema_base import SCHEMA_VERSION as SCHEMA_VERSION
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_control import project_owner_control
 

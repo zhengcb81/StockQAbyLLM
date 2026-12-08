@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from src.config.settings import DEFAULT_TIMEOUT, MAX_TOKENS, TEMPERATURE
 from src.interfaces.dispatch_context import DispatchContext
+from src.interfaces.json_fields import loads_strict_json
 from src.interfaces.model_resolution import (
     model_resolution_allowed,
     model_resolution_sha256,
@@ -33,17 +34,9 @@ from src.interfaces.research_visible_output import (
 )
 from src.interfaces.search_controls import (
     SEARCH_MAX_OUTPUT_TOKENS as SEARCH_MAX_OUTPUT_TOKENS,
-)
-from src.interfaces.search_controls import (
     SearchCapabilityUnavailable as SearchCapabilityUnavailable,
-)
-from src.interfaces.search_controls import (
     normalize_capabilities,
-)
-from src.interfaces.search_controls import (
     resolve_search_endpoint as resolve_search_endpoint,
-)
-from src.interfaces.search_controls import (
     validate_search_generation_controls as validate_search_generation_controls,
 )
 from src.utils.http_client import http_client_manager
@@ -859,22 +852,16 @@ def canonical_http_json(response: Any) -> Tuple[Any, str, str]:
     parsed payload. That basis makes no claim about duplicate raw JSON keys.
     """
 
-    def pairs(items: Any) -> Dict[str, Any]:
-        result: Dict[str, Any] = {}
-        for key, value in items:
-            if key in result:
-                raise ValueError("duplicate HTTP JSON key")
-            result[key] = value
-        return result
-
     raw = getattr(response, "content", None)
     if not isinstance(raw, (str, bytes)):
         raw = getattr(response, "text", None)
     if isinstance(raw, (str, bytes)):
-        payload = json.loads(
+        payload = loads_strict_json(
             raw,
-            object_pairs_hook=pairs,
-            parse_constant=lambda value: (_ for _ in ()).throw(ValueError("nonfinite HTTP JSON")),
+            reject_nonfinite=True,
+            allow_identical_duplicates=False,
+            duplicate_error="duplicate HTTP JSON key",
+            nonfinite_error="nonfinite HTTP JSON",
         )
         basis = "strict_http_json"
     else:

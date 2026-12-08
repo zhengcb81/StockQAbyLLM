@@ -8,6 +8,8 @@ from logging import Logger
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
+from src.config.settings import DEFAULT_LLM_CONFIG_FILE, DEFAULT_QUICK_SCAN_WORK_DB_FILENAME
+
 if TYPE_CHECKING:
     from src.config.llm_config import LLMConfig
     from src.interfaces.quick_scan_owner_refresh import OwnerRefreshRoutingPort
@@ -81,7 +83,7 @@ def build_company_provider_plan(
             )
         )
 
-    config = dependencies.read_config("llm_apis.json")
+    config = dependencies.read_config(DEFAULT_LLM_CONFIG_FILE)
 
     def read_policy() -> dict:
         return dependencies.read_config(str(config.config_file)).get_quick_scan_model_policy(
@@ -147,7 +149,9 @@ def build_company_provider_plan(
     ledger = (
         original_ledger
         if original_ledger is not None
-        else dependencies.open_ledger(config.config_file.parent / "quick_scan_work.sqlite")
+        else dependencies.open_ledger(
+            config.config_file.parent / DEFAULT_QUICK_SCAN_WORK_DB_FILENAME
+        )
     )
     health = dependencies.make_health(config.config_file.parent / "quick_scan_health.sqlite")
     recovery = options.recovery_routes

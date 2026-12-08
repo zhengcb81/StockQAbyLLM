@@ -1,10 +1,8 @@
 """Compatibility imports for the versioned visible research output adapter."""
 
-from src.interfaces.research_visible_output import normalize_visible_output as normalize
 from src.interfaces.research_visible_output import (
+    normalize_visible_output as normalize,
     public_final_output as public_final_output,
-)
-from src.interfaces.research_visible_output import (
     visible_output_sha256 as visible_output_sha256,
 )
 from src.storage.research_output_repo import (
@@ -12,8 +10,10 @@ from src.storage.research_output_repo import (
     read_visible_output,
     stage_visible_output,
 )
-from src.storage.work_schema_research import DDL_V23_ADDITIONS as DDL_V23_ADDITIONS
-from src.storage.work_schema_research import DDL_V27_ADDITIONS as DDL_V27_ADDITIONS
+from src.storage.work_schema_research import (
+    DDL_V23_ADDITIONS as DDL_V23_ADDITIONS,
+    DDL_V27_ADDITIONS as DDL_V27_ADDITIONS,
+)
 
 
 def persist(store, connection, attempt_id, visible_output):

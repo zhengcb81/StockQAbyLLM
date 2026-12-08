@@ -26,8 +26,7 @@ from src.utils.quick_scan_work_store import (
     QuickScanWorkStore,
     quick_scan_receipt_sha256,
 )
-from tests.unit.test_provided_answer_sources import _sealed_provided_input
-from tests.unit.test_provided_answer_sources import provided as provided
+from tests.unit.test_provided_answer_sources import _sealed_provided_input, provided as provided
 from tests.unit.test_quick_scan_question_pack_transport import (
     MANIFEST,
     _begin,

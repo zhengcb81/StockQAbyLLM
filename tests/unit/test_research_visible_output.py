@@ -18,12 +18,10 @@ from tests.unit.test_llm_research_client import (
     TOOLS,
     budget,
     client,
-)
-from tests.unit.test_llm_research_client import deny_network as deny_network
-from tests.unit.test_llm_research_client import (
+    deny_network as deny_network,
     response,
+    transport as transport,
 )
-from tests.unit.test_llm_research_client import transport as transport
 from tests.unit.test_quick_scan_question_pack_transport import pack as pack
 
 

@@ -6,30 +6,24 @@ Only a configured first-party owner transport may construct a binding for run.
 
 from __future__ import annotations
 
-from src.storage.native_send_admission_repo import bind_owner_refresh as bind
 from src.storage.native_send_admission_repo import (
+    bind_owner_refresh as bind,
     guard_owner_refresh_send as guard_send,
+    guard_unresolved as guard_unresolved,
 )
-from src.storage.native_send_admission_repo import guard_unresolved as guard_unresolved
 from src.storage.owner_decision_history_repo import (
     checkpoint_successor as checkpoint_successor,
-)
-from src.storage.owner_decision_history_repo import (
     projected_checkpoint_successor,
-)
-from src.storage.owner_decision_history_repo import read_original_binding as read
-from src.storage.owner_decision_history_repo import (
+    read_original_binding as read,
     validate_refresh_records as validate_tables,
-)
-from src.storage.owner_decision_history_repo import (
     verify_original_native_control as native_control,
 )
-from src.storage.owner_refresh_binding_repo import canonical as canonical
-from src.storage.owner_refresh_binding_repo import normalize as normalize
 from src.storage.owner_refresh_binding_repo import (
+    canonical as canonical,
+    normalize as normalize,
     ordered_targets,
+    sha as sha,
 )
-from src.storage.owner_refresh_binding_repo import sha as sha
 from src.storage.work_schema_control import DDL_V14_ADDITIONS as DDL_V14_ADDITIONS
 
 # The journal is a persistence owner. Other transaction adapters use only this

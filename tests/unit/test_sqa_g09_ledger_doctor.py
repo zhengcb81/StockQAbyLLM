@@ -9,8 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from src.utils.quick_scan_ledger_doctor import diagnose_work_ledger
-from src.utils.quick_scan_ledger_doctor import main as doctor_main
+from src.utils.quick_scan_ledger_doctor import diagnose_work_ledger, main as doctor_main
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from tests.unit.test_quick_scan_work_store import (
     _answer_for,

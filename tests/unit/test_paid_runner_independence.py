@@ -89,9 +89,11 @@ def test_paid_runner_uses_original_receipt_metadata_without_today_model_or_budge
     from src.interfaces.quick_scan_owner_refresh import OwnerRefreshSnapshot
     from src.interfaces.quick_scan_result_proof import QuickScanResultProofPort
     from src.providers.llm_client import LLMClient
-    from src.utils import quick_scan_owner_refresh_api as owner_api
-    from src.utils import quick_scan_shared_routes as shared
-    from src.utils import quick_scan_work_store as ledger
+    from src.utils import (
+        quick_scan_owner_refresh_api as owner_api,
+        quick_scan_shared_routes as shared,
+        quick_scan_work_store as ledger,
+    )
     from src.utils.quick_scan_result_proof import result_proof_port_for_store
     from tests.unit import test_quick_scan_work_store as ledger_fixture
     from tests.unit.test_q07_checkpoint import UUID_ENTITY

@@ -6,8 +6,10 @@ import copy
 import hashlib
 import json
 
-from src.interfaces.provided_context_values import PROVIDED_MEMBER_FIELDS as _FIELDS
-from src.interfaces.provided_context_values import validate_provided_sources as _sources
+from src.interfaces.provided_context_values import (
+    PROVIDED_MEMBER_FIELDS as _FIELDS,
+    validate_provided_sources as _sources,
+)
 from src.storage.owner_decision_history_repo import (
     read_provided_sources as read_sources,
 )

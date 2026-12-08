@@ -19,8 +19,10 @@ from ._quick_scan_owner_input_port import OwnerInputSources
 from ._quick_scan_owner_recovery_port import OwnerRecoveryAuthority
 from ._quick_scan_owner_routing_port import OwnerRoutingPolicy
 from .quick_scan_owner_process_env import system_subprocess_env
-from .quick_scan_owner_refresh import OwnerRefreshSession
-from .quick_scan_owner_refresh import build_refresh_result as build_owner_refresh_result
+from .quick_scan_owner_refresh import (
+    OwnerRefreshSession,
+    build_refresh_result as build_owner_refresh_result,
+)
 from .quick_scan_refresh_execution import ApprovedRefreshSession
 from .quick_scan_result_outbox import canonical_sha256
 

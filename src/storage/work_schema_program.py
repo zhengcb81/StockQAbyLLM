@@ -9,9 +9,7 @@ from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.uncertain_budget_repo import DDL_V20_ADDITIONS as DDL_V20_ADDITIONS
 from src.storage.work_schema_base import (
     DDL_V1,
-)
-from src.storage.work_schema_base import DDL_V2_ADDITIONS as DDL_V2_ADDITIONS
-from src.storage.work_schema_base import (
+    DDL_V2_ADDITIONS as DDL_V2_ADDITIONS,
     DDL_V3_ADDITIONS,
     DDL_V4_ADDITIONS,
     DDL_V5_ADDITIONS,
@@ -21,22 +19,24 @@ from src.storage.work_schema_base import (
     READ_ONLY_SCHEMA_VERSIONS,
     SCHEMA_VERSION,
 )
-from src.storage.work_schema_control import DDL_V14_ADDITIONS as DDL_V14_ADDITIONS
-from src.storage.work_schema_control import DDL_V15_ADDITIONS as DDL_V15_ADDITIONS
-from src.storage.work_schema_control import DDL_V16_ADDITIONS as DDL_V16_ADDITIONS
-from src.storage.work_schema_control import DDL_V17_ADDITIONS as DDL_V17_ADDITIONS
-from src.storage.work_schema_control import DDL_V18_ADDITIONS as DDL_V18_ADDITIONS
-from src.storage.work_schema_control import DDL_V19_ADDITIONS as DDL_V19_ADDITIONS
-from src.storage.work_schema_control import DDL_V28_ADDITIONS as DDL_V28_ADDITIONS
+from src.storage.work_schema_control import (
+    DDL_V14_ADDITIONS as DDL_V14_ADDITIONS,
+    DDL_V15_ADDITIONS as DDL_V15_ADDITIONS,
+    DDL_V16_ADDITIONS as DDL_V16_ADDITIONS,
+    DDL_V17_ADDITIONS as DDL_V17_ADDITIONS,
+    DDL_V18_ADDITIONS as DDL_V18_ADDITIONS,
+    DDL_V19_ADDITIONS as DDL_V19_ADDITIONS,
+    DDL_V28_ADDITIONS as DDL_V28_ADDITIONS,
+)
 from src.storage.work_schema_external import (
     DDL_V9_ADDITIONS,
     DDL_V10_ADDITIONS,
     DDL_V12_ADDITIONS,
     DDL_V13_ADDITIONS,
+    DDL_V21_ADDITIONS as QUOTA_SCHEMA_V21,
+    DDL_V22_ADDITIONS as DDL_V22_ADDITIONS,
+    DDL_V24_ADDITIONS as DDL_V24_ADDITIONS,
 )
-from src.storage.work_schema_external import DDL_V21_ADDITIONS as QUOTA_SCHEMA_V21
-from src.storage.work_schema_external import DDL_V22_ADDITIONS as DDL_V22_ADDITIONS
-from src.storage.work_schema_external import DDL_V24_ADDITIONS as DDL_V24_ADDITIONS
 from src.storage.work_schema_migrations import (
     SchemaValidator,
     WorkSchemaLayout,
@@ -48,8 +48,10 @@ from src.storage.work_schema_migrations import (
     migrate_original_delivery_revisions,
     migrate_terminal_budget,
 )
-from src.storage.work_schema_research import DDL_V23_ADDITIONS as DDL_V23_ADDITIONS
-from src.storage.work_schema_research import DDL_V27_ADDITIONS as DDL_V27_ADDITIONS
+from src.storage.work_schema_research import (
+    DDL_V23_ADDITIONS as DDL_V23_ADDITIONS,
+    DDL_V27_ADDITIONS as DDL_V27_ADDITIONS,
+)
 
 MCP_GUARD_OLD = next(
     s

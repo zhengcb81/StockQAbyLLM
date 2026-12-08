@@ -16,8 +16,13 @@ from pathlib import Path
 import pytest
 
 # LLM-16: the public finite answer serialization boundary must exist.
-from src.core.models import serialize_answer_for_exchange  # noqa: F401
-from src.core.models import Answer, QABatchResult, QAResult, Question
+from src.core.models import (
+    Answer,
+    QABatchResult,
+    QAResult,
+    Question,
+    serialize_answer_for_exchange,
+)
 from src.utils.llm_integration import RequestCache, cached_llm_request
 
 # ---------------------------------------------------------------------------

@@ -14,12 +14,14 @@ from src.utils.quick_scan_work_decision_inspect import (
 )
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import configure_budget_binding
-from tests.unit.test_c06_subject_send import receipt as subject_receipt
-from tests.unit.test_c06_subject_send import v2
-from tests.unit.test_llm_research_client import TOOLS, client
-from tests.unit.test_llm_research_client import deny_network as deny_network
-from tests.unit.test_llm_research_client import response
-from tests.unit.test_llm_research_client import transport as transport
+from tests.unit.test_c06_subject_send import receipt as subject_receipt, v2
+from tests.unit.test_llm_research_client import (
+    TOOLS,
+    client,
+    deny_network as deny_network,
+    response,
+    transport as transport,
+)
 from tests.unit.test_quick_scan_budget import _policy
 from tests.unit.test_quick_scan_known_outcome import authority, immutable
 from tests.unit.test_w15_owner_refresh import _binding

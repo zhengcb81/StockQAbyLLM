@@ -12,8 +12,10 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
-from src.core.quick_scan_result_evidence import result_proof_port as attach_result_proof
-from src.core.quick_scan_result_evidence import result_proof_port_for_store
+from src.core.quick_scan_result_evidence import (
+    result_proof_port as attach_result_proof,
+    result_proof_port_for_store,
+)
 from src.interfaces.quick_scan_result_proof import (
     QuickScanProofLedger,
     QuickScanResultProofPort,

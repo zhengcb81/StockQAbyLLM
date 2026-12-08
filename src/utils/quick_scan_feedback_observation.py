@@ -26,11 +26,9 @@ from typing import Protocol, Sequence
 from src.utils import execution_feedback
 from src.utils.execution_feedback import (
     emit_execution_observation as emit_execution_observation,
-)
-from src.utils.execution_feedback import (
     warn_feedback_unavailable,
+    write_observations as write_observations,
 )
-from src.utils.execution_feedback import write_observations as write_observations
 from src.utils.logger import get_package_logger, log_caught_failure
 from src.utils.quick_scan_feedback_registry import (
     bind_feedback_ledger,

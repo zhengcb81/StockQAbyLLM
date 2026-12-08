@@ -1,10 +1,11 @@
 """Shared visible JSON decoding without provider, logging, or storage dependencies."""
 
-import json
-import math
-import re
+from __future__ import annotations
 
-from src.interfaces.json_fields import reject_duplicate_json_keys
+import re
+from typing import Any
+
+from src.interfaces.json_fields import loads_strict_json
 
 FINAL_PRIVATE_FIELDS = frozenset(
     {
@@ -21,7 +22,13 @@ FINAL_PRIVATE_TAG_PATTERN = re.compile(
 )
 
 
-def load_visible_answer_json(content: str):
+def _reject_private_fields(result: dict[str, Any]) -> dict[str, Any]:
+    if any(key.casefold() in FINAL_PRIVATE_FIELDS for key in result):
+        raise ValueError("private_channel_field_in_visible_answer")
+    return result
+
+
+def load_visible_answer_json(content: str) -> Any:
     """Decode one visible model value; ledger/receipt readers remain strict.
 
     One complete JSON fence and exactly repeated fields are format redundancy.
@@ -35,26 +42,15 @@ def load_visible_answer_json(content: str):
     if fence is not None:
         candidate = fence.group(1)
 
-    def pairs(values):
-        result = reject_duplicate_json_keys(values)
-        if any(key.casefold() in FINAL_PRIVATE_FIELDS for key in result):
-            raise ValueError("private_channel_field_in_visible_answer")
-        return result
-
-    def constant(_):
-        raise ValueError("nonfinite_visible_answer_number")
-
-    def finite_float(value):
-        parsed = float(value)
-        if not math.isfinite(parsed):
-            raise ValueError("nonfinite_visible_answer_number")
-        return parsed
-
-    parsed = json.loads(
-        candidate, object_pairs_hook=pairs, parse_constant=constant, parse_float=finite_float
+    parsed = loads_strict_json(
+        candidate,
+        reject_nonfinite=True,
+        allow_identical_duplicates=True,
+        nonfinite_error="nonfinite_visible_answer_number",
+        object_hook=_reject_private_fields,
     )
 
-    def guard_tags(value):
+    def guard_tags(value: Any) -> None:
         if isinstance(value, str) and FINAL_PRIVATE_TAG_PATTERN.search(value):
             raise ValueError("private_thought_tag_in_visible_answer")
         if isinstance(value, dict):

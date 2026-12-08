@@ -12,13 +12,17 @@ from functools import lru_cache
 from pathlib import Path
 from uuid import uuid4
 
+from src.config.settings import (
+    LOG_DIR,
+    resolve_fallback_log_dir_from_env,
+    resolve_log_dir_from_env,
+)
 from src.storage.atomic_output import atomic_write_bytes
 from src.utils._execution_file_lock import owner_file_lock
 
 OWNER = "stockqa"
-_DEPLOY_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_INBOX = _DEPLOY_ROOT / "logs" / ".feedback" / "observations"
-DEFAULT_LOG_DIR = _DEPLOY_ROOT / "logs"
+DEFAULT_LOG_DIR = LOG_DIR
+DEFAULT_INBOX = DEFAULT_LOG_DIR / ".feedback" / "observations"
 RECEIPT_MESSAGE = "execution_failure_receipt"
 PHASE_MESSAGE = "execution_phase"
 _ID = re.compile(r"[A-Za-z0-9_.:/@-]{1,200}")
@@ -182,18 +186,12 @@ def resolve_log_dir(
     """Resolve an explicit log root, STOCKQA_LOG_DIR env override, or deployment dir."""
     if log_dir is not None:
         return Path(log_dir)
-    source = os.environ if env is None else env
-    configured = source.get("STOCKQA_LOG_DIR")
-    if configured:
-        return Path(configured)
-    return DEFAULT_LOG_DIR
+    return resolve_log_dir_from_env(env)
 
 
 def resolve_fallback_log_dir(env: Mapping[str, str] | None = None) -> Path | None:
     """Resolve optional secondary diagnostic log dir for dual-readonly failover."""
-    source = os.environ if env is None else env
-    configured = source.get("STOCKQA_FALLBACK_LOG_DIR")
-    return Path(configured) if configured else None
+    return resolve_fallback_log_dir_from_env(env)
 
 
 def inbox(env):

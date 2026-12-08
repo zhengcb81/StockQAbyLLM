@@ -186,6 +186,9 @@ def test_static_plan_has_no_pytest_and_no_smoke(checks):
     assert "pytest" not in steps
     assert "smoke" not in steps
     assert "black" in steps
+    assert "isort" in steps
+    assert "ruff" in steps
+    assert "compileall" in steps
     assert "mypy" in steps
 
 

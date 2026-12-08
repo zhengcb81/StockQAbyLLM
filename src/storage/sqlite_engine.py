@@ -10,13 +10,20 @@ from contextlib import AbstractContextManager, closing, contextmanager
 from pathlib import Path
 from typing import Callable, Iterator
 
+from src.config.settings import (
+    SQLITE_BUSY_TIMEOUT_MS,
+    SQLITE_READ_TIMEOUT_SECONDS,
+    SQLITE_WRITE_TIMEOUT_SECONDS,
+)
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 
 
 def open_owned_read_connection(path: Path) -> sqlite3.Connection:
     """Open a query-only read of an existing owner database with native WAL support."""
     # mode=ro can see committed WAL state. immutable=1 would lose that state.
-    connection = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=5)
+    connection = sqlite3.connect(
+        path.absolute().as_uri() + "?mode=ro", uri=True, timeout=SQLITE_READ_TIMEOUT_SECONDS
+    )
     try:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only=ON")
@@ -57,9 +64,11 @@ class WriteSQLiteEngine:
 
     def __connect(self, *, create: bool) -> sqlite3.Connection:
         target = str(self.path) if create else self.path.absolute().as_uri() + "?mode=rw"
-        connection = sqlite3.connect(target, uri=not create, timeout=120, isolation_level=None)
+        connection = sqlite3.connect(
+            target, uri=not create, timeout=SQLITE_WRITE_TIMEOUT_SECONDS, isolation_level=None
+        )
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA busy_timeout=120000")
+        connection.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")
         connection.execute("PRAGMA foreign_keys=ON")
         # A returned SendPermit must survive a power/process crash before POST.
         connection.execute("PRAGMA synchronous=FULL")

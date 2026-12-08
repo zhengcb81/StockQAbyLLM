@@ -14,7 +14,11 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
-from src.config.settings import DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT
+from src.config.settings import (
+    DEFAULT_LLM_CONFIG_FILE,
+    DEFAULT_MAX_RETRIES,
+    DEFAULT_TIMEOUT,
+)
 from src.interfaces.model_resolution import normalize_model_resolution
 from src.storage.atomic_output import atomic_write_text
 from src.utils.logger import get_logger, log_caught_failure
@@ -25,7 +29,7 @@ logger = get_logger(__name__)
 class LLMConfig:
     """LLM API 配置管理器。"""
 
-    def __init__(self, config_file: str = "llm_apis.json"):
+    def __init__(self, config_file: str = DEFAULT_LLM_CONFIG_FILE):
         """初始化配置管理器。
 
         Args:

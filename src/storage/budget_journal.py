@@ -10,9 +10,9 @@ from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError,
     BudgetPolicyConflict,
     WorkConflictError,
+    validate_safe_identifier as _safe,
+    validate_transport_text as _safe_text,
 )
-from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
-from src.interfaces.quick_scan_work_values import validate_transport_text as _safe_text
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import freeze_resolution
 from src.storage.uncertain_budget_repo import (

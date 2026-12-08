@@ -4,11 +4,11 @@ import copy
 import math
 from typing import Callable
 
-from src.interfaces.owner_work_decision_values import format_decision_time as _utc
 from src.interfaces.owner_work_decision_values import (
+    format_decision_time as _utc,
     validate_decision_identifier as _safe,
+    validate_decision_sha256 as _sha,
 )
-from src.interfaces.owner_work_decision_values import validate_decision_sha256 as _sha
 from src.interfaces.quick_scan_work_values import (
     Lease,
     LeaseFencedError,

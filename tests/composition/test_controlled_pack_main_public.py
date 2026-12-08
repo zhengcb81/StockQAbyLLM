@@ -13,8 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 from src.config.llm_config import LLMConfig
-from tests.composition.test_c06_subject_public_e2e import actual as actual
-from tests.composition.test_c06_subject_public_e2e import utc
+from tests.composition.test_c06_subject_public_e2e import actual as actual, utc
 from tests.composition.test_controlled_refresh_public import controlled_public_fixture
 from tests.unit.test_llm_config import _quick_scan_policy
 from tests.unit.test_q09_budget_concurrency import hide_lifecycle_field

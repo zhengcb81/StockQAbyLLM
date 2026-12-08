@@ -24,6 +24,7 @@ from src.config.quick_scan_search_policy import (
     assert_policy_frozen,
     execution_query_plans,
 )
+from src.config.settings import resolve_external_search_timeout_from_env
 from src.core.quick_scan_locale_values import parse_external_locale
 from src.core.quick_scan_mcp_protocol import (
     APPROVED_SEARCH_TOOLS,
@@ -342,6 +343,7 @@ class ExternalSearchProvider:
     ) -> dict[str, Any]:
         """Shared one-request transport; no implicit retries or control POSTs."""
         kind = self.route["kind"]
+        timeout = resolve_external_search_timeout_from_env()
         session = http_client_manager.get_metered_sync_session()
         permit.consume_for_post()
         receipt: dict[str, Any] = {
@@ -361,7 +363,7 @@ class ExternalSearchProvider:
                 method,
                 self.route["endpoint"],
                 headers=headers,
-                timeout=30,
+                timeout=timeout,
                 stream=True,
                 allow_redirects=False,
                 **data,

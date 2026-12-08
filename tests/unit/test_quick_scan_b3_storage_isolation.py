@@ -38,9 +38,11 @@ from src.storage.work_decision_evidence_repo import (
     SQLiteWorkDecisionAppliedRepository,
     WorkDecisionAppliedPort,
 )
-from src.utils import quick_scan_question_pack_journal as pack_journal
-from src.utils import quick_scan_refresh_admission_journal as admission_journal
-from src.utils import quick_scan_refresh_batch as refresh_batch
+from src.utils import (
+    quick_scan_question_pack_journal as pack_journal,
+    quick_scan_refresh_admission_journal as admission_journal,
+    quick_scan_refresh_batch as refresh_batch,
+)
 from src.utils.quick_scan_refresh_consent import OwnerConsentEndpoint
 from src.utils.quick_scan_result_outbox import canonical_bytes, canonical_sha256
 from src.utils.quick_scan_work_decision_authority import StockWikiWorkDecisionAuthority

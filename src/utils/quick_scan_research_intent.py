@@ -11,13 +11,14 @@ from typing import Any, Optional
 
 from src.interfaces.dispatch_context import ResearchIntentBinding
 from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
-from src.interfaces.research_intent_codec import NativeIntentScope
-from src.interfaces.research_intent_codec import binding_from_row as binding_from_row
-from src.interfaces.research_intent_codec import encode_intent, hash_intent
-from src.storage.research_intent_repo import (
-    RESEARCH_INTENT_SCHEMA as DDL_RESEARCH_INTENT,
+from src.interfaces.research_intent_codec import (
+    NativeIntentScope,
+    binding_from_row as binding_from_row,
+    encode_intent,
+    hash_intent,
 )
 from src.storage.research_intent_repo import (
+    RESEARCH_INTENT_SCHEMA as DDL_RESEARCH_INTENT,
     ResearchIntentLink,
 )
 

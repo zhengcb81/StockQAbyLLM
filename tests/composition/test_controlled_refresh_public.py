@@ -22,8 +22,7 @@ from stockwiki.quick_scan_work_decision_owner import (
 
 from src.utils.quick_scan_refresh_execution import prepare_execution
 from src.utils.quick_scan_work_decision_inspect import derive_work_decision
-from tests.composition.test_c06_subject_public_e2e import actual as actual
-from tests.composition.test_c06_subject_public_e2e import invoke, utc
+from tests.composition.test_c06_subject_public_e2e import actual as actual, invoke, utc
 from tests.composition.test_owner_work_control_public import resolved_public_fixture
 
 

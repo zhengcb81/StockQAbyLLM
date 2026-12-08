@@ -2,8 +2,10 @@
 
 from typing import Any, Protocol
 
-from src.interfaces.quick_scan_work_values import send_intent_iso as _send_intent_iso
-from src.interfaces.quick_scan_work_values import unmapped_run_scan_pairs
+from src.interfaces.quick_scan_work_values import (
+    send_intent_iso as _send_intent_iso,
+    unmapped_run_scan_pairs,
+)
 from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_c06_adapter import (
     MissingC06Fields,

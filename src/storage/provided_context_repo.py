@@ -6,8 +6,7 @@ from src.interfaces.provided_context_values import (
     PROVIDED_MEMBER_FIELDS,
     validate_provided_sources,
 )
-from src.interfaces.research_intent_codec import encode_intent as _encode
-from src.interfaces.research_intent_codec import hash_intent as _hash
+from src.interfaces.research_intent_codec import encode_intent as _encode, hash_intent as _hash
 
 
 def read_provided_sources(connection, *, work_item_id, attempt_id, receipt, read_original_binding):

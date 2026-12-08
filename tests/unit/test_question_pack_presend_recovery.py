@@ -18,8 +18,8 @@ from tests.unit.test_quick_scan_question_pack_transport import (
     _begin,
     _bindings,
     _response,
+    pack as pack,
 )
-from tests.unit.test_quick_scan_question_pack_transport import pack as pack
 from tests.unit.test_quick_scan_work_store import (
     _answer_for,
     _created,

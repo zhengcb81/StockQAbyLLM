@@ -14,11 +14,7 @@ from src.config.quick_scan_external_values import (
     WORK_FINGERPRINT_KEYS,
     can_resume_unsent_external_operation,
     external_operation_cache_key,
-)
-from src.config.quick_scan_external_values import (
     validate_external_hash as validate_sha256,
-)
-from src.config.quick_scan_external_values import (
     validate_external_plan,
     validate_external_receipt,
 )
@@ -31,8 +27,11 @@ from src.core.quick_scan_external_match import (
     external_outcome_pending,
     same_external_request,
 )
-from src.interfaces.json_fields import canonical_external_json, digest_external_json
-from src.interfaces.json_fields import strict_search_json as strict_search_json
+from src.interfaces.json_fields import (
+    canonical_external_json,
+    digest_external_json,
+    strict_search_json as strict_search_json,
+)
 from src.interfaces.model_resolution import (
     model_resolution_allowed,
 )
@@ -72,8 +71,10 @@ from src.storage.prepaid_quota_repo import (
 from src.storage.uncertain_budget_repo import (
     normalize_independent_task,
 )
-from src.storage.work_schema_external import DDL_V9_ADDITIONS as DDL_V9_ADDITIONS
-from src.storage.work_schema_external import DDL_V10_ADDITIONS as DDL_V10_ADDITIONS
+from src.storage.work_schema_external import (
+    DDL_V9_ADDITIONS as DDL_V9_ADDITIONS,
+    DDL_V10_ADDITIONS as DDL_V10_ADDITIONS,
+)
 from src.utils.quick_scan_external_continuation import validate_context
 from src.utils.quick_scan_external_read import build_external_question_context
 

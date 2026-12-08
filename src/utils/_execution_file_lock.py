@@ -7,13 +7,19 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from src.config.settings import (
+    FILE_LOCK_MIN_TIMEOUT_SECONDS,
+    FILE_LOCK_POLL_INTERVAL_SECONDS,
+    FILE_LOCK_TIMEOUT_SECONDS,
+)
+
 
 @contextmanager
-def owner_file_lock(path: Path, *, timeout: float = 10.0) -> Iterator[None]:
+def owner_file_lock(path: Path, *, timeout: float = FILE_LOCK_TIMEOUT_SECONDS) -> Iterator[None]:
     """Serialize size, rotation and append across all writers of a daily file."""
     with path.open("a+b") as handle:
         handle.seek(0)
-        deadline = time.monotonic() + max(2.0, float(timeout))
+        deadline = time.monotonic() + max(FILE_LOCK_MIN_TIMEOUT_SECONDS, float(timeout))
         while True:
             try:
                 if sys.platform == "win32":
@@ -34,7 +40,7 @@ def owner_file_lock(path: Path, *, timeout: float = 10.0) -> Iterator[None]:
                 ) or winerr in (5, 32, 33)
                 if not transient or time.monotonic() >= deadline:
                     raise
-                time.sleep(0.01)
+                time.sleep(FILE_LOCK_POLL_INTERVAL_SECONDS)
         try:
             yield
         finally:

@@ -8,9 +8,11 @@ import uuid
 from collections.abc import Callable
 from typing import ContextManager, Optional
 
-from src.interfaces.quick_scan_work_values import WorkConflictError
-from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
-from src.interfaces.quick_scan_work_values import validate_transport_text as _safe_text
+from src.interfaces.quick_scan_work_values import (
+    WorkConflictError,
+    validate_safe_identifier as _safe,
+    validate_transport_text as _safe_text,
+)
 from src.storage.c06_observation_repo import assert_complete_observation_binding
 from src.storage.delivery_outbox_repo import (
     append_delivery_event,
@@ -24,8 +26,6 @@ from src.storage.work_checkpoint_query import read_verified_checkpoint
 from src.storage.work_item_repo import read_work_item
 from src.utils.quick_scan_result_outbox import (
     api_result_outbox_safe_token as _SAFE_TOKEN,
-)
-from src.utils.quick_scan_result_outbox import (
     canonical_bytes,
     canonical_sha256,
     delivery_key,

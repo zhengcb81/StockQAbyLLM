@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Dict, Optional
 
+from src.config.settings import DEFAULT_MAX_OUTPUT_TOKENS, DEFAULT_WORK_LEASE_SECONDS
 from src.runners.company_provider_setup import SearchGenerationOptions
 
 
@@ -65,7 +66,7 @@ def draft_company_run_request(
     question_pack_size: int = 1,
     thinking_enabled: Optional[bool] = None,
     max_output_tokens: Optional[int] = None,
-    work_lease_seconds: float = 600.0,
+    work_lease_seconds: float = DEFAULT_WORK_LEASE_SECONDS,
     shared_company_config: Optional[str] = None,
     shared_company_recovery_only: bool = False,
     native_source=None,
@@ -144,7 +145,7 @@ def _admitted_generation(draft: CompanyRunRequest) -> SearchGenerationOptions:
     generation: SearchGenerationOptions = {**draft.generation}
     if draft.question_pack_size > 1:
         generation.setdefault("thinking_enabled", True)
-        generation.setdefault("max_output_tokens", 8192)
+        generation.setdefault("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
     return generation
 
 

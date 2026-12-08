@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 
+from src.config.settings import DEFAULT_MAX_OUTPUT_TOKENS
 from src.core.models import Question
 from src.interfaces.quick_scan_lifecycle import CompanyRoutingPort
 from src.providers import llm_research_client
@@ -209,7 +210,8 @@ def run_ordered_company_scan(lifecycle, route_clients, *, config, questions, **o
         # channel. Generic vendor search alone is insufficient.
         if (
             not capabilities["native_final_json" if native_search else "external_final_json"]
-            or options.get("max_output_tokens", 8192) > capabilities["final_json_max_output_tokens"]
+            or options.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
+            > capabilities["final_json_max_output_tokens"]
         ):
             continue  # Pure pre-send incompatibility, not a paid failure or reask.
         current = routed_lifecycle(lifecycle, route, client)

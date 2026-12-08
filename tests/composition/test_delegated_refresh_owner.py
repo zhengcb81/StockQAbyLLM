@@ -24,8 +24,7 @@ from src.utils.quick_scan_refresh_admission import (
 )
 from src.utils.quick_scan_refresh_execution import prepare_execution
 from src.utils.quick_scan_work_transport import configure_budget_binding
-from tests.composition.test_c06_subject_public_e2e import actual as actual
-from tests.composition.test_c06_subject_public_e2e import invoke
+from tests.composition.test_c06_subject_public_e2e import actual as actual, invoke
 from tests.delegated_fixture import setup_delegated
 from tests.unit.test_quick_scan_budget import _policy
 

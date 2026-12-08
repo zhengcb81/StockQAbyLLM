@@ -18,8 +18,6 @@ from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.work_item_repo import mark_work_delivered, read_work_item
 from src.utils.quick_scan_result_outbox import (
     api_result_outbox_safe_token as _SAFE_TOKEN,
-)
-from src.utils.quick_scan_result_outbox import (
     canonical_bytes,
     canonical_sha256,
     delivery_key,

@@ -24,9 +24,7 @@ from src.utils import quick_scan_subject_journal as subject
 from src.utils.quick_scan_subject_owner import register
 from src.utils.quick_scan_work_decision_inspect import derive_work_decision
 from tests.composition.test_c06_refresh_admission import setup_admission
-from tests.composition.test_c06_subject_public_e2e import OWN
-from tests.composition.test_c06_subject_public_e2e import actual as actual
-from tests.composition.test_c06_subject_public_e2e import invoke, utc
+from tests.composition.test_c06_subject_public_e2e import OWN, actual as actual, invoke, utc
 from tests.unit.test_quick_scan_budget import _policy
 from tests.unit.test_quick_scan_question_pack_store import _prepare, _receipt
 

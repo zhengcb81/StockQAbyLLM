@@ -13,13 +13,12 @@ from datetime import datetime, timezone
 from json import JSONDecodeError
 from pathlib import Path
 
+from src.config.settings import DEFAULT_QUICK_SCAN_WORK_DB_FILENAME
 from src.core.models import REUSABLE_ANSWER_STATUSES
 from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
 from src.interfaces.quick_scan_result_proof import QuickScanResultProofPort
 from src.interfaces.quick_scan_work_values import (
     NativeCheckpointReadError,
-)
-from src.interfaces.quick_scan_work_values import (
     canonical_bindings as _canonical_bindings,
 )
 from src.interfaces.search_controls import resolve_search_endpoint
@@ -1221,7 +1220,7 @@ class ApprovedRefreshSession:
         # filename beside its model configuration. Legacy callers still bind
         # to that conventional location when no actual store is supplied.
         executor_path = (
-            Path(config_file).absolute().parent / "quick_scan_work.sqlite"
+            Path(config_file).absolute().parent / DEFAULT_QUICK_SCAN_WORK_DB_FILENAME
             if executor_store is None
             else executor_store.path
         )

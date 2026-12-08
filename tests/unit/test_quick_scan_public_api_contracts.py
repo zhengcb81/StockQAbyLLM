@@ -15,8 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from src.utils import quick_scan_work_store as store
-from src.utils import quick_scan_work_transport as transport
+from src.utils import quick_scan_work_store as store, quick_scan_work_transport as transport
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
 
@@ -470,8 +469,10 @@ def test_transport_imports_only_public_store_contracts():
 
 
 def test_shared_store_transaction_adapters_declare_versioned_contracts_and_owned_tables():
-    from src.utils import quick_scan_provided_context as provided_context
-    from src.utils import quick_scan_research_output as research_output
+    from src.utils import (
+        quick_scan_provided_context as provided_context,
+        quick_scan_research_output as research_output,
+    )
 
     assert research_output.MODULE_API_PROTOCOL == (
         "stockqa.quick-scan-research-output-adapter/1.1.0"

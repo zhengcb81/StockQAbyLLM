@@ -14,24 +14,18 @@ from src.core.models import (
     QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS,
     REUSABLE_ANSWER_STATUSES,
 )
-from src.interfaces.quick_scan_work_values import ENTITY_ID as _ENTITY_ID
 from src.interfaces.quick_scan_work_values import (
+    ENTITY_ID as _ENTITY_ID,
     Lease,
     LeaseFencedError,
     WorkConflictError,
-)
-from src.interfaces.quick_scan_work_values import (
     canonical_source_urls as _canonical_source_urls,
-)
-from src.interfaces.quick_scan_work_values import (
     quick_scan_receipt_sha256,
-)
-from src.interfaces.quick_scan_work_values import (
     sanitize_transport_receipt as _sanitized_receipt,
+    validate_safe_identifier as _safe,
+    validate_timestamp as _timestamp,
+    validate_transport_text as _safe_text,
 )
-from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
-from src.interfaces.quick_scan_work_values import validate_timestamp as _timestamp
-from src.interfaces.quick_scan_work_values import validate_transport_text as _safe_text
 from src.storage.attempt_repo import read_final_checkpoint_response
 from src.storage.checkpoint_repo import read_external_checkpoint_projection
 from src.storage.owner_decision_history_repo import (

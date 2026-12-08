@@ -133,6 +133,23 @@ extend-exclude = '''
 )/
 '''
 
+[tool.isort]
+profile = "black"
+line_length = 100
+combine_as_imports = true
+known_first_party = ["src", "scripts", "tests", "tools", "main", "main_with_llm"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "W"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+known-first-party = ["src", "scripts", "tests", "tools", "main", "main_with_llm"]
+
 [tool.mypy]
 python_version = "3.10"
 warn_return_any = true

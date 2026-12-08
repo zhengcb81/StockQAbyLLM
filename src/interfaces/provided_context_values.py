@@ -4,8 +4,8 @@ from datetime import date
 
 from src.interfaces.quick_scan_work_values import (
     canonical_source_urls as _canonical_source_urls,
+    validate_sha256 as _sha256,
 )
-from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
 
 PROVIDED_MEMBER_FIELDS = (
     "entity_id",

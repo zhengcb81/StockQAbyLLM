@@ -478,8 +478,7 @@ def coordinator_ports(tmp_path, monkeypatch):
     from src.core.models import Question
     from src.interfaces.quick_scan_owner_refresh import OwnerRefreshSnapshot
     from src.providers import llm_research_client as sdk
-    from src.utils import quick_scan_shared_company as entry
-    from src.utils import quick_scan_shared_routes as routes
+    from src.utils import quick_scan_shared_company as entry, quick_scan_shared_routes as routes
 
     state = {"rows": [row("Q1"), row("Q2")], "model_requests": 0}
     owner = SimpleNamespace(

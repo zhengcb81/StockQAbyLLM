@@ -21,6 +21,12 @@ receipts = load("receipt")
 
 
 class ModulePolicy(unittest.TestCase):
+    def test_python_changes_gate_detects_py_and_pyproject_only(self):
+        self.assertTrue(ci.has_python_changes(["src/config/settings.py"]))
+        self.assertTrue(ci.has_python_changes(["tests/unit/test_strict_json_fields.py"]))
+        self.assertTrue(ci.has_python_changes(["pyproject.toml"]))
+        self.assertFalse(ci.has_python_changes(["README.md", ".github/workflows/ci.yml"]))
+
     def test_ci_receipt_change_does_not_select_business_receipt_tests(self):
         from unittest.mock import patch
 
