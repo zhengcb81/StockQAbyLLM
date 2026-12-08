@@ -268,3 +268,53 @@ def test_oversize_body_is_bounded_and_never_corrupts_the_run(tmp_path):
                 assert len(persisted) <= 20000, "a persisted checkpoint must stay bounded"
         assert workspace.network_attempts == []
         assert workspace.real_home_accesses == []
+
+
+def _ledger_fingerprint(database) -> tuple:
+    """Read the durable money and answer rows without any schema validation."""
+    with sqlite3.connect(database) as connection:
+        attempts = tuple(
+            connection.execute(
+                "SELECT COUNT(*), COALESCE(SUM(request_counted),0),"
+                " COALESCE(SUM(actual_cost_micros),0), COALESCE(SUM(in_flight),0)"
+                " FROM quick_scan_budget_attempt"
+            ).fetchone()
+        )
+        checkpoints = connection.execute("SELECT COUNT(*) FROM answer_checkpoint").fetchone()[0]
+        deliveries = connection.execute(
+            "SELECT COUNT(*) FROM quick_scan_result_delivery"
+        ).fetchone()[0]
+    return attempts, int(checkpoints), int(deliveries)
+
+
+def test_older_ledger_version_is_never_silently_rewritten(tmp_path):
+    """A ledger written by an older release must migrate or fail closed, never lose rows."""
+    workspace = _single_question_workspace(tmp_path, "https://127.0.0.1:0")
+    with serving(lambda request: receipt_plan(_question_id())) as endpoint:
+        workspace.base_url = endpoint.base_url
+        workspace.materialize()
+        workspace.install_guard(allow_port=endpoint.port)
+
+        healthy = workspace.run(timeout=ANSWER_TIMEOUT_SECONDS)
+        assert healthy.returncode == 0, healthy.stdout[-3000:] + healthy.stderr[-3000:]
+        requests_before = endpoint.request_count
+        before_fingerprint = _ledger_fingerprint(workspace.database)
+        assert before_fingerprint[0][0] == 1 and before_fingerprint[1] == 1
+
+        # Roll the on-disk version back to stand in for an older release's ledger.
+        with sqlite3.connect(workspace.database) as connection:
+            current = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            connection.execute(f"PRAGMA user_version={current - 1}")
+            connection.commit()
+        assert current > 1
+
+        recovered = workspace.run(
+            "--recover-checkpoints", "--seal-deliveries", timeout=ANSWER_TIMEOUT_SECONDS
+        )
+
+        # Never spend again, never rewrite the money or the answers, never half-migrate.
+        assert endpoint.request_count == requests_before
+        assert _ledger_fingerprint(workspace.database) == before_fingerprint
+        assert recovered.returncode in {0, 1}, recovered.stdout[-3000:] + recovered.stderr[-3000:]
+        assert _integrity(workspace.database) == "ok"
+        assert workspace.network_attempts == []
