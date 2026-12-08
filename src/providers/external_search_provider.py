@@ -343,6 +343,7 @@ class ExternalSearchProvider:
     ) -> dict[str, Any]:
         """Shared one-request transport; no implicit retries or control POSTs."""
         kind = self.route["kind"]
+        timeout = resolve_external_search_timeout_from_env()
         session = http_client_manager.get_metered_sync_session()
         permit.consume_for_post()
         receipt: dict[str, Any] = {
@@ -362,7 +363,7 @@ class ExternalSearchProvider:
                 method,
                 self.route["endpoint"],
                 headers=headers,
-                timeout=resolve_external_search_timeout_from_env(),
+                timeout=timeout,
                 stream=True,
                 allow_redirects=False,
                 **data,

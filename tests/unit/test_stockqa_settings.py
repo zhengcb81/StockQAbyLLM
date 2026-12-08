@@ -319,6 +319,39 @@ def test_live_env_vars_are_dynamically_consumed_end_to_end(
     assert session.request.call_args.kwargs["timeout"] == 17.25
 
 
+def test_invalid_external_search_timeout_fails_before_consuming_send_permit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ext_dir = tmp_path / "ext_bad_timeout"
+    ext_dir.mkdir()
+    provider = _provider(ext_dir, monkeypatch, "brave")
+    permit = _permit(ext_dir, provider)
+    consume_calls = 0
+    real_consume = permit.consume_for_post
+
+    def spy_consume() -> None:
+        nonlocal consume_calls
+        consume_calls += 1
+        real_consume()
+
+    monkeypatch.setattr(permit, "consume_for_post", spy_consume)
+    session = Mock()
+    monkeypatch.setattr(
+        "src.providers.external_search_provider.http_client_manager.get_metered_sync_session",
+        lambda: session,
+    )
+    monkeypatch.setenv("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "not-a-number")
+
+    with pytest.raises(ValueError, match="STOCKQA_EXTERNAL_SEARCH_TIMEOUT") as exc_info:
+        provider.fetch(permit, query="Fixture", top_k=2, locale="en-US")
+
+    assert type(exc_info.value) is ValueError
+    assert consume_calls == 0
+    assert session.request.call_count == 0
+    # Verify the underlying one-shot permit is genuinely still unconsumed.
+    real_consume()
+
+
 @pytest.mark.parametrize(
     "statement",
     [
