@@ -416,7 +416,11 @@ def test_every_published_console_script_launches_from_empty_working_directory(
     _, _, scripts = _project_metadata()
     env = _child_env(installed.root)
     assert env["PYTHONPATH"] == ""
-    assert SYSTEM_VARIABLES <= set(env)
+    # Only the system variables that exist on this platform are carried over;
+    # the Windows-only names are simply absent on POSIX.
+    platform_variables = {name for name in os.environ if name.upper() in SYSTEM_VARIABLES}
+    assert platform_variables <= set(env)
+    assert env["PATH"] == os.environ["PATH"]
     docs_available = _venv_has_module(installed, "mkdocs")
     repo_text = str(REPO_ROOT.resolve()).lower()
     launched: list[str] = []
