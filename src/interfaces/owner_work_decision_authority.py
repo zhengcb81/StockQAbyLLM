@@ -8,8 +8,6 @@ from datetime import datetime
 
 from src.interfaces.owner_work_decision_values import (
     validate_comparison_target,
-)
-from src.interfaces.owner_work_decision_values import (
     validate_decision_identifier as _safe,
 )
 from src.utils.quick_scan_result_outbox import canonical_sha256

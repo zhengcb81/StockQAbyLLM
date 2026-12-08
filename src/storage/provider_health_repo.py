@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
+from src.config.settings import SQLITE_READ_TIMEOUT_SECONDS
+
 SCHEMA_VERSION = 1
 
 
@@ -75,7 +77,9 @@ class ProviderHealthRepository:
     @contextmanager
     def __writer(self, *, create: bool = False) -> Iterator[sqlite3.Connection]:
         target = str(self.__path) if create else self.__path.as_uri() + "?mode=rw"
-        with closing(sqlite3.connect(target, uri=not create, timeout=5)) as connection:
+        with closing(
+            sqlite3.connect(target, uri=not create, timeout=SQLITE_READ_TIMEOUT_SECONDS)
+        ) as connection:
             connection.row_factory = sqlite3.Row
             with connection:
                 connection.execute("BEGIN IMMEDIATE")

@@ -44,6 +44,12 @@ from src.config.config_manager import ConfigManager
 from src.config.json_config_manager import JSONConfigManager
 from src.config.llm_config import LLMConfig
 from src.config.quick_scan_search_policy import prepare_company_search_policy
+from src.config.settings import (
+    DEFAULT_LLM_CONFIG_FILE,
+    DEFAULT_QUICK_SCAN_WORK_DB_FILENAME,
+    DEFAULT_WORK_LEASE_SECONDS,
+    MAX_WORK_LEASE_SECONDS,
+)
 from src.core.exceptions import ProcessingError, ProjectFileNotFoundError
 from src.core.models import (
     REUSABLE_ANSWER_STATUSES,
@@ -88,19 +94,13 @@ from src.runners.company_model_execution import (
 from src.runners.company_provider_setup import (
     CompanyProviderDependencies,
     CompanyProviderOptions,
-)
-from src.runners.company_provider_setup import (
     SearchGenerationOptions as _SearchGenerationOptions,
-)
-from src.runners.company_provider_setup import (
     build_company_provider_plan,
 )
 from src.runners.company_recovery_evidence import (
     read_original_execution_evidence,
     recover_original_shared_company_answers,
     select_original_questions,
-)
-from src.runners.company_recovery_evidence import (
     shared_recovery_report_state as shared_recovery_report_state,
 )
 from src.runners.company_run_io import (
@@ -201,7 +201,7 @@ def validate_work_lease_seconds(value: Any) -> float:
         seconds = float(value)
     except (ValueError, OverflowError) as error:
         raise ValueError("work_lease_seconds must be a positive finite number <= 86400") from error
-    if not math.isfinite(seconds) or not 0 < seconds <= 86400:
+    if not math.isfinite(seconds) or not 0 < seconds <= MAX_WORK_LEASE_SECONDS:
         raise ValueError("work_lease_seconds must be a positive finite number <= 86400")
     return seconds
 
@@ -318,7 +318,7 @@ class QuickScanWorkLifecycle:
         scan_id: str,
         identity: Dict[str, Any],
         generation: int = 1,
-        lease_seconds: float = 600.0,
+        lease_seconds: float = DEFAULT_WORK_LEASE_SECONDS,
         routing_fingerprint: str = "d" * 64,
         route_id: str = "cli",
         provider_name: str = "quick-scan-cli",
@@ -2117,7 +2117,7 @@ class LLMRunner:
         question_pack_size: int = 1,
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
-        work_lease_seconds: float = 600.0,
+        work_lease_seconds: float = DEFAULT_WORK_LEASE_SECONDS,
         shared_company_config: Optional[str] = None,
     ) -> int:
         """运行LLM模式处理。
@@ -2197,8 +2197,10 @@ class LLMRunner:
                 raise ValueError("received_checkpoint_original_task_required")
             if not scoped_input:
                 authority = load_run_c06_authority(c06_authority)
-                llm_config = LLMConfig("llm_apis.json")
-                store = QuickScanWorkStore(llm_config.config_file.parent / "quick_scan_work.sqlite")
+                llm_config = LLMConfig(DEFAULT_LLM_CONFIG_FILE)
+                store = QuickScanWorkStore(
+                    llm_config.config_file.parent / DEFAULT_QUICK_SCAN_WORK_DB_FILENAME
+                )
                 result = quick_scan_refresh_execution.recover_paid_answers_from_sqlite(
                     store,
                     entity_id=entity_id,
@@ -2258,7 +2260,7 @@ class LLMRunner:
                     ),
                 )
             policy = llm_provider.final_answer_diagnostic_policy(
-                Path.cwd() / "llm_apis.json", recovery_only=True
+                Path.cwd() / DEFAULT_LLM_CONFIG_FILE, recovery_only=True
             )
             session = quick_scan_owner_refresh_api.adapt_owner_refresh(
                 quick_scan_refresh_execution.prepare_execution(
@@ -2301,7 +2303,7 @@ class LLMRunner:
                 raise ValueError("shared_company_original_task_required")
             read_shared_company_config(shared_company_config)
         work_lease_seconds = validate_work_lease_seconds(work_lease_seconds)
-        if work_lease_seconds != 600.0 and (
+        if work_lease_seconds != DEFAULT_WORK_LEASE_SECONDS and (
             not company
             or batch_file
             or seal_deliveries
@@ -2383,7 +2385,7 @@ class LLMRunner:
                 single_options["native_work_selection"] = native_work_selection
             if shared_company_config is not None:
                 single_options["shared_company_config"] = shared_company_config
-            if work_lease_seconds != 600.0:
+            if work_lease_seconds != DEFAULT_WORK_LEASE_SECONDS:
                 single_options["work_lease_seconds"] = work_lease_seconds
             if question_pack_size != 1:
                 single_options["question_pack_size"] = question_pack_size
@@ -2455,8 +2457,10 @@ class LLMRunner:
             )
         else:
             authority = load_run_c06_authority(c06_authority)
-            llm_config = LLMConfig("llm_apis.json")
-            store = QuickScanWorkStore(llm_config.config_file.parent / "quick_scan_work.sqlite")
+            llm_config = LLMConfig(DEFAULT_LLM_CONFIG_FILE)
+            store = QuickScanWorkStore(
+                llm_config.config_file.parent / DEFAULT_QUICK_SCAN_WORK_DB_FILENAME
+            )
             report = quick_scan_delivery_seal.seal_pending_deliveries(store, authority=authority)
         payload = {
             "schema": "stockqa.seal_deliveries/1.0.0",
@@ -2489,7 +2493,7 @@ class LLMRunner:
         question_pack_size: int = 1,
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
-        work_lease_seconds: float = 600.0,
+        work_lease_seconds: float = DEFAULT_WORK_LEASE_SECONDS,
         shared_company_config: Optional[str] = None,
         shared_company_recovery_only: bool = False,
         native_source=None,

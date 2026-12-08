@@ -10,8 +10,10 @@ from contextlib import closing
 from pathlib import Path
 from typing import NoReturn, cast
 
-from src.interfaces.owner_work_decision_values import format_decision_time as _utc
-from src.interfaces.owner_work_decision_values import validate_comparison_target
+from src.interfaces.owner_work_decision_values import (
+    format_decision_time as _utc,
+    validate_comparison_target,
+)
 from src.interfaces.quick_scan_work_values import WorkConflictError
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import read_attempt_response

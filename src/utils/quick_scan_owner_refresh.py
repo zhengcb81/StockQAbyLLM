@@ -19,8 +19,10 @@ from typing import Protocol, cast
 
 from src.core.models import Answer, QABatchResult, QAResult
 from src.storage.owner_refresh_binding_repo import ordered_targets
-from src.storage.refresh_owner_wire import OwnerRefreshRejected as OwnerRefreshRejected
-from src.storage.refresh_owner_wire import read_owner_response
+from src.storage.refresh_owner_wire import (
+    OwnerRefreshRejected as OwnerRefreshRejected,
+    read_owner_response,
+)
 from src.storage.subject_dispatch_repo import validate_receipt
 from src.utils import quick_scan_subject_owner
 from src.utils.logger import get_package_logger, log_native_refusal

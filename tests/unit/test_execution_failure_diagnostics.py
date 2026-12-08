@@ -15,9 +15,11 @@ from uuid import uuid4
 import pytest
 
 from src.storage.feedback_repo import feedback_repository
-from src.utils import execution_feedback
-from src.utils import logger as diagnostic_log
-from src.utils import quick_scan_feedback_observation as feedback
+from src.utils import (
+    execution_feedback,
+    logger as diagnostic_log,
+    quick_scan_feedback_observation as feedback,
+)
 from src.utils.quick_scan_refresh_admission import AdmissionRejected
 from tests.unit.test_qa_question_pack import engine, q
 

@@ -25,6 +25,14 @@ from functools import partial, wraps
 from pathlib import Path
 from typing import Any, Protocol
 
+from src.config.settings import (
+    DAILY_LOG_MAX_BYTES,
+    DEFAULT_SETTINGS,
+    FILE_LOCK_MIN_TIMEOUT_SECONDS,
+    FILE_LOCK_TIMEOUT_SECONDS,
+    LOG_BACKUP_COUNT,
+    SUBPROCESS_STDERR_WINDOW_BYTES,
+)
 from src.interfaces.quick_scan_work_values import (
     AdmissionRejected,
     BudgetAdmissionError,
@@ -455,12 +463,12 @@ def cli_bootstrap(
 
 # 日志目录
 LOG_DIR = DEFAULT_LOG_DIR
-_DAILY_LOG_MAX_BYTES = 2 * 1024 * 1024
+_DAILY_LOG_MAX_BYTES = DAILY_LOG_MAX_BYTES
 
 # Q05（LLM-08）单条日志记录最大长度（含 traceback），超出即截断。
-LOG_RECORD_MAX_CHARS = 2000
+LOG_RECORD_MAX_CHARS = DEFAULT_SETTINGS.logging.record_max_chars
 
-_SUBPROCESS_STDERR_WINDOW = 8192
+_SUBPROCESS_STDERR_WINDOW = SUBPROCESS_STDERR_WINDOW_BYTES
 # Leave space for the logging prefix without losing the exception at the end.
 _SUBPROCESS_STDERR_CHARS = LOG_RECORD_MAX_CHARS - 256
 
@@ -575,16 +583,16 @@ class DurableRotatingSink:
         path: Path | None = None,
         *,
         max_bytes: int = _DAILY_LOG_MAX_BYTES,
-        backup_count: int = 5,
+        backup_count: int = LOG_BACKUP_COUNT,
         line_sep: str = "\n",
-        lock_timeout: float = 10.0,
+        lock_timeout: float = FILE_LOCK_TIMEOUT_SECONDS,
     ) -> None:
         self._fixed_path = Path(path).absolute() if path is not None else None
         self._max_bytes = max(1, int(max_bytes))
         self._backup_count = max(1, int(backup_count))
         self._line_sep = line_sep
         self._line_sep_bytes = line_sep.encode("ascii")
-        self._lock_timeout = max(2.0, float(lock_timeout))
+        self._lock_timeout = max(FILE_LOCK_MIN_TIMEOUT_SECONDS, float(lock_timeout))
         self._warned_permanent: set[tuple[str, str, int | None]] = set()
 
     @staticmethod
@@ -724,7 +732,7 @@ class _DailyFileHandler(logging.Handler):
         path: Path | None = None,
         *,
         max_bytes: int = _DAILY_LOG_MAX_BYTES,
-        backup_count: int = 5,
+        backup_count: int = LOG_BACKUP_COUNT,
         probe: bool = True,
     ) -> None:
         super().__init__()

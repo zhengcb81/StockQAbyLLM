@@ -24,8 +24,8 @@ from tests.unit.test_quick_scan_feedback_observation import (  # noqa: E402
     _request,
     _settled_without_answer,
 )
-from tests.unit.test_quick_scan_work_store import _created  # noqa: E402
-from tests.unit.test_quick_scan_work_store import (
+from tests.unit.test_quick_scan_work_store import (  # noqa: E402
+    _created,
     _prepared,
     _store,
     _synthetic_search_receipt,

@@ -15,8 +15,6 @@ from src.utils._quick_scan_company_task_factory import (
 )
 from src.utils.quick_scan_component_api import (
     CompanyAgentPublicOperations as CompanyAgentPublicOperations,
-)
-from src.utils.quick_scan_component_api import (
     company_agent_public_api,
     supports_public_api,
     supports_public_api_operations,

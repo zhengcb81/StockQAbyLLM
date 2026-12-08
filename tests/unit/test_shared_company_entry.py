@@ -551,8 +551,7 @@ def test_partial_export_is_not_published_and_resumes_original_checkpoint(
     import src.utils.quick_scan_owner_research as services_module
     from src.core.models import Question
     from src.interfaces.quick_scan_owner_refresh import OwnerRefreshSnapshot
-    from src.utils import quick_scan_company_api as owner_api
-    from src.utils import quick_scan_shared_company as module
+    from src.utils import quick_scan_company_api as owner_api, quick_scan_shared_company as module
 
     subject = {"entity_id": "ENT_A", "scope": "entity"}
     entries = {"Q1": {"kind": "work"}, "Q2": {"kind": "work"}}

@@ -16,9 +16,7 @@ from src.storage import budget_journal
 from src.utils import (
     async_entrypoint,
     execution_feedback,
-)
-from src.utils import logger as logger_mod
-from src.utils import (
+    logger as logger_mod,
     quick_scan_owner_process_env,
     quick_scan_owner_research,
     quick_scan_work_decision_authority,

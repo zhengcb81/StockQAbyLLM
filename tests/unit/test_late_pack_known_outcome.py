@@ -12,8 +12,7 @@ from src.interfaces.dispatch_context import DispatchContext, PromptPolicyContext
 from src.utils import quick_scan_work_transport as native_transport
 from src.utils.quick_scan_work_decision_inspect import derive_work_decision
 from src.utils.quick_scan_work_store import QuickScanWorkStore, WorkConflictError
-from tests.unit.test_known_outcome_singleton import single
-from tests.unit.test_known_outcome_singleton import transport as transport
+from tests.unit.test_known_outcome_singleton import single, transport as transport
 from tests.unit.test_quick_scan_known_outcome import authority, immutable
 
 

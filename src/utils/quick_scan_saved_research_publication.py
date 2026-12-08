@@ -16,8 +16,6 @@ from src.storage.attempt_repo import read_final_checkpoint_response
 from src.storage.refresh_admission_inputs import read_inspection_json
 from src.storage.research_delivery_authority import (
     require_checkpoint_publisher,
-)
-from src.storage.research_delivery_authority import (
     require_saved_publication_authority as require_saved_publication_authority,
 )
 from src.storage.work_ledger_queries import ReadOnlyWorkView
@@ -26,29 +24,17 @@ from src.utils.quick_scan_component_api import supports_public_api_operations
 from src.utils.quick_scan_delivery_package import build_complete_checkpoint_package
 
 from .quick_scan_result_outbox import strict_json_loads
-from .quick_scan_saved_publication_inspect import KIND as KIND
-from .quick_scan_saved_publication_inspect import PURPOSE as PURPOSE
-from .quick_scan_saved_publication_inspect import WORK_KEYS as WORK_KEYS
 from .quick_scan_saved_publication_inspect import (
+    KIND as KIND,
+    PURPOSE as PURPOSE,
+    WORK_KEYS as WORK_KEYS,
     derive_publication as derive_publication,
-)
-from .quick_scan_saved_publication_inspect import (
     derive_publication_in_transaction,
-)
-from .quick_scan_saved_publication_inspect import (
     derive_publication_inspection as derive_publication_inspection,
-)
-from .quick_scan_saved_publication_inspect import (
     inspect_publication as inspect_publication,
-)
-from .quick_scan_saved_publication_inspect import (
     native_dependencies as native_dependencies,
-)
-from .quick_scan_saved_publication_inspect import (
     publication_receipt,
     read_publication,
-)
-from .quick_scan_saved_publication_inspect import (
     validate_checkpoint as validate_checkpoint,
 )
 from .quick_scan_work_store import QuickScanWorkStore

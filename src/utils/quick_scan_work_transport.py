@@ -39,20 +39,12 @@ from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError,
     Lease,
     LeaseFencedError,
-)
-from src.interfaces.quick_scan_work_values import (
     QuickScanWorkPersistenceError as QuickScanWorkPersistenceError,
-)
-from src.interfaces.quick_scan_work_values import (
     ResearchOutputProjectionError,
     SendPermit,
     canonical_native_events,
     cost_to_micros,
-)
-from src.interfaces.quick_scan_work_values import (
     quick_scan_receipt_sha256 as _receipt_sha256,
-)
-from src.interfaces.quick_scan_work_values import (
     sanitize_transport_receipt,
     validate_transport_text,
 )
@@ -79,17 +71,11 @@ from src.utils.quick_scan_observation_context import (
 )
 from src.utils.quick_scan_research_intent import (
     api_research_intent_anchor_original_receipt as anchor_original_receipt,
-)
-from src.utils.quick_scan_research_intent import (
     api_research_intent_prepare_native_send as prepare_native_send_intent,
-)
-from src.utils.quick_scan_research_intent import (
     api_research_intent_record_native_send as record_native_send_intent,
 )
 from src.utils.quick_scan_research_session import (
     api_research_session_active_id as active_id,
-)
-from src.utils.quick_scan_research_session import (
     api_research_session_active_intent_sha256 as active_intent_sha256,
 )
 

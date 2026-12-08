@@ -18,10 +18,14 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any
 
 from src.config.quick_scan_prepaid_values import validate_config
+from src.config.settings import (
+    DEFAULT_MAX_IN_MEMORY_RESPONSE_BYTES,
+    DEFAULT_MAX_JSON_UNWRAP_LAYERS,
+    DEFAULT_SETTINGS,
+)
 from src.core.quick_scan_external_match import validate_fetch_url
 from src.interfaces.json_fields import strict_search_json
 
@@ -59,16 +63,7 @@ EXECUTION_POLICY_IDS = frozenset(
 )
 _SCHEMA_PATH = Path(__file__).resolve().parent / "quick_scan_search_policy.schema.json"
 _EXECUTION_SCHEMA_PATH = _SCHEMA_PATH.with_name("quick_scan_search_policy_v1_1.schema.json")
-EXTERNAL_ENDPOINTS = MappingProxyType(
-    {
-        "deepseek_search": "https://api.deepseek.com/v1/tools/search",
-        "deepseek_fetch": "https://api.deepseek.com/v1/tools/fetch",
-        "brave": "https://api.search.brave.com/res/v1/web/search",
-        "tavily": "https://api.tavily.com/search",
-        "zai_rest": "https://api.z.ai/api/paas/v4/web_search",
-        "zai_mcp_streamable": "https://api.z.ai/api/mcp/web_search_prime/mcp",
-    }
-)
+EXTERNAL_ENDPOINTS = DEFAULT_SETTINGS.endpoints.external_search_endpoints()
 _SHARED_PUBLISHER_HOSTS = frozenset(
     {
         "sec.gov",
@@ -624,9 +619,9 @@ def _validate_shape(document: dict[str, Any]) -> None:
     company_cap = retrieval.get("max_company_evidence_unicode_characters")
     if company_cap is not None:
         _require(type(company_cap) is int and company_cap >= 1, "company_cap_invalid")
-    unwrap_layers = retrieval.get("max_json_unwrap_layers", 3)
+    unwrap_layers = retrieval.get("max_json_unwrap_layers", DEFAULT_MAX_JSON_UNWRAP_LAYERS)
     _require(type(unwrap_layers) is int and 1 <= unwrap_layers <= 16, "unwrap_layers_invalid")
-    max_bytes = retrieval.get("max_in_memory_response_bytes", 32 * 1024 * 1024)
+    max_bytes = retrieval.get("max_in_memory_response_bytes", DEFAULT_MAX_IN_MEMORY_RESPONSE_BYTES)
     _require(type(max_bytes) is int and max_bytes >= 1024, "retrieval_invalid")
     _require(
         retrieval.get("raw_response_persistence", False) is False,

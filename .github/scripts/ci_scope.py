@@ -211,6 +211,10 @@ def module_plan(base, explicit):
     return picked
 
 
+def has_python_changes(changed):
+    return any(path.endswith(".py") or path == "pyproject.toml" for path in changed)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["version", "plan", "test", "run-plan"])
@@ -234,8 +238,10 @@ def main():
             declared.extend(line.partition(":")[2].split())
     nodes = module_plan(args.base, declared)
     if args.mode == "plan":
+        python_changed = has_python_changes(diff(args.base))
         output("tests", json.dumps(nodes, ensure_ascii=True))
         output("needed", str(bool(nodes)).lower())
+        output("python_changed", str(python_changed).lower())
         platforms = ["ubuntu-latest"]
         if any(
             re.search(

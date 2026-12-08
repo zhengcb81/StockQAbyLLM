@@ -11,12 +11,11 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import math
 import re
 from datetime import datetime
 from typing import Any
 
-from src.interfaces.json_fields import reject_duplicate_json_keys
+from src.interfaces.json_fields import loads_strict_json
 
 OUTBOX_SCHEMA = "quick-scan-result-outbox"
 OUTBOX_SCHEMA_VERSION = 1
@@ -83,28 +82,15 @@ def canonical_sha256(value: object) -> str:
 def strict_json_loads(text: str | bytes | bytearray) -> Any:
     """RFC 8259 strict load: unique keys at EVERY level, finite numbers only.
 
-    Shares the duplicate-key hook with the response parser (one shared capability,
-    never a second omission-prone copy) and refuses ``NaN`` / ``Infinity``
-    tokens AND numerically overflowing literals (``1e400`` silently becomes
-    ``inf`` under plain ``json.loads``) at every nesting level. Callers at the
-    authority-loader and standard-answer-body entries must never silently take
-    the last value of an ambiguous key or a non-finite number.
+    Delegates to the canonical ``loads_strict_json`` helper in
+    ``src.interfaces.json_fields`` so duplicate-key handling and rejection of
+    ``NaN`` / ``Infinity`` / overflowing floats (``1e400``) stay unified across
+    the codebase.
     """
-
-    def _reject_constant(value: str) -> None:
-        raise ValueError(f"non-finite JSON number is not allowed: {value}")
-
-    def _finite_float(value: str) -> float:
-        number = float(value)
-        if not math.isfinite(number):
-            raise ValueError(f"non-finite JSON number is not allowed: {value}")
-        return number
-
-    return json.loads(
+    return loads_strict_json(
         text,
-        object_pairs_hook=reject_duplicate_json_keys,
-        parse_constant=_reject_constant,
-        parse_float=_finite_float,
+        reject_nonfinite=True,
+        allow_identical_duplicates=True,
     )
 
 

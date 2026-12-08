@@ -11,8 +11,10 @@ from pathlib import Path
 import pytest
 
 from src.providers.llm_provider import LLMProvider
-from src.utils import quick_scan_owner_research as research_mod
-from src.utils import quick_scan_work_decision_authority as auth_mod
+from src.utils import (
+    quick_scan_owner_research as research_mod,
+    quick_scan_work_decision_authority as auth_mod,
+)
 from src.utils.quick_scan_owner_refresh import (
     OwnerRefreshClient,
     OwnerRefreshRejected,

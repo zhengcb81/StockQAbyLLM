@@ -10,8 +10,7 @@ from pathlib import Path
 import pytest
 
 from src.interfaces.dispatch_context import DispatchContext, RouteBinding, WorkBinding
-from src.utils import quick_scan_observation_context as ctx
-from src.utils import quick_scan_work_transport as transport
+from src.utils import quick_scan_observation_context as ctx, quick_scan_work_transport as transport
 from src.utils.quick_scan_result_outbox import canonical_sha256
 from src.utils.quick_scan_work_store import QuickScanWorkStore, WorkConflictError
 

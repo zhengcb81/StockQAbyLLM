@@ -9,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Callable, ContextManager, Optional, Protocol, Sequence
 
+from src.config.settings import MAX_WORK_LEASE_SECONDS, SQLITE_WRITE_TIMEOUT_SECONDS
 from src.interfaces.quick_scan_work_values import (
     BINDING_ID,
     ENTITY_ID,
@@ -171,7 +172,7 @@ def is_work_released_unsent(
         sqlite3.connect(
             path.resolve().as_uri() + "?mode=ro",
             uri=True,
-            timeout=120,
+            timeout=SQLITE_WRITE_TIMEOUT_SECONDS,
             isolation_level=None,
         )
     ) as connection:
@@ -378,7 +379,9 @@ class WorkItemRepository:
     def claim(self, work_item_id: str, *, lease_seconds: float) -> Optional[Lease]:
         """Claim only pending work; expired leases require explicit recovery first."""
         validate_safe_identifier(work_item_id, "work_item_id")
-        seconds = validate_positive_number(lease_seconds, "lease_seconds", maximum=86400)
+        seconds = validate_positive_number(
+            lease_seconds, "lease_seconds", maximum=MAX_WORK_LEASE_SECONDS
+        )
         with self.__transaction() as connection:
             now = self.__now()
             return claim_pending(connection, work_item_id, seconds, now)

@@ -13,15 +13,15 @@ from typing import Any, Dict, List, Optional
 from src.config.llm_config import LLMConfig
 from src.config.settings import (
     DEFAULT_LLM_BASE_URL,
+    DEFAULT_LLM_CONFIG_FILE,
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT,
+    MIMO_TOKEN_PLAN_BASE_URL,
 )
 from src.core.models import Question, SearchResult
 from src.interfaces.dispatch_context import (
     AnalysisSubjectScope,
     DispatchContext,
-)
-from src.interfaces.dispatch_context import (
     build_analysis_subject_scope as build_analysis_subject_scope,
 )
 from src.interfaces.model_resolution import normalize_model_resolution
@@ -148,7 +148,7 @@ class BaseLLMProvider(SearchProvider):
         model: Optional[str] = None,
         company_name: Optional[str] = None,
         provider_name: Optional[str] = None,
-        config_file: str = "llm_apis.json",
+        config_file: str = DEFAULT_LLM_CONFIG_FILE,
         require_search: bool = False,
         entity_id: Optional[str] = None,
         model_resolution: Optional[Dict[str, Any]] = None,
@@ -220,7 +220,7 @@ class BaseLLMProvider(SearchProvider):
                     "LLM_API_KEY",
                 ]
                 if (self.provider_name or "").casefold() == "mimo":
-                    if self.base_url.casefold().startswith("https://token-plan-cn.xiaomimimo.com/"):
+                    if self.base_url.casefold().startswith(MIMO_TOKEN_PLAN_BASE_URL.casefold()):
                         env_key_names = [
                             "MIMO_PLAN_API_KEY",
                             "MIMO_API_KEY",

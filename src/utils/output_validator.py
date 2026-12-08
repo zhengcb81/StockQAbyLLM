@@ -11,7 +11,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
+from src.config.settings import ENSURE_ASCII, JSON_INDENT
 from src.core.exceptions import ValidationError
+from src.storage.atomic_output import atomic_write_text
 from src.utils.logger import get_logger, log_caught_failure
 
 
@@ -290,8 +292,10 @@ class OutputValidator:
                     removed_count += 1
 
             # 写回文件
-            with open(output_path, "w", encoding="utf-8") as f:
-                json.dump(output_data, f, ensure_ascii=False, indent=4)
+            atomic_write_text(
+                output_path,
+                json.dumps(output_data, ensure_ascii=ENSURE_ASCII, indent=JSON_INDENT),
+            )
 
             self.logger.info("  已移除 %d 个多余问题", removed_count)
             return True
@@ -341,8 +345,10 @@ class OutputValidator:
                     output_data.update(result.to_dict())
 
                     # 写回文件
-                    with open(output_path, "w", encoding="utf-8") as f:
-                        json.dump(output_data, f, ensure_ascii=False, indent=4)
+                    atomic_write_text(
+                        output_path,
+                        json.dumps(output_data, ensure_ascii=ENSURE_ASCII, indent=JSON_INDENT),
+                    )
 
                     repaired.append(question)
                     success = True

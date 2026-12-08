@@ -35,8 +35,10 @@ from src.storage.external_search_repo import (
     ExternalSearchPort,
     external_search_repository,
 )
-from src.utils import quick_scan_external_continuation as continuation
-from src.utils import quick_scan_external_journal as journal
+from src.utils import (
+    quick_scan_external_continuation as continuation,
+    quick_scan_external_journal as journal,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 

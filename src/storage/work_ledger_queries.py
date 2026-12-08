@@ -7,8 +7,10 @@ from contextlib import closing, contextmanager
 from typing import Callable, Iterator, Optional, Sequence
 
 from src.interfaces.execution_evidence import ExecutionEvidenceSnapshot
-from src.interfaces.quick_scan_work_values import WorkConflictError
-from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
+from src.interfaces.quick_scan_work_values import (
+    WorkConflictError,
+    validate_safe_identifier as _safe,
+)
 from src.interfaces.sqlite_reader import CloseableSQLiteReader, SQLiteReadConnection
 from src.storage import research_output_repo
 from src.storage.attempt_repo import (
@@ -29,11 +31,7 @@ from src.storage.delivery_outbox_repo import read_delivery_events, read_result_d
 from src.storage.execution_evidence_repo import execution_snapshot
 from src.storage.owner_decision_history_repo import (
     projected_checkpoint_successor,
-)
-from src.storage.owner_decision_history_repo import (
     read_original_binding as read_owner_binding,
-)
-from src.storage.owner_decision_history_repo import (
     read_owner_retry_projection,
 )
 from src.storage.question_pack_repo import read_question_pack

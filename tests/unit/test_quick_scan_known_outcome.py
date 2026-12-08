@@ -25,8 +25,7 @@ from src.utils.quick_scan_work_store import (
     WorkConflictError,
 )
 from tests.c06_legacy_fixture import remove_c06_additions
-from tests.unit.test_c06_subject_send import receipt as subject_receipt
-from tests.unit.test_c06_subject_send import v2
+from tests.unit.test_c06_subject_send import receipt as subject_receipt, v2
 from tests.unit.test_quick_scan_question_pack_store import (
     _mark,
     _policy,

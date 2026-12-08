@@ -11,9 +11,9 @@ from src.interfaces.model_resolution import model_resolution_sha256
 from src.interfaces.quick_scan_work_values import (
     WorkConflictError,
     quick_scan_receipt_sha256,
+    validate_safe_identifier as _safe,
+    validate_sha256 as _sha256,
 )
-from src.interfaces.quick_scan_work_values import validate_safe_identifier as _safe
-from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import response_record
 

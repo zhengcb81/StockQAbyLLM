@@ -7,6 +7,7 @@ import importlib
 import sys
 from pathlib import Path
 
+from src.config.settings import DEFAULT_MAX_OUTPUT_TOKENS
 from src.utils import quick_scan_owner_research
 from src.utils.quick_scan_component_api import (
     companion_import_roots,
@@ -379,7 +380,7 @@ def run_shared_company_scan(
     cost_resolver=None,
     question_pack_size=1,
     thinking_enabled=True,
-    max_output_tokens=8192,
+    max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
     transport_origin="stockqa_live",
     recovery_only=False,
     ordered_scope=None,

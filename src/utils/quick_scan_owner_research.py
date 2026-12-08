@@ -46,23 +46,13 @@ from src.utils.quick_scan_provided_context import (
 )
 from src.utils.quick_scan_research_intent import (
     api_research_intent_build_binding as build_intent,
-)
-from src.utils.quick_scan_research_intent import (
     api_research_intent_endpoint_profile_id as make_profile_id,
-)
-from src.utils.quick_scan_research_intent import (
     api_research_intent_get_response as get_intent_response,
-)
-from src.utils.quick_scan_research_intent import (
     api_research_intent_is_endpoint_profile_id as is_opaque_profile_id,
 )
 from src.utils.quick_scan_research_session import (
     api_research_session_build_binding as build_native_session,
-)
-from src.utils.quick_scan_research_session import (
     api_research_session_find_attempt_for_task_intent as find_attempt_for_task_intent,
-)
-from src.utils.quick_scan_research_session import (
     api_research_session_register as register_native_session,
 )
 from src.utils.quick_scan_result_outbox import canonical_sha256, strict_json_loads

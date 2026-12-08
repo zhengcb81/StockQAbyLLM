@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, cast
 
 from src.config.quick_scan_search_policy import policy_receipt
+from src.config.settings import DEFAULT_MAX_OUTPUT_TOKENS, DEFAULT_QUICK_SCAN_WORK_DB_FILENAME
 from src.core.models import Question
 from src.interfaces.dispatch_context import (
     BudgetBinding,
@@ -173,7 +174,7 @@ def bind_company_run_lifecycle(
         # explicit instead of relying on branch order.
         raise RuntimeError("quick-scan lifecycle binding: llm config is not bound")
     work_store = plan.ledger or open_work_store(
-        llm_config.config_file.parent / "quick_scan_work.sqlite"
+        llm_config.config_file.parent / DEFAULT_QUICK_SCAN_WORK_DB_FILENAME
     )
     result_proof = (
         evidence.approved_runtime.result_proof
@@ -404,7 +405,9 @@ def execute_company_model_dispatch(
         question_pack_size=execution.processing_options.get("question_pack_size", 1),
         thinking_enabled=execution.thinking_enabled is not False,
         max_output_tokens=(
-            execution.max_output_tokens if execution.max_output_tokens is not None else 8192
+            execution.max_output_tokens
+            if execution.max_output_tokens is not None
+            else DEFAULT_MAX_OUTPUT_TOKENS
         ),
         recovery_only=execution.recovery_only,
     )

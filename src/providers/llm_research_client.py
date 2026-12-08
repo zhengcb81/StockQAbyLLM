@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from jsonschema import Draft202012Validator, ValidationError
 
 from src.interfaces.dispatch_context import DispatchContext
+from src.interfaces.json_fields import loads_strict_json
 from src.interfaces.model_resolution import model_resolution_sha256
 from src.interfaces.research_visible_output import (
     normalize_visible_output,
@@ -60,15 +61,6 @@ def _encode(value):
 
 def _sha(value):
     return hashlib.sha256(_encode(value).encode()).hexdigest()
-
-
-def _unique(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate_json_key")
-        result[key] = value
-    return result
 
 
 def _count(value):
@@ -738,10 +730,12 @@ class ResearchChatSession:
                     or name not in self._validators
                 ):
                     raise ValueError("research_tool_identity_invalid")
-                arguments = json.loads(
+                arguments = loads_strict_json(
                     function["arguments"],
-                    object_pairs_hook=_unique,
-                    parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite_json")),
+                    reject_nonfinite=True,
+                    allow_identical_duplicates=False,
+                    duplicate_error="duplicate_json_key",
+                    nonfinite_error="nonfinite_json",
                 )
                 if not isinstance(arguments, dict):
                     raise ValueError("research_tool_arguments_object_required")

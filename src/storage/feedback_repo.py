@@ -19,6 +19,10 @@ from contextlib import closing
 from pathlib import Path
 from typing import Callable, Sequence, cast
 
+from src.config.settings import (
+    SQLITE_ACTION_TIMEOUT_SECONDS,
+    SQLITE_READ_TIMEOUT_SECONDS,
+)
 from src.storage.sqlite_engine import open_owned_read_connection
 from src.storage.work_ledger_queries import ReadOnlyWorkView
 
@@ -138,7 +142,10 @@ class FeedbackRepository:
         observed: Sequence[tuple[str, str, str, str, str]],
     ) -> None:
         """Commit evidence-to-ledger bindings with native SQLite errors intact."""
-        with closing(sqlite3.connect(state, timeout=5)) as connection, connection:
+        with (
+            closing(sqlite3.connect(state, timeout=SQLITE_READ_TIMEOUT_SECONDS)) as connection,
+            connection,
+        ):
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS ledger_bindings (
                     evidence TEXT NOT NULL, attempt TEXT NOT NULL, ledger TEXT NOT NULL,
@@ -219,7 +226,10 @@ class FeedbackRepository:
         ``produce_result`` inside one immediate write transaction and their
         canonical bytes are persisted with it.
         """
-        with closing(sqlite3.connect(state, timeout=30)) as connection, connection:
+        with (
+            closing(sqlite3.connect(state, timeout=SQLITE_ACTION_TIMEOUT_SECONDS)) as connection,
+            connection,
+        ):
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS feedback_actions (
                     id TEXT PRIMARY KEY, kind TEXT NOT NULL, occurrence TEXT,

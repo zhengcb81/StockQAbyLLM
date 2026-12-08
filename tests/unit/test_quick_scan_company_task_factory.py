@@ -7,9 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from src.interfaces.quick_scan_company import CompanyScanContract
-from src.utils import _quick_scan_company_task_factory as factory
-from src.utils import quick_scan_company_api as api
-from src.utils import quick_scan_company_context as context
+from src.utils import (
+    _quick_scan_company_task_factory as factory,
+    quick_scan_company_api as api,
+    quick_scan_company_context as context,
+)
 
 
 def _contract():

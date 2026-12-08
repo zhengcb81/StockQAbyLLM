@@ -24,6 +24,7 @@ from src.config.quick_scan_search_policy import (
     assert_policy_frozen,
     execution_query_plans,
 )
+from src.config.settings import EXTERNAL_SEARCH_HTTP_TIMEOUT_SECONDS
 from src.core.quick_scan_locale_values import parse_external_locale
 from src.core.quick_scan_mcp_protocol import (
     APPROVED_SEARCH_TOOLS,
@@ -361,7 +362,7 @@ class ExternalSearchProvider:
                 method,
                 self.route["endpoint"],
                 headers=headers,
-                timeout=30,
+                timeout=EXTERNAL_SEARCH_HTTP_TIMEOUT_SECONDS,
                 stream=True,
                 allow_redirects=False,
                 **data,

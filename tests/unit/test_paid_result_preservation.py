@@ -176,8 +176,10 @@ def test_paid_service_construction_does_not_open_missing_current_budget(
 def test_old_exposure_control_is_not_reauthorized_when_preserving_original_task(monkeypatch):
     from types import SimpleNamespace
 
-    from src.utils import quick_scan_owner_budget_continuation as exposure
-    from src.utils import quick_scan_owner_research
+    from src.utils import (
+        quick_scan_owner_budget_continuation as exposure,
+        quick_scan_owner_research,
+    )
     from src.utils.quick_scan_owner_research import OwnerResearchServices
     from src.utils.quick_scan_result_outbox import canonical_sha256
 

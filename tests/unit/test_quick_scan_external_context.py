@@ -3011,8 +3011,10 @@ def test_previous_generation_external_evidence_is_rejected_before_new_model_http
 def test_external_use_rehashed_previous_generation_reference_is_rejected_by_owner(
     tmp_path, monkeypatch
 ):
-    from src.interfaces.json_fields import canonical_external_json as _canonical
-    from src.interfaces.json_fields import digest_external_json as _digest
+    from src.interfaces.json_fields import (
+        canonical_external_json as _canonical,
+        digest_external_json as _digest,
+    )
 
     args, old_context, search, sync, _, model, url, _, _ = _external_answer_fixture(
         tmp_path, monkeypatch

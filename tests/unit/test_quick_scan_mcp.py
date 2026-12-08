@@ -953,8 +953,10 @@ def test_mcp_final_search_cannot_be_admitted_without_three_actual_controls(tmp_p
 def test_mcp_final_search_binding_cannot_be_rehashed_to_foreign_control_history(
     tmp_path, monkeypatch
 ):
-    from src.interfaces.json_fields import canonical_external_json as _canonical
-    from src.interfaces.json_fields import digest_external_json as _digest
+    from src.interfaces.json_fields import (
+        canonical_external_json as _canonical,
+        digest_external_json as _digest,
+    )
     from tests.unit.test_quick_scan_external_context import _retrieve
 
     args, _, session, _ = _mcp_fixture(tmp_path, monkeypatch)

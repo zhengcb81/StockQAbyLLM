@@ -15,9 +15,15 @@ from typing import Any, Dict, List, Optional, Tuple, cast
 
 import requests
 
-from src.config.settings import DISPLAY_QUERY_TRUNCATE, DISPLAY_TITLE_TRUNCATE
+from src.config.settings import (
+    DEFAULT_MAX_IN_MEMORY_RESPONSE_BYTES,
+    DEFAULT_MAX_OUTPUT_TOKENS,
+    DISPLAY_QUERY_TRUNCATE,
+    DISPLAY_TITLE_TRUNCATE,
+)
 from src.core.models import Question, SearchResult
 from src.interfaces.dispatch_context import DispatchContext
+from src.interfaces.json_fields import loads_strict_json
 from src.interfaces.search_provider import (
     QuestionPackSearchResult as QuestionPackSearchResult,
 )
@@ -37,8 +43,6 @@ from .llm_client import (
     LLMClient,
     LLMTransportAttemptError,
     SearchCapabilityUnavailable,
-)
-from .llm_client import (
     api_llm_client_validate_search_generation_controls as _validate_search_generation_controls,
 )
 from .llm_response_parser import (
@@ -50,6 +54,10 @@ from .llm_response_parser import (
 )
 
 logger = get_logger(__name__)
+
+
+class LLMProviderError(RuntimeError):
+    """Raised when the synchronous LLM provider exhausts retries or fails unexpectedly."""
 
 
 def final_answer_diagnostic_policy(config_file: Any, *, recovery_only=False) -> Optional[dict]:
@@ -65,7 +73,10 @@ def final_answer_diagnostic_policy(config_file: Any, *, recovery_only=False) -> 
             return None
         # This is only a fallback location, not a prerequisite for the native
         # journal. Its safety is checked if a particular old body needs it.
-        return {"directory": directory, "max_final_answer_bytes": 32 * 1024 * 1024}
+        return {
+            "directory": directory,
+            "max_final_answer_bytes": DEFAULT_MAX_IN_MEMORY_RESPONSE_BYTES,
+        }
     control = runtime / "quick_scan_final_answer_diagnostics.json"
     try:
         if control.is_symlink():
@@ -79,15 +90,7 @@ def final_answer_diagnostic_policy(config_file: Any, *, recovery_only=False) -> 
         ):
             raise ValueError()
 
-        def unique(pairs):
-            result = {}
-            for key, value in pairs:
-                if key in result:
-                    raise ValueError()
-                result[key] = value
-            return result
-
-        value = json.loads(control.read_text(encoding="utf-8"), object_pairs_hook=unique)
+        value = loads_strict_json(control.read_text(encoding="utf-8"))
         if (
             not isinstance(value, dict)
             or not {"schema_version", "enabled"}.issubset(value)
@@ -96,7 +99,7 @@ def final_answer_diagnostic_policy(config_file: Any, *, recovery_only=False) -> 
             or type(value["enabled"]) is not bool
         ):
             raise ValueError()
-        maximum = value.get("max_final_answer_bytes", 32 * 1024 * 1024)
+        maximum = value.get("max_final_answer_bytes", DEFAULT_MAX_IN_MEMORY_RESPONSE_BYTES)
         if type(maximum) is not int or maximum < 1:
             raise ValueError()
         if value["enabled"] is False:
@@ -568,7 +571,7 @@ class LLMProvider(BaseLLMProvider):
         questions: List[Question],
         *,
         thinking_enabled: bool = True,
-        max_output_tokens: int = 8192,
+        max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
         standalone: bool = False,
         dispatch_context: Optional[DispatchContext] = None,
     ) -> QuestionPackSearchResult:
@@ -1257,7 +1260,7 @@ class LLMProvider(BaseLLMProvider):
                         type(e).__name__,
                         exc_info=True,
                     )
-                    raise Exception(
+                    raise LLMProviderError(
                         f"API请求失败，已重试 {num_retries} 次（{type(e).__name__}）"
                     ) from e
 
@@ -1289,7 +1292,7 @@ class LLMProvider(BaseLLMProvider):
                     )
                     return ParsedLLMAnswer(None, f"处理失败（{type(e).__name__}）", "error"), {}
 
-        raise Exception("API调用失败：未知错误")
+        raise LLMProviderError("API调用失败：未知错误")
 
 
 # Versioned cross-module contract. Consumers use these exports, never owner internals.

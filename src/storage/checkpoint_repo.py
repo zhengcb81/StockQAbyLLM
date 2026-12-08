@@ -13,13 +13,11 @@ from src.core.models import (
 )
 from src.interfaces.quick_scan_work_values import (
     WorkConflictError,
-)
-from src.interfaces.quick_scan_work_values import (
     canonical_source_urls as _canonical_source_urls,
+    validate_sha256 as _sha256,
+    validate_timestamp as _timestamp,
+    validate_transport_text as _safe_text,
 )
-from src.interfaces.quick_scan_work_values import validate_sha256 as _sha256
-from src.interfaces.quick_scan_work_values import validate_timestamp as _timestamp
-from src.interfaces.quick_scan_work_values import validate_transport_text as _safe_text
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import (
     read_attempt_response,

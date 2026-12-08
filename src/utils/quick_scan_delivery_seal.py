@@ -31,18 +31,14 @@ from src.utils.quick_scan_c06_authority import (
     AUTHORITY_SCHEMA_VERSION_V2,
     authority_adapter_input,
 )
-from src.utils.quick_scan_delivery_package import BLOCK_ADAPTER as BLOCK_ADAPTER
-from src.utils.quick_scan_delivery_package import BLOCK_ATTEMPT as BLOCK_ATTEMPT
-from src.utils.quick_scan_delivery_package import BLOCK_CONTEXT as BLOCK_CONTEXT
 from src.utils.quick_scan_delivery_package import (
+    BLOCK_ADAPTER as BLOCK_ADAPTER,
+    BLOCK_ATTEMPT as BLOCK_ATTEMPT,
+    BLOCK_CONTEXT as BLOCK_CONTEXT,
     BLOCK_CONTEXT_CONFLICT as BLOCK_CONTEXT_CONFLICT,
-)
-from src.utils.quick_scan_delivery_package import BLOCK_RECEIPT as BLOCK_RECEIPT
-from src.utils.quick_scan_delivery_package import BLOCK_RUN_SCAN as BLOCK_RUN_SCAN
-from src.utils.quick_scan_delivery_package import (
+    BLOCK_RECEIPT as BLOCK_RECEIPT,
+    BLOCK_RUN_SCAN as BLOCK_RUN_SCAN,
     BLOCK_STANDARD_ANSWER as BLOCK_STANDARD_ANSWER,
-)
-from src.utils.quick_scan_delivery_package import (
     CheckpointPackageReader,
     build_complete_checkpoint_package,
 )

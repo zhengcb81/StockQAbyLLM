@@ -18,6 +18,7 @@ from functools import wraps
 from threading import Lock
 from typing import Any, Callable, Dict, List, Optional, Sequence, TypeVar, cast
 
+from src.config.settings import DEFAULT_MAX_OUTPUT_TOKENS
 from src.core.models import Question, SearchResult
 from src.interfaces.dispatch_context import DispatchContext, RouteBinding
 from src.interfaces.search_controls import validate_search_generation_controls
@@ -1074,7 +1075,7 @@ class OrderedSearchProviderCascade(SearchProvider):
         questions: List[Question],
         *,
         thinking_enabled: bool = True,
-        max_output_tokens: int = 8192,
+        max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
         standalone: bool = False,
         dispatch_context: Optional[DispatchContext] = None,
     ):
@@ -1114,7 +1115,7 @@ class OrderedSearchProviderCascade(SearchProvider):
         *,
         question_pack=None,
         thinking_enabled=True,
-        max_output_tokens=8192,
+        max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
         standalone: bool = False,
         dispatch_context: Optional[DispatchContext] = None,
     ):

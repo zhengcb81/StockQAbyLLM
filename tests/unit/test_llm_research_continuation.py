@@ -8,13 +8,11 @@ from src.providers.llm_research_client import ResearchChatSession
 from tests.unit.test_llm_research_client import (
     TOOLS,
     budget,
-)
-from tests.unit.test_llm_research_client import client as make_client
-from tests.unit.test_llm_research_client import deny_network as deny_network
-from tests.unit.test_llm_research_client import (
+    client as make_client,
+    deny_network as deny_network,
     response,
+    transport as transport,
 )
-from tests.unit.test_llm_research_client import transport as transport
 
 
 def test_tool_turn_contains_new_pack_after_all_actual_tool_results(tmp_path, transport):

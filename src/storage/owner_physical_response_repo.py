@@ -7,8 +7,10 @@ from src.interfaces.quick_scan_work_values import WorkConflictError
 from src.interfaces.research_intent_codec import binding_from_row
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import read_final_checkpoint_response, response_record
-from src.storage.question_pack_repo import pack_member_fingerprint as _fingerprint
-from src.storage.question_pack_repo import read_question_pack
+from src.storage.question_pack_repo import (
+    pack_member_fingerprint as _fingerprint,
+    read_question_pack,
+)
 from src.storage.subject_dispatch_repo import (
     bound_context,
     dispatch_request,

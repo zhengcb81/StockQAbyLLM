@@ -7,11 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from src.utils import quick_scan_owner_budget_continuation as api
-from src.utils import quick_scan_owner_budget_continuation_v15 as v15
+from src.utils import (
+    quick_scan_owner_budget_continuation as api,
+    quick_scan_owner_budget_continuation_v15 as v15,
+)
 from src.utils.quick_scan_work_store import WorkConflictError
-from tests.unit.test_owner_budget_continuation import control as old_control
-from tests.unit.test_owner_budget_continuation import original as original
+from tests.unit.test_owner_budget_continuation import control as old_control, original as original
 
 
 def control(original):

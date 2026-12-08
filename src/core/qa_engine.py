@@ -11,7 +11,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, cast
 
-from src.config.settings import DISPLAY_QUESTION_TRUNCATE, DISPLAY_TITLE_TRUNCATE
+from src.config.settings import (
+    DEFAULT_MAX_OUTPUT_TOKENS,
+    DISPLAY_QUESTION_TRUNCATE,
+    DISPLAY_TITLE_TRUNCATE,
+)
 from src.core.exceptions import ProcessingError, ValidationError
 from src.core.models import Answer, QABatchResult, QAResult, Question
 from src.interfaces.dispatch_context import DispatchContext, merge_dispatch_contexts
@@ -380,7 +384,9 @@ class QAEngine:
                 question_texts,
                 question_pack_size=question_pack_size,
                 thinking_enabled=True if thinking_enabled is None else thinking_enabled,
-                max_output_tokens=(8192 if max_output_tokens is None else max_output_tokens),
+                max_output_tokens=(
+                    DEFAULT_MAX_OUTPUT_TOKENS if max_output_tokens is None else max_output_tokens
+                ),
                 dispatch_context=dispatch_context,
             )
 

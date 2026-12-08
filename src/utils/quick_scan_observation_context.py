@@ -25,16 +25,19 @@ from src.interfaces.visible_answer_json import load_visible_answer_json
 
 from .quick_scan_metric_coordinates import validate_metric_coordinates
 from .quick_scan_result_outbox import canonical_sha256, strict_json_loads
-from .quick_scan_subject_context import CONTEXT_SCHEMA as SUBJECT_CONTEXT_SCHEMA
-from .quick_scan_subject_context import QUESTION_SCHEMA as SUBJECT_QUESTION_SCHEMA
-from .quick_scan_subject_context import validate_subject_binding
+from .quick_scan_subject_context import (
+    CONTEXT_SCHEMA as SUBJECT_CONTEXT_SCHEMA,
+    QUESTION_SCHEMA as SUBJECT_QUESTION_SCHEMA,
+    validate_subject_binding,
+)
 
 try:
-    from jsonschema import Draft202012Validator as _ImportedDraft202012Validator
-    from jsonschema import FormatChecker as _ImportedFormatChecker
-    from jsonschema import ValidationError as _ImportedJsonSchemaValidationError
-    from referencing import Registry as _ImportedRegistry
-    from referencing import Resource as _ImportedResource
+    from jsonschema import (
+        Draft202012Validator as _ImportedDraft202012Validator,
+        FormatChecker as _ImportedFormatChecker,
+        ValidationError as _ImportedJsonSchemaValidationError,
+    )
+    from referencing import Registry as _ImportedRegistry, Resource as _ImportedResource
 
     _Draft202012Validator: Any = _ImportedDraft202012Validator
     _FormatChecker: Any = _ImportedFormatChecker

@@ -10,10 +10,14 @@ from src.utils.quick_scan_work_transport import (
     QuickScanSendAttempt,
     QuickScanWorkUncertainError,
 )
-from tests.unit.test_llm_research_client import TOOLS, budget, client
-from tests.unit.test_llm_research_client import deny_network as deny_network
-from tests.unit.test_llm_research_client import response
-from tests.unit.test_llm_research_client import transport as transport
+from tests.unit.test_llm_research_client import (
+    TOOLS,
+    budget,
+    client,
+    deny_network as deny_network,
+    response,
+    transport as transport,
+)
 
 
 @pytest.mark.parametrize(
