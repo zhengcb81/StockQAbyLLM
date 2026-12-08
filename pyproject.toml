@@ -113,6 +113,7 @@ markers = [
     "live: Opt-in tests that call a real external provider and may incur usage costs",
     "owner_composition: requires an independently owned producer, workspace, or original ledger",
     "windows_only: exercises Windows-native process or filesystem semantics",
+    "e2e_offline: real-subprocess and real local-socket end-to-end dimensions P5-01 D1-D7",
 ]
 
 [tool.black]
