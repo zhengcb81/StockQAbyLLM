@@ -16,14 +16,16 @@ class NonFiniteJSONError(ValueError):
     """Raised when JSON contains NaN, Infinity, -Infinity, or overflowing floats."""
 
 
-def reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> Dict[str, Any]:
+def reject_duplicate_json_keys(
+    pairs: list[tuple[str, Any]], *, allow_nan: bool = False
+) -> Dict[str, Any]:
     result: Dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
             # Identical repeated wire fields add no competing claim. Compare
             # canonical JSON, not Python equality (True must not equal 1).
-            if json.dumps(result[key], sort_keys=True, allow_nan=False) != json.dumps(
-                value, sort_keys=True, allow_nan=False
+            if json.dumps(result[key], sort_keys=True, allow_nan=allow_nan) != json.dumps(
+                value, sort_keys=True, allow_nan=allow_nan
             ):
                 raise DuplicateJSONKeyError("冲突JSON字段")
         else:
@@ -54,7 +56,7 @@ def loads_strict_json(
     def _pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         if allow_identical_duplicates:
             try:
-                result = reject_duplicate_json_keys(pairs)
+                result = reject_duplicate_json_keys(pairs, allow_nan=not reject_nonfinite)
             except DuplicateJSONKeyError as error:
                 if duplicate_error is not None:
                     raise DuplicateJSONKeyError(duplicate_error) from error
@@ -63,7 +65,10 @@ def loads_strict_json(
             result = {}
             for key, value in pairs:
                 if key in result:
-                    raise DuplicateJSONKeyError(duplicate_error or "duplicate_json_key")
+                    message = (
+                        duplicate_error if duplicate_error is not None else "duplicate_json_key"
+                    )
+                    raise DuplicateJSONKeyError(message)
                 result[key] = value
         return object_hook(result) if object_hook is not None else result
 

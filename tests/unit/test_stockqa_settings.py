@@ -1,15 +1,22 @@
-"""Unit tests for SQA-02 typed validated StockQASettings and backward-compatible constants."""
+"""Unit tests for SQA-02 typed validated StockQASettings, PEP 562 config package, and live env wiring."""
 
 from __future__ import annotations
 
 import dataclasses
+import errno
+import json
 import math
+import operator
+import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, Mapping, cast
+from unittest.mock import Mock
 
 import pytest
 
+import src.config as config_pkg
 from src.config import settings as settings_mod
 from src.config.settings import (
     DEFAULT_SETTINGS,
@@ -19,11 +26,16 @@ from src.config.settings import (
     StateFilenames,
     StockQASettings,
 )
+from src.storage import atomic_output
+from src.utils import execution_feedback
+from tests.unit.test_external_search_provider import _permit, _provider, _response
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_default_settings_match_all_legacy_module_constants() -> None:
+    assert settings_mod.PROJECT_ROOT.is_absolute()
+    assert settings_mod.LOG_DIR.is_absolute()
     assert settings_mod.DEFAULT_CONFIG_FILE == DEFAULT_SETTINGS.filenames.default_config_file
     assert settings_mod.DEFAULT_LLM_CONFIG_FILE == "llm_apis.json"
     assert settings_mod.DEFAULT_QUICK_SCAN_WORK_DB_FILENAME == "quick_scan_work.sqlite"
@@ -58,22 +70,36 @@ def test_default_settings_match_all_legacy_module_constants() -> None:
     assert settings_mod.FILE_LOCK_POLL_INTERVAL_SECONDS == 0.01
 
 
+def test_config_package_pep562_dir_and_unknown_attr() -> None:
+    exported = dir(config_pkg)
+    for name in (
+        "ConfigManager",
+        "ConfigProvider",
+        "JSONConfigManager",
+        "create_config_provider",
+    ):
+        assert name in exported
+        assert getattr(config_pkg, name) is not None
+    with pytest.raises(AttributeError):
+        getattr(config_pkg, "definitely_nonexistent_config_symbol")
+
+
 def test_settings_dataclasses_and_endpoints_mapping_are_frozen() -> None:
     cfg = StockQASettings()
     with pytest.raises(dataclasses.FrozenInstanceError):
-        cfg.json_indent = 2  # type: ignore[misc]
+        setattr(cfg, "json_indent", 2)
     with pytest.raises(dataclasses.FrozenInstanceError):
-        cfg.endpoints.tavily_search = "https://example.test"  # type: ignore[misc]
+        setattr(cfg.endpoints, "tavily_search", "https://example.test")
     with pytest.raises(dataclasses.FrozenInstanceError):
-        cfg.limits.max_output_tokens = 1024  # type: ignore[misc]
+        setattr(cfg.limits, "max_output_tokens", 1024)
     with pytest.raises(dataclasses.FrozenInstanceError):
-        cfg.filenames.llm_apis_config = "other.json"  # type: ignore[misc]
+        setattr(cfg.filenames, "llm_apis_config", "other.json")
     with pytest.raises(dataclasses.FrozenInstanceError):
-        cfg.logging.backup_count = 9  # type: ignore[misc]
+        setattr(cfg.logging, "backup_count", 9)
 
-    mapping = cfg.endpoints.external_search_endpoints()
+    mapping = cast(Any, cfg.endpoints.external_search_endpoints())
     with pytest.raises(TypeError):
-        mapping["brave"] = "https://example.test"  # type: ignore[index]
+        operator.setitem(mapping, "brave", "https://example.test")
 
 
 @pytest.mark.parametrize(
@@ -90,7 +116,7 @@ def test_settings_dataclasses_and_endpoints_mapping_are_frozen() -> None:
         ({"atomic_replace_max_attempts": True},),
     ],
 )
-def test_runtime_limits_rejects_bool_as_int_or_float(kwargs: dict) -> None:
+def test_runtime_limits_rejects_bool_as_int_or_float(kwargs: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="bool"):
         RuntimeLimits(**kwargs)
 
@@ -101,15 +127,20 @@ def test_runtime_limits_rejects_bool_as_int_or_float(kwargs: dict) -> None:
         ({"temperature": math.nan},),
         ({"temperature": math.inf},),
         ({"temperature": -math.inf},),
+        ({"temperature": 10**400},),
         ({"external_search_http_timeout_seconds": math.nan},),
         ({"external_search_http_timeout_seconds": math.inf},),
+        ({"external_search_http_timeout_seconds": 10**400},),
         ({"default_work_lease_seconds": math.inf},),
+        ({"max_work_lease_seconds": 10**400},),
         ({"sqlite_write_timeout_seconds": math.nan},),
+        ({"sqlite_read_timeout_seconds": 10**400},),
         ({"atomic_replace_base_delay_seconds": math.nan},),
         ({"atomic_replace_max_delay_seconds": math.inf},),
+        ({"atomic_replace_max_delay_seconds": 10**400},),
     ],
 )
-def test_runtime_limits_rejects_nan_and_inf(kwargs: dict) -> None:
+def test_runtime_limits_rejects_nan_inf_and_overflow_ints(kwargs: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="finite"):
         RuntimeLimits(**kwargs)
 
@@ -122,7 +153,10 @@ def test_runtime_limits_enforces_range_and_cross_field_bounds() -> None:
     with pytest.raises(ValueError):
         RuntimeLimits(default_work_lease_seconds=90000.0, max_work_lease_seconds=86400.0)
     with pytest.raises(ValueError):
-        RuntimeLimits(atomic_replace_base_delay_seconds=1.0, atomic_replace_max_delay_seconds=0.5)
+        RuntimeLimits(
+            atomic_replace_base_delay_seconds=1.0,
+            atomic_replace_max_delay_seconds=0.5,
+        )
     with pytest.raises(ValueError):
         RuntimeLimits(max_json_unwrap_layers=17)
     with pytest.raises(ValueError):
@@ -147,75 +181,142 @@ def test_provider_endpoints_and_state_filenames_and_log_rollover_validation() ->
     with pytest.raises(ValueError):
         LogRolloverSettings(log_level="VERBOSE")
     with pytest.raises(ValueError):
-        LogRolloverSettings(daily_log_max_bytes=True)  # type: ignore[arg-type]
+        LogRolloverSettings(daily_log_max_bytes=cast(Any, True))
     with pytest.raises(ValueError):
         LogRolloverSettings(file_lock_timeout_seconds=1.0, file_lock_min_timeout_seconds=2.0)
     with pytest.raises(ValueError):
         LogRolloverSettings(file_lock_poll_interval_seconds=math.nan)
+    with pytest.raises(ValueError, match="finite"):
+        LogRolloverSettings(file_lock_timeout_seconds=cast(Any, 10**400))
+    with pytest.raises(ValueError):
+        LogRolloverSettings(fallback_log_dir=cast(Any, "/not/a/path/object"))
 
     with pytest.raises(ValueError):
         StockQASettings(min_question_length=50, max_question_length=10)
     with pytest.raises(ValueError):
         StockQASettings(score_min=1, score_max=10, default_score=11)
     with pytest.raises(ValueError):
-        StockQASettings(ensure_ascii=1)  # type: ignore[arg-type]
+        StockQASettings(ensure_ascii=cast(Any, 1))
 
 
-def test_from_env_parses_valid_ascii_overrides() -> None:
+def test_from_env_parses_all_live_wired_overrides(tmp_path: Path) -> None:
+    primary = tmp_path / "primary_logs"
+    fallback = tmp_path / "fallback_logs"
     parsed = StockQASettings.from_env(
         {
-            "STOCKQA_MAX_OUTPUT_TOKENS": "4096",
-            "STOCKQA_DEFAULT_TIMEOUT": "45",
+            "STOCKQA_LOG_DIR": str(primary),
+            "STOCKQA_FALLBACK_LOG_DIR": str(fallback),
+            "STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS": "4",
             "STOCKQA_EXTERNAL_SEARCH_TIMEOUT": "15.5",
-            "STOCKQA_WORK_LEASE_SECONDS": "300",
-            "STOCKQA_SQLITE_READ_TIMEOUT": "7.5",
-            "STOCKQA_SQLITE_BUSY_TIMEOUT_MS": "60000",
-            "STOCKQA_LOG_LEVEL": "warning",
-            "STOCKQA_LOG_BACKUP_COUNT": "8",
-            "STOCKQA_LOG_LOCK_TIMEOUT": "12.5",
-            "STOCKQA_LLM_CONFIG_FILE": "custom_apis.json",
-            "STOCKQA_WORK_DB_FILENAME": "custom_work.sqlite",
-            "STOCKQA_ENSURE_ASCII": "true",
         }
     )
-    assert parsed.limits.max_output_tokens == 4096
-    assert parsed.limits.default_timeout_seconds == 45
+    assert parsed.log_dir == primary
+    assert parsed.logging.fallback_log_dir == fallback
+    assert parsed.limits.atomic_replace_max_attempts == 4
     assert parsed.limits.external_search_http_timeout_seconds == 15.5
-    assert parsed.limits.default_work_lease_seconds == 300.0
-    assert parsed.limits.sqlite_read_timeout_seconds == 7.5
-    assert parsed.limits.sqlite_busy_timeout_ms == 60000
-    assert parsed.logging.log_level == "WARNING"
-    assert parsed.logging.backup_count == 8
-    assert parsed.logging.file_lock_timeout_seconds == 12.5
-    assert parsed.filenames.llm_apis_config == "custom_apis.json"
-    assert parsed.filenames.quick_scan_work_db == "custom_work.sqlite"
-    assert parsed.ensure_ascii is True
 
 
 @pytest.mark.parametrize(
     ("env_key", "bad_value"),
     [
-        ("STOCKQA_MAX_OUTPUT_TOKENS", "\uff18\uff11\uff19\uff12"),  # fullwidth ８１９２
-        ("STOCKQA_MAX_OUTPUT_TOKENS", "\u0661\u0662\u0663"),  # Arabic-Indic ١٢٣
-        ("STOCKQA_MAX_OUTPUT_TOKENS", "1_000"),
-        ("STOCKQA_MAX_OUTPUT_TOKENS", "true"),
-        ("STOCKQA_DEFAULT_TIMEOUT", "10.0"),
+        ("STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", "\uff14"),  # fullwidth ４
+        ("STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", "\u0661\u0662"),  # Arabic-Indic ١٢
+        ("STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", "1_0"),
+        ("STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", "true"),
+        ("STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", "0"),
+        ("STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", "-2"),
+        ("STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", "3.0"),
+        ("STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", 123),
+        ("STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", False),
         ("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "\u0663.\u0665"),  # Arabic-Indic ٣.٥
         ("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "nan"),
         ("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "inf"),
         ("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "-inf"),
         ("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "Infinity"),
         ("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "1e400"),
-        ("STOCKQA_WORK_LEASE_SECONDS", "1_00.5"),
-        ("STOCKQA_ENSURE_ASCII", "\uff11"),  # fullwidth １
-        ("STOCKQA_ENSURE_ASCII", "maybe"),
+        ("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "0"),
+        ("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "-5"),
+        ("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "1_0.5"),
+        ("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", 30),
+        ("STOCKQA_LOG_DIR", "   "),
+        ("STOCKQA_LOG_DIR", "\t"),
+        ("STOCKQA_LOG_DIR", "/tmp/bad\npath"),
+        ("STOCKQA_LOG_DIR", "/tmp/bad\x00path"),
+        ("STOCKQA_LOG_DIR", 123),
+        ("STOCKQA_LOG_DIR", Path("/x")),
+        ("STOCKQA_LOG_DIR", False),
+        ("STOCKQA_FALLBACK_LOG_DIR", "   "),
+        ("STOCKQA_FALLBACK_LOG_DIR", "/tmp/bad\rpath"),
+        ("STOCKQA_FALLBACK_LOG_DIR", 456),
+        ("STOCKQA_FALLBACK_LOG_DIR", Path("/y")),
     ],
 )
-def test_from_env_rejects_unicode_digits_nan_inf_and_invalid_literals(
-    env_key: str, bad_value: str
+def test_from_env_rejects_non_str_blank_paths_unicode_digits_and_nonfinite(
+    env_key: str, bad_value: Any
 ) -> None:
+    raw_env = cast(Mapping[str, str], {env_key: bad_value})
     with pytest.raises(ValueError):
-        StockQASettings.from_env({env_key: bad_value})
+        StockQASettings.from_env(raw_env)
+
+
+def test_live_env_vars_are_dynamically_consumed_end_to_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    primary_logs = tmp_path / "dyn_primary"
+    fallback_logs = tmp_path / "dyn_fallback"
+    monkeypatch.setenv("STOCKQA_LOG_DIR", str(primary_logs))
+    monkeypatch.setenv("STOCKQA_FALLBACK_LOG_DIR", str(fallback_logs))
+    assert execution_feedback.resolve_log_dir() == primary_logs
+    assert execution_feedback.resolve_fallback_log_dir() == fallback_logs
+
+    # Dynamic STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS controls live atomic_output retry ceiling
+    monkeypatch.setenv("STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", "2")
+    target = tmp_path / "dyn_atomic.json"
+    attempts = 0
+    sleeps: list[float] = []
+
+    def always_win32(src: os.PathLike[str] | str, dst: os.PathLike[str] | str) -> None:
+        nonlocal attempts
+        attempts += 1
+        err = PermissionError(errno.EACCES, "locked")
+        setattr(err, "winerror", 32)
+        raise err
+
+    monkeypatch.setattr(atomic_output.os, "replace", always_win32)
+    monkeypatch.setattr(atomic_output.time, "sleep", sleeps.append)
+    with pytest.raises(PermissionError):
+        atomic_output.atomic_write_bytes(target, b"body")
+    assert attempts == 2
+    assert len(sleeps) == 1
+
+    # Dynamic STOCKQA_EXTERNAL_SEARCH_TIMEOUT flows to ExternalSearchProvider HTTP request
+    monkeypatch.setenv("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "17.25")
+    ext_dir = tmp_path / "ext"
+    ext_dir.mkdir()
+    provider = _provider(ext_dir, monkeypatch, "brave")
+    permit = _permit(ext_dir, provider)
+    session = Mock()
+    payload = json.dumps(
+        {
+            "web": {
+                "results": [
+                    {
+                        "title": "Fixture Corp",
+                        "url": "https://fixture.example/ir",
+                        "description": "Published margin",
+                        "page_age": "2026-10-01",
+                    }
+                ]
+            }
+        }
+    ).encode("utf-8")
+    session.request.return_value = _response(payload)
+    monkeypatch.setattr(
+        "src.providers.external_search_provider.http_client_manager.get_metered_sync_session",
+        lambda: session,
+    )
+    provider.fetch(permit, query="Fixture", top_k=2, locale="en-US")
+    assert session.request.call_args.kwargs["timeout"] == 17.25
 
 
 @pytest.mark.parametrize(

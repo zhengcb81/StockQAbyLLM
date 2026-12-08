@@ -36,3 +36,7 @@ def __getattr__(name: str) -> Any:
     value = getattr(importlib.import_module(module_name, __name__), attr_name)
     globals()[name] = value
     return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

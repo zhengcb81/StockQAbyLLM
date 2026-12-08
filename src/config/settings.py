@@ -14,8 +14,8 @@ from types import MappingProxyType
 from typing import Any, Mapping
 from urllib.parse import urlsplit
 
-# 项目根目录
-PROJECT_ROOT = Path(__file__).parent.parent.parent
+# 项目根目录（绝对路径，保证 LOG_DIR / OUTPUT_DIR 不随 CWD 漂移）
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 _ASCII_INT_RE = re.compile(r"^[+-]?[0-9]+$")
 _ASCII_FLOAT_RE = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
@@ -50,7 +50,10 @@ def _validate_float(
         raise ValueError(
             f"{name} must be a finite number (bool is not allowed), got {type(value).__name__}"
         )
-    numeric = float(value)
+    try:
+        numeric = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} must be finite, got {value!r}") from exc
     if not math.isfinite(numeric):
         raise ValueError(f"{name} must be finite, got {value!r}")
     if strictly_positive and numeric <= 0.0:
@@ -104,6 +107,34 @@ def _validate_path(value: Any, name: str) -> Path:
     raise ValueError(f"{name} must be a pathlib.Path, got {type(value).__name__}")
 
 
+def _validate_optional_path(value: Any, name: str) -> Path | None:
+    if value is None:
+        return None
+    return _validate_path(value, name)
+
+
+def _env_value(env: Mapping[str, Any], key: str) -> str | None:
+    """Read an optional string env value; reject any non-string entry uniformly."""
+    if key not in env:
+        return None
+    raw = env[key]
+    if raw is None:
+        return None
+    if type(raw) is not str:
+        raise ValueError(f"{key} environment value must be a string, got {type(raw).__name__}")
+    if raw == "":
+        return None
+    return raw
+
+
+def _parse_env_path(raw: str, name: str) -> Path:
+    if type(raw) is not str:
+        raise ValueError(f"{name} environment value must be a string")
+    if not raw.strip() or any(ord(ch) < 32 for ch in raw):
+        raise ValueError(f"{name} must be a non-blank path without control characters, got {raw!r}")
+    return Path(raw)
+
+
 def _parse_env_int(
     raw: str,
     name: str,
@@ -139,20 +170,6 @@ def _parse_env_float(
         max_value=max_value,
         strictly_positive=strictly_positive,
     )
-
-
-def _parse_env_bool(raw: str, name: str) -> bool:
-    if type(raw) is not str:
-        raise ValueError(f"{name} environment value must be a string")
-    stripped = raw.strip()
-    if not stripped.isascii():
-        raise ValueError(f"{name} must be an ASCII boolean string, got {raw!r}")
-    lowered = stripped.lower()
-    if lowered in {"1", "true", "yes"}:
-        return True
-    if lowered in {"0", "false", "no"}:
-        return False
-    raise ValueError(f"{name} must be a boolean string (true/false/1/0), got {raw!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -317,6 +334,7 @@ class LogRolloverSettings:
     file_lock_timeout_seconds: float = 10.0
     file_lock_min_timeout_seconds: float = 2.0
     file_lock_poll_interval_seconds: float = 0.01
+    fallback_log_dir: Path | None = None
 
     def __post_init__(self) -> None:
         level = _validate_non_empty_str(self.log_level, "log_level").strip().upper()
@@ -348,6 +366,7 @@ class LogRolloverSettings:
             "file_lock_poll_interval_seconds",
             strictly_positive=True,
         )
+        _validate_optional_path(self.fallback_log_dir, "fallback_log_dir")
         object.__setattr__(self, "file_lock_min_timeout_seconds", min_timeout)
         object.__setattr__(self, "file_lock_timeout_seconds", lock_timeout)
         object.__setattr__(self, "file_lock_poll_interval_seconds", poll_interval)
@@ -411,117 +430,34 @@ class StockQASettings:
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> StockQASettings:
-        """从环境变量构建并严格校验 StockQASettings（拒绝非 ASCII 数字/NaN/Inf）。"""
-        env = os.environ if environ is None else environ
+        """从真正接入运行时的环境变量构建并严格校验 StockQASettings。
+
+        仅声明已被生产路径动态消费的环境变量（无死配置）：
+        - ``STOCKQA_LOG_DIR``: 主日志目录（由 ``execution_feedback.resolve_log_dir`` 消费）
+        - ``STOCKQA_FALLBACK_LOG_DIR``: 故障转移日志目录（由 ``execution_feedback.resolve_fallback_log_dir`` 消费）
+        - ``STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS``: 原子写重试上限（由 ``atomic_output`` 消费）
+        - ``STOCKQA_EXTERNAL_SEARCH_TIMEOUT``: 外部搜索 HTTP 超时秒数（由 ``external_search_provider`` 消费）
+        """
+        env: Mapping[str, Any] = os.environ if environ is None else environ
         defaults = cls()
 
-        def _env_value(key: str) -> str | None:
-            raw = env.get(key)
-            if raw is None or raw == "":
-                return None
-            return raw
+        log_dir = resolve_log_dir_from_env(env)
+        fallback_log_dir = resolve_fallback_log_dir_from_env(env)
+        max_attempts = resolve_atomic_replace_max_attempts_from_env(env)
+        external_timeout = resolve_external_search_timeout_from_env(env)
 
-        endpoint_kwargs: dict[str, Any] = {}
-        for env_key, field_name in (
-            ("STOCKQA_DEFAULT_LLM_BASE_URL", "default_llm_base_url"),
-            ("STOCKQA_DEEPSEEK_SEARCH_URL", "deepseek_search"),
-            ("STOCKQA_DEEPSEEK_FETCH_URL", "deepseek_fetch"),
-            ("STOCKQA_BRAVE_SEARCH_URL", "brave_search"),
-            ("STOCKQA_TAVILY_SEARCH_URL", "tavily_search"),
-            ("STOCKQA_ZAI_REST_SEARCH_URL", "zai_rest_search"),
-            ("STOCKQA_ZAI_MCP_STREAMABLE_URL", "zai_mcp_streamable"),
-            ("STOCKQA_MIMO_TOKEN_PLAN_BASE_URL", "mimo_token_plan_base_url"),
-        ):
-            raw = _env_value(env_key)
-            if raw is not None:
-                endpoint_kwargs[field_name] = raw
-
-        limit_kwargs: dict[str, Any] = {}
-        for env_key, field_name in (
-            ("STOCKQA_DEFAULT_TIMEOUT", "default_timeout_seconds"),
-            ("STOCKQA_DEFAULT_MAX_RETRIES", "default_max_retries"),
-            ("STOCKQA_DEFAULT_RETRY_DELAY", "default_retry_delay_seconds"),
-            ("STOCKQA_DEFAULT_BATCH_SIZE", "default_batch_size"),
-            ("STOCKQA_MAX_TOKENS", "max_tokens"),
-            ("STOCKQA_MAX_OUTPUT_TOKENS", "max_output_tokens"),
-            ("STOCKQA_MAX_IN_MEMORY_RESPONSE_BYTES", "max_in_memory_response_bytes"),
-            ("STOCKQA_MAX_JSON_UNWRAP_LAYERS", "max_json_unwrap_layers"),
-            ("STOCKQA_SQLITE_BUSY_TIMEOUT_MS", "sqlite_busy_timeout_ms"),
-            ("STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", "atomic_replace_max_attempts"),
-        ):
-            raw = _env_value(env_key)
-            if raw is not None:
-                limit_kwargs[field_name] = _parse_env_int(raw, env_key)
-
-        for env_key, field_name in (
-            ("STOCKQA_EXTERNAL_SEARCH_TIMEOUT", "external_search_http_timeout_seconds"),
-            ("STOCKQA_TEMPERATURE", "temperature"),
-            ("STOCKQA_WORK_LEASE_SECONDS", "default_work_lease_seconds"),
-            ("STOCKQA_MAX_WORK_LEASE_SECONDS", "max_work_lease_seconds"),
-            ("STOCKQA_SQLITE_READ_TIMEOUT", "sqlite_read_timeout_seconds"),
-            ("STOCKQA_SQLITE_ACTION_TIMEOUT", "sqlite_action_timeout_seconds"),
-            ("STOCKQA_SQLITE_WRITE_TIMEOUT", "sqlite_write_timeout_seconds"),
-            ("STOCKQA_ATOMIC_REPLACE_BASE_DELAY", "atomic_replace_base_delay_seconds"),
-            ("STOCKQA_ATOMIC_REPLACE_MAX_DELAY", "atomic_replace_max_delay_seconds"),
-        ):
-            raw = _env_value(env_key)
-            if raw is not None:
-                limit_kwargs[field_name] = _parse_env_float(raw, env_key)
-
-        filename_kwargs: dict[str, Any] = {}
-        for env_key, field_name in (
-            ("STOCKQA_DEFAULT_CONFIG_FILE", "default_config_file"),
-            ("STOCKQA_LLM_CONFIG_FILE", "llm_apis_config"),
-            ("STOCKQA_WORK_DB_FILENAME", "quick_scan_work_db"),
-        ):
-            raw = _env_value(env_key)
-            if raw is not None:
-                filename_kwargs[field_name] = raw
-
-        logging_kwargs: dict[str, Any] = {}
-        raw_level = _env_value("STOCKQA_LOG_LEVEL")
-        if raw_level is not None:
-            logging_kwargs["log_level"] = raw_level
-        for env_key, field_name in (
-            ("STOCKQA_DAILY_LOG_MAX_BYTES", "daily_log_max_bytes"),
-            ("STOCKQA_LOG_BACKUP_COUNT", "backup_count"),
-            ("STOCKQA_LOG_RECORD_MAX_CHARS", "record_max_chars"),
-            ("STOCKQA_SUBPROCESS_STDERR_WINDOW_BYTES", "subprocess_stderr_window_bytes"),
-        ):
-            raw = _env_value(env_key)
-            if raw is not None:
-                logging_kwargs[field_name] = _parse_env_int(raw, env_key)
-        for env_key, field_name in (
-            ("STOCKQA_LOG_LOCK_TIMEOUT", "file_lock_timeout_seconds"),
-            ("STOCKQA_LOG_LOCK_MIN_TIMEOUT", "file_lock_min_timeout_seconds"),
-            ("STOCKQA_LOG_LOCK_POLL_INTERVAL", "file_lock_poll_interval_seconds"),
-        ):
-            raw = _env_value(env_key)
-            if raw is not None:
-                logging_kwargs[field_name] = _parse_env_float(raw, env_key)
-
-        top_kwargs: dict[str, Any] = {}
-        raw_log_dir = _env_value("STOCKQA_LOG_DIR")
-        if raw_log_dir is not None:
-            top_kwargs["log_dir"] = Path(raw_log_dir)
-        raw_output_dir = _env_value("STOCKQA_OUTPUT_DIR")
-        if raw_output_dir is not None:
-            top_kwargs["output_dir"] = Path(raw_output_dir)
-        raw_ensure_ascii = _env_value("STOCKQA_ENSURE_ASCII")
-        if raw_ensure_ascii is not None:
-            top_kwargs["ensure_ascii"] = _parse_env_bool(raw_ensure_ascii, "STOCKQA_ENSURE_ASCII")
-        raw_json_indent = _env_value("STOCKQA_JSON_INDENT")
-        if raw_json_indent is not None:
-            top_kwargs["json_indent"] = _parse_env_int(raw_json_indent, "STOCKQA_JSON_INDENT")
+        limits = RuntimeLimits(
+            atomic_replace_max_attempts=max_attempts,
+            external_search_http_timeout_seconds=external_timeout,
+        )
+        logging_cfg = LogRolloverSettings(fallback_log_dir=fallback_log_dir)
 
         return cls(
-            endpoints=(
-                ProviderEndpoints(**endpoint_kwargs) if endpoint_kwargs else defaults.endpoints
-            ),
-            limits=RuntimeLimits(**limit_kwargs) if limit_kwargs else defaults.limits,
-            filenames=StateFilenames(**filename_kwargs) if filename_kwargs else defaults.filenames,
-            logging=LogRolloverSettings(**logging_kwargs) if logging_kwargs else defaults.logging,
-            **top_kwargs,
+            log_dir=log_dir,
+            endpoints=defaults.endpoints,
+            limits=limits,
+            filenames=defaults.filenames,
+            logging=logging_cfg,
         )
 
 
@@ -597,3 +533,39 @@ DISPLAY_TITLE_TRUNCATE = DEFAULT_SETTINGS.display_title_truncate  # 标题截断
 DISPLAY_QUESTION_TRUNCATE = DEFAULT_SETTINGS.display_question_truncate  # 问题截断长度
 DISPLAY_ANSWER_TRUNCATE = DEFAULT_SETTINGS.display_answer_truncate  # 答案截断长度
 DISPLAY_LINE_WIDTH = DEFAULT_SETTINGS.display_line_width  # 显示分隔线宽度
+
+
+def resolve_log_dir_from_env(environ: Mapping[str, Any] | None = None) -> Path:
+    """Resolve ``STOCKQA_LOG_DIR`` with strict path validation, falling back to ``LOG_DIR``."""
+    env = os.environ if environ is None else environ
+    raw = _env_value(env, "STOCKQA_LOG_DIR")
+    if raw is None:
+        return LOG_DIR
+    return _parse_env_path(raw, "STOCKQA_LOG_DIR")
+
+
+def resolve_fallback_log_dir_from_env(environ: Mapping[str, Any] | None = None) -> Path | None:
+    """Resolve optional ``STOCKQA_FALLBACK_LOG_DIR`` with strict path validation."""
+    env = os.environ if environ is None else environ
+    raw = _env_value(env, "STOCKQA_FALLBACK_LOG_DIR")
+    if raw is None:
+        return None
+    return _parse_env_path(raw, "STOCKQA_FALLBACK_LOG_DIR")
+
+
+def resolve_atomic_replace_max_attempts_from_env(environ: Mapping[str, Any] | None = None) -> int:
+    """Resolve ``STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS`` strictly as an ASCII int >= 1."""
+    env = os.environ if environ is None else environ
+    raw = _env_value(env, "STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS")
+    if raw is None:
+        return ATOMIC_REPLACE_MAX_ATTEMPTS
+    return _parse_env_int(raw, "STOCKQA_ATOMIC_REPLACE_MAX_ATTEMPTS", min_value=1)
+
+
+def resolve_external_search_timeout_from_env(environ: Mapping[str, Any] | None = None) -> float:
+    """Resolve ``STOCKQA_EXTERNAL_SEARCH_TIMEOUT`` strictly as a finite ASCII float > 0."""
+    env = os.environ if environ is None else environ
+    raw = _env_value(env, "STOCKQA_EXTERNAL_SEARCH_TIMEOUT")
+    if raw is None:
+        return EXTERNAL_SEARCH_HTTP_TIMEOUT_SECONDS
+    return _parse_env_float(raw, "STOCKQA_EXTERNAL_SEARCH_TIMEOUT", strictly_positive=True)
