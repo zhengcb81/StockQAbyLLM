@@ -31,9 +31,12 @@ def test_ci_workflow_is_single_pass_without_anti_trick_or_duplicate_static_check
 
     assert "ruff check" in run_blocks
     assert "mypy" in run_blocks
+    assert "detect-secrets==1.5.0" in run_blocks
     assert "detect_secrets" in run_blocks
+    assert "git', 'ls-files', '-z']" in run_blocks
     assert "pytest" in run_blocks
-    assert "anti_trick_gate_spec" not in ci_text
+    assert "tools.anti_trick_gate_spec" not in ci_text
+    assert "ci-contract" not in ci_text
     assert "stockqa_release_tests" not in ci_text
     assert "checks.py --static-only" not in run_blocks
     assert "verify-manifest" not in ci_text
