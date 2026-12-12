@@ -183,13 +183,12 @@ def test_full_plan_uses_configured_offline_discovery(checks):
 def test_static_plan_has_no_pytest_and_no_smoke(checks):
     plan = checks.build_plan("static-only")
     steps = plan.to_json_dict()["steps"]
+    assert steps == ["ruff", "compileall", "mypy"]
     assert "pytest" not in steps
     assert "smoke" not in steps
-    assert "black" in steps
-    assert "isort" in steps
-    assert "ruff" in steps
-    assert "compileall" in steps
-    assert "mypy" in steps
+    assert "black" not in steps
+    assert "isort" not in steps
+    assert "bandit" not in steps
 
 
 def test_metrics_plan_has_no_numeric_gate_and_reports_into_output_dir(checks, tmp_path):

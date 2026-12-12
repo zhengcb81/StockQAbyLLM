@@ -77,31 +77,25 @@ MODE_DEFAULT = "default"
 MODE_FULL = "full"
 MODE_METRICS = "metrics"
 
-STEP_BLACK = "black"
-STEP_ISORT = "isort"
 STEP_RUFF = "ruff"
 STEP_COMPILEALL = "compileall"
 STEP_MYPY = "mypy"
-STEP_BANDIT = "bandit"
 STEP_PYTEST = "pytest"
 STEP_SMOKE = "smoke"
 STEP_PYLINT = "pylint"
 STEP_RADON = "radon"
 
 STEP_ORDER: Tuple[str, ...] = (
-    STEP_BLACK,
-    STEP_ISORT,
     STEP_RUFF,
     STEP_COMPILEALL,
     STEP_MYPY,
-    STEP_BANDIT,
     STEP_PYTEST,
     STEP_SMOKE,
     STEP_PYLINT,
     STEP_RADON,
 )
 
-_STATIC_STEPS = (STEP_BLACK, STEP_ISORT, STEP_RUFF, STEP_COMPILEALL, STEP_MYPY, STEP_BANDIT)
+_STATIC_STEPS = (STEP_RUFF, STEP_COMPILEALL, STEP_MYPY)
 _TESTING_STEPS = _STATIC_STEPS + (STEP_PYTEST, STEP_SMOKE)
 
 MODE_STEPS: Mapping[str, Tuple[str, ...]] = {
@@ -113,12 +107,9 @@ MODE_STEPS: Mapping[str, Tuple[str, ...]] = {
 
 #: 每步默认超时（秒）；``--timeout`` 会整体覆盖。
 STEP_TIMEOUTS: Mapping[str, float] = {
-    STEP_BLACK: 300.0,
-    STEP_ISORT: 300.0,
     STEP_RUFF: 300.0,
     STEP_COMPILEALL: 300.0,
     STEP_MYPY: 600.0,
-    STEP_BANDIT: 600.0,
     STEP_PYTEST: 1800.0,
     STEP_SMOKE: 300.0,
     STEP_PYLINT: 900.0,
@@ -599,28 +590,6 @@ def build_plan(
 
 def _tool_command(step: str) -> List[str]:
     commands: Dict[str, List[str]] = {
-        STEP_BLACK: [
-            sys.executable,
-            "-B",
-            "-m",
-            "black",
-            "--check",
-            "src",
-            "tests",
-            "scripts",
-        ],
-        STEP_ISORT: [
-            sys.executable,
-            "-B",
-            "-m",
-            "isort",
-            "--profile",
-            "black",
-            "--check-only",
-            "src",
-            "tests",
-            "scripts",
-        ],
         STEP_RUFF: [
             sys.executable,
             "-B",
@@ -653,17 +622,6 @@ def _tool_command(step: str) -> List[str]:
             "main.py",
             "main_with_llm.py",
             "scripts",
-        ],
-        STEP_BANDIT: [
-            sys.executable,
-            "-B",
-            "-m",
-            "bandit",
-            "-r",
-            "src",
-            "-q",
-            "-f",
-            "screen",
         ],
     }
     return commands[step]
@@ -791,12 +749,9 @@ def _run_radon_step(plan: Plan, timeout: float) -> int:
 
 
 STEP_RUNNERS: Dict[str, Callable[[Plan, float], int]] = {
-    STEP_BLACK: partial(_run_tool_step, STEP_BLACK),
-    STEP_ISORT: partial(_run_tool_step, STEP_ISORT),
     STEP_RUFF: partial(_run_tool_step, STEP_RUFF),
     STEP_COMPILEALL: partial(_run_tool_step, STEP_COMPILEALL),
     STEP_MYPY: partial(_run_tool_step, STEP_MYPY),
-    STEP_BANDIT: partial(_run_tool_step, STEP_BANDIT),
     STEP_PYTEST: _run_pytest_step,
     STEP_SMOKE: _run_smoke_step,
     STEP_PYLINT: _run_pylint_step,

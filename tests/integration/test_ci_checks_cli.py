@@ -293,7 +293,7 @@ def test_cli_step_timeout_is_not_reported_green(tmp_path):
             "-B",
             str(CHECKS_SCRIPT),
             "--only",
-            "bandit",
+            "mypy",
             "--timeout",
             "0.001",
         ],

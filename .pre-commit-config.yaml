@@ -2,9 +2,8 @@
 # Run: pre-commit run --all-files
 # Install: pre-commit install
 #
-# 这里只保留便宜的静态检查（格式 / 类型 / 文件完整性 / 密钥泄露）。
-# 完整检查统一入口是：python -B scripts/checks.py
-# （pytest、bandit 报告、pylint 数值、联网 pip-audit 都不再挂在每次 commit 上。）
+# Keep commit-time checks fast: file hygiene, Ruff lint/imports, and detect-secrets.
+# Full local checks live in: python -B scripts/checks.py
 
 repos:
   # General hooks
@@ -28,30 +27,15 @@ repos:
         # This frozen source above is matched by its original SHA-256.
         exclude: ^tests/fixtures/(quick_scan_c06_manifest_v2_fixture\.json|iqs_public_wire/schemas/quick_scan/[^/]+\.schema\.json)$
 
-  # Python code formatting with black（版本与 requirements-lock.txt 同步）
-  - repo: https://github.com/psf/black
-    rev: 26.5.1
+  # Fast Python lint and import sorting with Ruff
+  - repo: local
     hooks:
-      - id: black
+      - id: ruff
+        name: Ruff check on changed Python files
+        entry: python -m ruff check
+        language: system
+        types: [python]
         exclude: ^tools/anti_trick_gate_spec/
-
-  # Import sorting with isort（版本与 requirements-lock.txt 同步）
-  - repo: https://github.com/PyCQA/isort
-    rev: 7.0.0
-    hooks:
-      - id: isort
-        exclude: ^tools/anti_trick_gate_spec/
-        args: ['--profile', 'black']
-
-  # Type checking with mypy（以 pyproject.toml 单份配置为准，不额外加 --strict）
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.19.0
-    hooks:
-      - id: mypy
-        additional_dependencies:
-          - types-requests
-        args: ['--config-file=pyproject.toml']
-        files: ^src/.*\.py$
 
   # Secret detection - prevents API keys and tokens from being committed
   - repo: https://github.com/Yelp/detect-secrets
