@@ -24,7 +24,7 @@ from src.utils.logger import get_package_logger
 
 from .quick_scan_owner_process_env import consent_subprocess_env, run_owner_subprocess
 from .quick_scan_owner_refresh import OwnerRefreshClient, OwnerRefreshRejected
-from .quick_scan_result_outbox import canonical_bytes
+from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
 
 _logger = get_package_logger(__name__)
 
@@ -216,10 +216,15 @@ class RefreshConsentClient:
         preview = result["preview"]
         policy = result["owner_policy"]
         state = result["owner_state"]
+        request_sha = canonical_sha256(result["request"])
+        policy_sha = None if mode == "paid_response_recovery" else canonical_sha256(policy)
         if (
             receipt["protocol"] != "stockwiki.refresh_confirmation_record/1.0.0"
             or receipt["confirmation_id"] != confirmation_id
             or receipt["method"] not in {"native_owner_terminal", "native_owner_request"}
+            or not isinstance(receipt.get("request_sha256"), str)
+            or re.fullmatch("[a-f0-9]{64}", receipt["request_sha256"]) is None
+            or receipt["request_sha256"] != request_sha
             or mode != "paid_response_recovery"
             and receipt["owner_principal"] != policy["owner_principal"]
             or receipt["consumer_id"] != self.consumer_id
@@ -236,7 +241,19 @@ class RefreshConsentClient:
             or (
                 mode != "paid_response_recovery"
                 and (
-                    preview["provider"] != policy["provider"] or preview["model"] != policy["model"]
+                    preview.get("policy_sha256") != policy_sha
+                    or receipt.get("policy_sha256") != policy_sha
+                    or (
+                        "policy_sha256" in state
+                        and state["policy_sha256"] != policy_sha
+                    )
+                    or preview["provider"] != policy["provider"]
+                    or preview["model"] != policy["model"]
+                    or any(
+                        state[k] != policy[k]
+                        for k in ("policy_id", "provider", "model")
+                        if k in state or k in policy
+                    )
                 )
             )
         ):

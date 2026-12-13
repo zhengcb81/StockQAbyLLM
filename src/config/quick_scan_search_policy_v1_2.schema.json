@@ -11,8 +11,7 @@
     "selection",
     "external_routes",
     "retrieval",
-    "budget",
-    "execution_plan"
+    "budget"
   ],
   "properties": {
     "schema_version": {
@@ -341,7 +340,10 @@
       }
     },
     "execution_plan": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": true,
       "required": [
         "schema_version",

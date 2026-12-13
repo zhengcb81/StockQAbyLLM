@@ -311,7 +311,7 @@ def read_admission_record(
     for spec, item in zip(specs, items):
         if (
             not isinstance(spec, dict)
-            or set(spec) != SPEC_FIELDS
+            or not SPEC_FIELDS.issubset(spec)
             or not isinstance(item, dict)
             or set(item) != set(ITEM_FIELDS)
         ):

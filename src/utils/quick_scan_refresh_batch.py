@@ -59,7 +59,9 @@ def _attach_validated_specs(store, specs, *, run_id, scan_id):
     for spec in specs:
         # The native WorkStore owns the outer transaction. Its nested
         # work-item repository uses that same connection and a savepoint.
-        row = store.create_or_attach(**spec, run_id=run_id, scan_id=scan_id)
+        # Project known SPEC_FIELDS so additive producer keys never break kwargs.
+        projected = {key: spec[key] for key in SPEC_FIELDS}
+        row = store.create_or_attach(**projected, run_id=run_id, scan_id=scan_id)
         items.append(
             dict(
                 work_item_id=row["work_item_id"],

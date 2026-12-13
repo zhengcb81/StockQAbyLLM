@@ -357,16 +357,13 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
             "stockwiki.work_decision_inspection/1.0.0",
             "stockwiki.work_decision_inspection/1.1.0",
             "stockwiki.work_decision_inspection/1.2.0",
-            "stockwiki.work_decision_inspection/1.3.0",
-            "stockwiki.work_decision_inspection/1.4.0",
         }
         if (
             not isinstance(value, dict)
             or not required_wire.issubset(value)
             or value["protocol"] not in allowed_protocols
             or value["authority"] != "native_owner_account_and_control_namespace"
-            or value["admission_mode"]
-            not in {"fresh_registration", "current_permissions", "paid_response_recovery"}
+            or value["admission_mode"] not in {"fresh_registration", "current_permissions"}
             or any(
                 type(value[k]) is not int or value[k] != 0
                 for k in ("API_requests", "database_writes")
@@ -378,6 +375,16 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
         receipt = value["confirmation"]
         policy = value["owner_policy"]
         state = value["owner_state"]
+        if not isinstance(receipt, dict):
+            raise ValueError("owner_work_confirmation_kind_invalid")
+        needs_delegation = (
+            delegated
+            or receipt.get("protocol") == "stockwiki.work_decision_confirmation_record/1.1.0"
+            or (
+                not publication
+                and receipt.get("method") == "native_owner_delegated_agent"
+            )
+        )
         required_receipt = {
             "protocol",
             "confirmation_id",
@@ -385,47 +392,63 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
             "consumer_id",
             "preview_id",
             "request_sha256",
+            "policy_sha256",
             "owner_store_id",
             "action_id",
             "confirmed_at",
             "method",
         }
-        if delegated:
+        if needs_delegation:
             required_receipt = required_receipt | {"delegation"}
-        required_state = {"store_id", "policy_id", "provider", "model", "anchors", "items"}
+        required_state = {
+            "store_id",
+            "policy_id",
+            "policy_sha256",
+            "provider",
+            "model",
+            "anchors",
+            "items",
+        }
+        expected_receipt_protocol = (
+            "stockwiki.work_decision_confirmation_record/1.1.0"
+            if delegated
+            else "stockwiki.work_decision_confirmation_record/1.0.0"
+        )
+        allowed_methods = (
+            {"native_owner_request", "native_owner_terminal", "native_owner_delegated_agent"}
+            if publication
+            else (
+                {"native_owner_delegated_agent"}
+                if delegated
+                else {"native_owner_request", "native_owner_terminal"}
+            )
+        )
         if (
             not isinstance(outer, dict)
             or not {"protocol", "consumer_id", "decision_request", "permission_request"}.issubset(
                 outer
             )
             or outer["protocol"]
-            not in {
-                "stockwiki.work_decision_request/1.0.0",
-                "stockwiki.work_decision_request/1.1.0",
-                "stockwiki.work_decision_request/1.2.0",
-            }
+            not in (
+                {"stockwiki.work_decision_request/1.1.0"}
+                if publication
+                else {
+                    "stockwiki.work_decision_request/1.0.0",
+                    "stockwiki.work_decision_request/1.2.0",
+                }
+            )
             or outer["consumer_id"] != self.consumer_id
             or not isinstance(outer["decision_request"], dict)
-            or not isinstance(receipt, dict)
             or not required_receipt.issubset(receipt)
-            or receipt["protocol"]
-            not in {
-                "stockwiki.work_decision_confirmation_record/1.0.0",
-                "stockwiki.work_decision_confirmation_record/1.1.0",
-            }
+            or receipt["protocol"] != expected_receipt_protocol
             or receipt["confirmation_id"] != self.confirmation_id
-            or receipt["method"]
-            not in {
-                "native_owner_request",
-                "native_owner_terminal",
-                "native_owner_delegated_agent",
-            }
+            or receipt["method"] not in allowed_methods
             or not isinstance(policy, dict)
             or not isinstance(state, dict)
             or not required_state.issubset(state)
         ):
             raise ValueError("owner_work_confirmation_kind_invalid")
-        if delegated:
+        if needs_delegation:
             self._validate_control_delegation(value)
         if (
             self.refresh_schema_version is not None
@@ -442,7 +465,7 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
         if request["kind"] not in (
             {"publish_saved_research"}
             if publication
-            else {"known_response_resolution", "retry_decision", "publish_saved_research"}
+            else {"known_response_resolution", "retry_decision"}
         ):
             raise ValueError("owner_work_action_kind_invalid")
         if policy["protocol"] == "stockwiki.refresh_owner_policy/1.5.0" and not publication:
@@ -453,6 +476,22 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
         if (
             not isinstance(receipt["preview_id"], str)
             or not re.fullmatch("wdp1_[a-f0-9]{64}", receipt["preview_id"])
+            or not _hash(receipt["request_sha256"])
+            or receipt["request_sha256"] != canonical_sha256(request)
+            or not _hash(receipt["policy_sha256"])
+            or receipt["policy_sha256"] != canonical_sha256(policy)
+            or state["policy_sha256"] != receipt["policy_sha256"]
+            or any(state[k] != policy[k] for k in ("policy_id", "provider", "model"))
+            or (
+                "policy_version" in state
+                and "policy_version" in policy
+                and state["policy_version"] != policy["policy_version"]
+            )
+            or (
+                "ttl_hours" in state
+                and "ttl_hours" in policy
+                and state["ttl_hours"] != policy["ttl_hours"]
+            )
             or receipt["action_id"] != key
             or receipt["consumer_id"] != self.consumer_id
             or permission["consumer_id"] != self.consumer_id
@@ -510,7 +549,7 @@ class StockWikiWorkDecisionAuthority(OwnerWorkDecisionAuthority):
             or set(permission["field_ids"]) != {i["field_id"] for i in state["items"]}
         ):
             raise ValueError("owner_work_current_subject_fields_mismatch")
-        if publication:
+        if publication or request["kind"] == "publish_saved_research":
             self._validate_publication(value)
 
     def _validate_publication(self, value):

@@ -435,9 +435,8 @@ class ApprovedRefreshSession:
             or actual["source_binding_refs_json"]
             != _canonical_bindings(spec["source_binding_ref"], spec["source_binding_refs"])
             or any(
-                canonical_bytes(actual.get(k)) != canonical_bytes(v)
-                for k, v in spec.items()
-                if k not in {"owner_refresh_binding", "source_binding_refs"}
+                canonical_bytes(actual.get(k)) != canonical_bytes(spec[k])
+                for k in SPEC_FIELDS - {"owner_refresh_binding", "source_binding_refs"}
             )
         ):
             reject()

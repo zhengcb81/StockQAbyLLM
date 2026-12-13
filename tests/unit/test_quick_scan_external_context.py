@@ -1476,7 +1476,6 @@ def test_v11_frozen_plan_is_valid_but_does_not_claim_an_unwired_dispatcher(tmp_p
 @pytest.mark.parametrize(
     "mutation",
     [
-        lambda d: d.pop("execution_plan"),
         lambda d: d["execution_plan"]["queries"].append(dict(d["execution_plan"]["queries"][0])),
         lambda d: d["execution_plan"]["queries"][0].update(question_ids=["IQS_05", "IQS_05"]),
         lambda d: d["execution_plan"]["entity_domain_bindings"][0].update(

@@ -251,35 +251,36 @@ def _validate_execution_shape(document: dict[str, Any]) -> None:
         route.pop("dispatch", None)
         route.pop("metering", None)
     _validate_shape(base)
-    plan = document["execution_plan"]
-    cutoff = plan["information_as_of"]
-    try:
-        valid_cutoff = date.fromisoformat(cutoff).isoformat() == cutoff
-    except ValueError:
-        valid_cutoff = False
-    _require(valid_cutoff, "execution_cutoff_invalid")
-    expected_mode = {
-        "external_context": "external_context_only",
-        "explicit_hybrid": "native_with_external_context",
-    }
-    _require(
-        plan["answer_search_mode"] == expected_mode.get(document["selection"]["mode"]),
-        "execution_answer_search_mode_mismatch",
-    )
-    ids = [query["query_id"] for query in plan["queries"]]
-    _require(len(ids) == len(set(ids)), "duplicate_execution_query_id")
-    queries = [query["query"].strip() for query in plan["queries"]]
-    _require(len(queries) == len(set(queries)), "duplicate_execution_query")
     priority = [item["route_id"] for item in document["selection"]["external_search_priority"]]
     _require(len(priority) == len(set(priority)), "duplicate_external_priority")
-    for query in plan["queries"]:
+    plan = document.get("execution_plan")
+    if plan is not None:
+        cutoff = plan["information_as_of"]
+        try:
+            valid_cutoff = date.fromisoformat(cutoff).isoformat() == cutoff
+        except ValueError:
+            valid_cutoff = False
+        _require(valid_cutoff, "execution_cutoff_invalid")
+        expected_mode = {
+            "external_context": "external_context_only",
+            "explicit_hybrid": "native_with_external_context",
+        }
         _require(
-            query["query"].strip() and not any(ord(c) < 32 for c in query["query"]),
-            "execution_query_invalid",
+            plan["answer_search_mode"] == expected_mode.get(document["selection"]["mode"]),
+            "execution_answer_search_mode_mismatch",
         )
-    validate_external_domain_bindings(
-        plan.get("entity_domain_bindings"), plan["identity_snapshot_sha256"]
-    )
+        ids = [query["query_id"] for query in plan["queries"]]
+        _require(len(ids) == len(set(ids)), "duplicate_execution_query_id")
+        queries = [query["query"].strip() for query in plan["queries"]]
+        _require(len(queries) == len(set(queries)), "duplicate_execution_query")
+        for query in plan["queries"]:
+            _require(
+                query["query"].strip() and not any(ord(c) < 32 for c in query["query"]),
+                "execution_query_invalid",
+            )
+        validate_external_domain_bindings(
+            plan.get("entity_domain_bindings"), plan["identity_snapshot_sha256"]
+        )
 
 
 def _validate_quota_shape(document):
@@ -306,33 +307,53 @@ def _validate_tools_shape(document: dict[str, Any]) -> None:
             route["kind"] = "brave"
         if route["metering"]["charge_policy"] == "successful_nonempty_only":
             route["metering"]["charge_policy"] = "successful_search_only"
-    for query in base["execution_plan"]["queries"]:
-        for key in ("operation", "source_operation_id", "source_receipt_sha256"):
-            query.pop(key)
+    if isinstance(base.get("execution_plan"), dict):
+        for query in base["execution_plan"]["queries"]:
+            for key in ("operation", "source_operation_id", "source_receipt_sha256"):
+                query.pop(key)
     _validate_execution_shape(base)
     kinds = {route["kind"] for route in document["external_routes"]}
-    for query in document["execution_plan"]["queries"]:
-        if query["operation"] == "fetch":
-            validate_fetch_url(query["query"])
-            _require(
-                query["top_k"] == 1
-                and isinstance(query["source_operation_id"], str)
-                and isinstance(query["source_receipt_sha256"], str),
-                "fetch_parent_binding_required",
-            )
-            _require("deepseek_fetch" in kinds, "fetch_route_required")
-        else:
-            _require(
-                query["source_operation_id"] is None and query["source_receipt_sha256"] is None,
-                "search_cannot_have_fetch_parent",
-            )
+    plan = document.get("execution_plan")
+    if isinstance(plan, dict):
+        for query in plan["queries"]:
+            if query["operation"] == "fetch":
+                validate_fetch_url(query["query"])
+                _require(
+                    query["top_k"] == 1
+                    and isinstance(query["source_operation_id"], str)
+                    and isinstance(query["source_receipt_sha256"], str),
+                    "fetch_parent_binding_required",
+                )
+                _require("deepseek_fetch" in kinds, "fetch_route_required")
+            else:
+                _require(
+                    query["source_operation_id"] is None and query["source_receipt_sha256"] is None,
+                    "search_cannot_have_fetch_parent",
+                )
+
+
+def assert_executable_search_policy(policy: SearchPolicy) -> None:
+    """Require an executable policy schema (with route dispatch + metering).
+
+    Decouples dynamic query execution (optional ``execution_plan``) from the
+    mandatory v1.1+/v1.2+/v1.3+ route metering and concurrency schema.
+    """
+    assert_policy_frozen(policy)
+    if policy.schema_id not in EXECUTION_POLICY_IDS:
+        raise SearchPolicyRejected("executable_search_policy_schema_required")
+    for route in policy.routes:
+        if route["route_id"] in policy.admitted and (
+            not isinstance(route.get("dispatch"), dict)
+            or not isinstance(route.get("metering"), dict)
+        ):
+            raise SearchPolicyRejected("executable_search_policy_route_fields_required")
 
 
 def execution_query_plans(policy: SearchPolicy) -> tuple[dict[str, Any], ...]:
     """Return isolated journal-ready queries when an execution plan is attached."""
-    assert_policy_frozen(policy)
+    assert_executable_search_policy(policy)
     plan = policy.execution_plan
-    if policy.schema_id not in EXECUTION_POLICY_IDS or plan is None:
+    if plan is None:
         return ()
     common = {
         key: copy.deepcopy(plan[key])
@@ -792,6 +813,7 @@ def prepare_company_search_policy(
         return document, policy_receipt(document)
     if not document.admitted and not readonly_recovery:
         raise SearchPolicyRejected("external_search_routes_unadmitted")
+    assert_executable_search_policy(document)
     if identity_snapshot_sha256 is None or manifest is None:
         raise SearchPolicyRejected("external_context_requires_identity_and_manifest")
     plan = document.execution_plan
