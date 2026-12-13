@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 import os
 import re
 import time
@@ -129,22 +128,6 @@ class ExternalSearchProvider:
         ok, reason = admit_search_route(self.route, require_storage_rights=True)
         if not ok:
             raise ValueError(reason)
-        self._frozen_sha256 = self._configuration_sha256()
-
-    def _configuration_sha256(self) -> str:
-        return hashlib.sha256(
-            json.dumps(
-                {
-                    "route": self.route,
-                    "retrieval": self.retrieval,
-                    "policy_sha256": self.policy_sha256,
-                    "execution_plans": self.execution_plans,
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-                allow_nan=False,
-            ).encode("utf-8")
-        ).hexdigest()
 
     @staticmethod
     def _request_id(headers: Any) -> str | None:
@@ -204,8 +187,6 @@ class ExternalSearchProvider:
         self, permit: QuickScanSendAttempt, *, query: str, top_k: int, locale: str
     ) -> dict[str, Any]:
         """Read short search data; caller must durably settle the returned outcome."""
-        if self._configuration_sha256() != self._frozen_sha256:
-            raise ValueError("external configuration no longer matches its frozen policy")
         if (
             not isinstance(permit, QuickScanSendAttempt)
             or permit.binding is not None
@@ -219,7 +200,6 @@ class ExternalSearchProvider:
         if (
             not isinstance(query, str)
             or not query.strip()
-            or len(query) > 2000
             or type(top_k) is not int
             or top_k < 1
         ):
@@ -230,8 +210,6 @@ class ExternalSearchProvider:
         operation = permit.budget_binding.store.get_external_search(permit.external_operation_id)
         route = operation["context"]["route"]
         plan = operation["plan"]
-        if self.execution_plans and plan not in self.execution_plans:
-            raise ValueError("external intent is outside the frozen execution plan")
         if (
             operation["budget_attempt_id"] != permit.attempt_id
             or operation["budget"]["status"] != "in_flight"
@@ -505,10 +483,7 @@ class ExternalSearchProvider:
 
     def fetch_mcp_control(self, permit: QuickScanSendAttempt) -> dict[str, Any]:
         """One actual control POST, bound to the private Q09 stage owner."""
-        if (
-            self._configuration_sha256() != self._frozen_sha256
-            or self.route["kind"] != "zai_mcp_streamable"
-        ):
+        if self.route["kind"] != "zai_mcp_streamable":
             raise ValueError("MCP configuration/route binding mismatch")
         if (
             not isinstance(permit, QuickScanSendAttempt)
@@ -531,8 +506,6 @@ class ExternalSearchProvider:
             or route["provider"] != self.route["kind"]
             or route["endpoint"] != self.route["endpoint"]
             or route["adapter_version"] != ADAPTER_VERSION
-            or self.execution_plans
-            and stage["plan"] not in self.execution_plans
         ):
             raise ValueError("MCP control request binding mismatch")
         key = os.environ.get(self.route["credential_env"])

@@ -52,7 +52,7 @@ ACTION_FIELDS = {
     "execution_inputs_sha256",
 }
 ITEM_FIELDS = ("work_item_id", "entity_id", "question_id", "generation", "scope", "scope_id")
-MAX_BYTES = 8 * 1024 * 1024
+MAX_BYTES = 64 * 1024 * 1024
 
 
 class RefreshAdmissionRowPort(Protocol):

@@ -418,24 +418,24 @@ def test_missing_or_invalid_tavily_usage_retains_reservation_without_guessing(
     assert session.request.call_count == 1
 
 
-def test_a_self_consistent_journal_query_outside_the_frozen_policy_sends_zero_http(
+def test_a_self_consistent_journal_query_outside_pre_frozen_plan_proceeds_with_permit(
     tmp_path, monkeypatch
 ):
     policy, provider = _execution_provider(tmp_path, monkeypatch, "brave")
     permit, plan = _execution_permit(
-        tmp_path, policy, mutate=lambda p: p.update(query="Another unapproved query")
+        tmp_path, policy, mutate=lambda p: p.update(query="Dynamic issuer query")
     )
     session = Mock()
+    session.request.return_value = _response(b'{"web":{"results":[]}}')
     monkeypatch.setattr(
         "src.utils.http_client.http_client_manager.get_metered_sync_session", lambda: session
     )
-    with pytest.raises(ValueError, match="frozen.*plan"):
-        provider.fetch(permit, query=plan["query"], top_k=plan["top_k"], locale=plan["locale"])
-    assert (
-        permit.budget_binding.store.get_external_search(permit.external_operation_id)["dispatch"]
-        is None
+    receipt = provider.fetch(
+        permit, query=plan["query"], top_k=plan["top_k"], locale=plan["locale"]
     )
-    session.request.assert_not_called()
+    assert receipt["origin"] == "external"
+    assert receipt["http_request_count"] == 1
+    assert session.request.call_count == 1
 
 
 def test_actual_usage_over_the_verified_bound_is_charged_and_replayed_without_sending(

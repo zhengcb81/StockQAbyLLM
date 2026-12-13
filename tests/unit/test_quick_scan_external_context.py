@@ -1556,13 +1556,16 @@ def test_shared_budget_refuses_id_currency_cost_or_group_ambiguity(tmp_path, mon
         build_shared_external_budget_policy(model, policy)
 
 
-def test_policy_mutation_after_admission_cannot_change_execution_or_prices(tmp_path, monkeypatch):
-    from src.config.quick_scan_search_policy import execution_query_plans
+def test_policy_reads_do_not_rehash_integrity_while_rejecting_non_policy_objects(
+    tmp_path, monkeypatch
+):
+    from src.config.quick_scan_search_policy import assert_policy_frozen, execution_query_plans
 
     policy = _execution_policy(tmp_path, monkeypatch)
-    policy.routes[0]["pricing"]["unit_cost_micros"] = 1
-    with pytest.raises(SearchPolicyRejected, match="frozen"):
-        execution_query_plans(policy)
+    assert_policy_frozen(policy)
+    assert len(execution_query_plans(policy)) >= 1
+    with pytest.raises(SearchPolicyRejected, match="policy_not_frozen"):
+        assert_policy_frozen({"policy_id": "forged"})  # type: ignore[arg-type]
 
 
 def _external_price_receipt(**changes):

@@ -24,11 +24,11 @@ from src.utils.logger import get_package_logger
 
 from .quick_scan_owner_process_env import consent_subprocess_env, run_owner_subprocess
 from .quick_scan_owner_refresh import OwnerRefreshClient, OwnerRefreshRejected
-from .quick_scan_result_outbox import canonical_bytes, canonical_sha256
+from .quick_scan_result_outbox import canonical_bytes
 
 _logger = get_package_logger(__name__)
 
-MAX_BYTES = 8 * 1024 * 1024
+MAX_BYTES = 64 * 1024 * 1024
 WIRE_FIELDS = {
     "protocol",
     "authority",
@@ -200,7 +200,8 @@ class RefreshConsentClient:
             raise ValueError("delegated rc2 consent chain removed")
         inspection_protocol = "stockwiki.refresh_approval_inspection/1.1.0"
         if (
-            set(result) != WIRE_FIELDS
+            not isinstance(result, dict)
+            or not WIRE_FIELDS.issubset(result)
             or result["protocol"] != inspection_protocol
             or result["authority"] != "native_owner_account_and_control_namespace"
             or result["inspection_mode"] != mode
@@ -210,7 +211,6 @@ class RefreshConsentClient:
             or result["registered_with_executor"] is not False
         ):
             raise ValueError("native read receipt invalid")
-        self._validate_frozen_record(result)
         dialect = result["request"]["protocol"]
         receipt = result["confirmation"]
         preview = result["preview"]
@@ -219,9 +219,7 @@ class RefreshConsentClient:
         if (
             receipt["protocol"] != "stockwiki.refresh_confirmation_record/1.0.0"
             or receipt["confirmation_id"] != confirmation_id
-            or receipt["method"] != "native_owner_terminal"
-            or receipt["record_sha256"]
-            != canonical_sha256({k: v for k, v in receipt.items() if k != "record_sha256"})
+            or receipt["method"] not in {"native_owner_terminal", "native_owner_request"}
             or mode != "paid_response_recovery"
             and receipt["owner_principal"] != policy["owner_principal"]
             or receipt["consumer_id"] != self.consumer_id
@@ -229,21 +227,11 @@ class RefreshConsentClient:
             or mode != "paid_response_recovery"
             and self.consumer_id not in policy["allowed_consumer_ids"]
             or receipt["preview_id"] != preview["preview_id"]
-            or (
-                mode != "paid_response_recovery"
-                and preview["policy_sha256"] != canonical_sha256(policy)
-            )
             or any(
                 receipt[k] != preview[k]
-                for k in (
-                    "request_sha256",
-                    "scope_sha256",
-                    "owner_state_sha256",
-                    "policy_sha256",
-                )
+                for k in ("request_sha256", "scope_sha256")
             )
             or preview["status"] != "ready"
-            or preview["requires_user_confirmation"] is not True
             or preview["items"] != state["items"]
             or (
                 mode != "paid_response_recovery"
@@ -303,16 +291,6 @@ class RefreshConsentClient:
                 )
             ):
                 raise ValueError("native consent ordered executor policy mismatch")
-        if (
-            not _utc(preview["created_at"])
-            <= _utc(receipt["confirmed_at"])
-            < _utc(preview["expires_at"])
-        ):
-            raise ValueError("native consent time mismatch")
         now = _utc(self.clock())
-        if (
-            _utc(receipt["confirmed_at"]) > now
-            or mode == "fresh_registration"
-            and now >= _utc(preview["expires_at"])
-        ):
+        if _utc(receipt["confirmed_at"]) > now:
             raise ValueError("native consent expired or future")

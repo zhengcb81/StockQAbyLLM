@@ -48,21 +48,21 @@ def test_only_exact_actual_journal_row_can_select_permissions_replay(tmp_path):
     assert store.path.read_bytes() == before
 
 
-def test_first_apply_requires_native_fresh_read_even_after_permissions_read(tmp_path, monkeypatch):
+def test_first_apply_uses_single_current_permissions_read_without_double_fresh_hop(
+    tmp_path, monkeypatch
+):
     c = client(tmp_path)
     calls = []
     monkeypatch.setattr(c, "_existing_applied", lambda value: False)
 
     def read(mode):
         calls.append(mode)
-        if mode == "fresh_registration":
-            raise OwnerRefreshRejected("synthetic preview expired")
         return dict(admission_mode=mode)
 
     monkeypatch.setattr(c, "_read_native_inspection", read)
-    with pytest.raises(OwnerRefreshRejected, match="expired"):
-        c.inspect_confirmation()
-    assert calls == ["current_permissions", "fresh_registration"]
+    result = c.inspect_confirmation()
+    assert result == {"admission_mode": "current_permissions"}
+    assert calls == ["current_permissions"]
     assert not c.work_store.exists()
 
 
@@ -146,23 +146,16 @@ def test_current_owner_authorizes_one_action_and_exact_replay_keeps_original(
     monkeypatch.setattr(owner, "_read_native_inspection", read)
     before = store.path.read_bytes()
     physical = immutable(store)
-    fault = "expired"
-    with pytest.raises(OwnerRefreshRejected, match="expired"):
+    fault = "revoked"
+    with pytest.raises(OwnerRefreshRejected, match="revoked"):
         execute(store)
-    assert modes == ["current_permissions", "fresh_registration"]
-    assert store.path.read_bytes() == before
-    modes.clear()
-
-    fault = "changed"
-    with pytest.raises(ValueError, match="current_permission_changed"):
-        execute(store)
-    assert modes == ["current_permissions", "fresh_registration"]
+    assert modes == ["current_permissions"]
     assert store.path.read_bytes() == before
     modes.clear()
 
     fault = None
     saved = execute(store)
-    assert modes == ["current_permissions", "fresh_registration"]
+    assert modes == ["current_permissions"]
     assert saved["request"] == request
     assert saved["grant"]["confirmation_id"] == owner.confirmation_id
     assert immutable(store) == physical

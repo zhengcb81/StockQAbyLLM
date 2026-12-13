@@ -5,7 +5,7 @@ from typing import Any
 
 from src.utils.quick_scan_result_outbox import strict_json_loads
 
-MAX_REQUEST_BYTES = 8 * 1024 * 1024
+MAX_REQUEST_BYTES = 64 * 1024 * 1024
 
 
 def read_request() -> dict[str, Any]:

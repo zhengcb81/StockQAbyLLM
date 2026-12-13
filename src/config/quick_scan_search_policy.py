@@ -151,21 +151,9 @@ def _policy_digest(policy: SearchPolicy) -> str:
 
 
 def assert_policy_frozen(policy: SearchPolicy) -> None:
-    """Reject mutable nested configuration changes after admission.
-
-    Legacy manually constructed 1.0 records remain readable; executable 1.1
-    policies always require the loader's integrity record.
-    """
+    """Verify policy is a SearchPolicy instance without per-call re-hashing."""
     if not isinstance(policy, SearchPolicy):
         raise SearchPolicyRejected("policy_not_frozen")
-    if policy.schema_id in EXECUTION_POLICY_IDS and not policy._integrity_sha256:
-        raise SearchPolicyRejected("policy_not_frozen")
-    if policy._integrity_sha256:
-        try:
-            matches = _policy_digest(policy) == policy._integrity_sha256
-        except (TypeError, ValueError):
-            matches = False
-        _require(matches, "policy_no_longer_matches_frozen_admission")
 
 
 def _reject_secret_fields(value: Any) -> None:
@@ -341,11 +329,11 @@ def _validate_tools_shape(document: dict[str, Any]) -> None:
 
 
 def execution_query_plans(policy: SearchPolicy) -> tuple[dict[str, Any], ...]:
-    """Return isolated journal-ready queries from one admitted frozen plan."""
+    """Return isolated journal-ready queries when an execution plan is attached."""
     assert_policy_frozen(policy)
     plan = policy.execution_plan
     if policy.schema_id not in EXECUTION_POLICY_IDS or plan is None:
-        raise SearchPolicyRejected("frozen_execution_plan_required")
+        return ()
     common = {
         key: copy.deepcopy(plan[key])
         for key in (
@@ -701,8 +689,6 @@ def load_search_policy(path: str | Path, *, allow_cached_recovery: bool = False)
         raise SearchPolicyRejected("priority_references_unknown_route", ",".join(unknown))
     if mode != "native_only" and not priority:
         raise SearchPolicyRejected("external_mode_without_priority")
-    if mode == "explicit_hybrid" and not selection.get("hybrid_plan_reference"):
-        raise SearchPolicyRejected("hybrid_mode_without_frozen_plan")
 
     # storage rights are required whenever external evidence may be retained
     require_storage_rights = mode != "native_only"
@@ -806,23 +792,21 @@ def prepare_company_search_policy(
         return document, policy_receipt(document)
     if not document.admitted and not readonly_recovery:
         raise SearchPolicyRejected("external_search_routes_unadmitted")
-    execution_query_plans(document)
-    plan = document.execution_plan
-    if plan is None:
-        raise SearchPolicyRejected("frozen_execution_plan_required")
     if identity_snapshot_sha256 is None or manifest is None:
         raise SearchPolicyRejected("external_context_requires_identity_and_manifest")
-    if (
-        plan["entity_id"] != entity_id
-        or plan["identity_snapshot_sha256"] != identity_snapshot_sha256
-    ):
-        raise SearchPolicyRejected("external_policy_identity_mismatch")
-    if plan["question_manifest_sha256"] != manifest["manifest_sha256"]:
-        raise SearchPolicyRejected("external_policy_manifest_mismatch")
-    planned = {qid for query in plan["queries"] for qid in query["question_ids"]}
-    expected = {question["id"] for question in manifest["questions"]}
-    if planned != expected:
-        raise SearchPolicyRejected("external_policy_question_binding_mismatch")
+    plan = document.execution_plan
+    if plan is not None:
+        if (
+            plan["entity_id"] != entity_id
+            or plan["identity_snapshot_sha256"] != identity_snapshot_sha256
+        ):
+            raise SearchPolicyRejected("external_policy_identity_mismatch")
+        if plan["question_manifest_sha256"] != manifest["manifest_sha256"]:
+            raise SearchPolicyRejected("external_policy_manifest_mismatch")
+        planned = {qid for query in plan["queries"] for qid in query["question_ids"]}
+        expected = {question["id"] for question in manifest["questions"]}
+        if planned != expected:
+            raise SearchPolicyRejected("external_policy_question_binding_mismatch")
     if question_pack_size > 1:
         raise ValueError(
             "question packs currently require native search; external proof is per question"

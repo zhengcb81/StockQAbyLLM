@@ -16,18 +16,20 @@ from src.utils.quick_scan_result_outbox import canonical_bytes
 from . import quick_scan_refresh_admission_journal as journal
 from .quick_scan_owner_budget_continuation import register_cells
 
+MAX_BATCH_BYTES = 64 * 1024 * 1024
+
 
 def _validated_specs(specifications):
     if (
         not isinstance(specifications, list)
         or not 1 <= len(specifications) <= 20000
-        or len(canonical_bytes(specifications)) > 8 * 1024 * 1024
+        or len(canonical_bytes(specifications)) > MAX_BATCH_BYTES
     ):
         raise ValueError("refresh_batch_invalid")
     specs = copy.deepcopy(specifications)
     keys = set()
     for spec in specs:
-        if not isinstance(spec, dict) or set(spec) != SPEC_FIELDS:
+        if not isinstance(spec, dict) or not SPEC_FIELDS.issubset(spec):
             raise ValueError("refresh_batch_spec_invalid")
         key = tuple(spec[k] for k in ("entity_id", "question_id", "scope", "scope_id"))
         if any(not isinstance(k, str) for k in key):

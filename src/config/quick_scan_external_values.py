@@ -74,11 +74,11 @@ def external_operation_cache_key(context: dict) -> str:
     )
 
 
-def validate_external_text(value: Any, maximum: int) -> str:
+def validate_external_text(value: Any, maximum: int | None = None) -> str:
     if (
         not isinstance(value, str)
         or not value.strip()
-        or len(value) > maximum
+        or (maximum is not None and len(value) > maximum)
         or any(ord(c) < 32 for c in value)
     ):
         raise ValueError("invalid external journal text")
@@ -120,7 +120,7 @@ def validate_external_plan(value: Any) -> dict:
     validate_external_hash(result["identity_snapshot_sha256"])
     validate_external_hash(result["question_manifest_sha256"])
     validate_external_text(result["query_id"], 160)
-    validate_external_text(result["query"], 2000)
+    validate_external_text(result["query"])
     cutoff = result["information_as_of"]
     if (
         not isinstance(cutoff, str)
@@ -323,9 +323,10 @@ def validate_external_receipt(value: Any, context: dict, budget_attempt_id: str)
                 text = entry.get(name)
                 if text is not None and not isinstance(text, str):
                     raise ValueError("external result text field must be a string")
-            for name, maximum in (("query", 2000), ("published_at", 100)):
-                if entry.get(name) is not None:
-                    validate_external_text(entry[name], maximum)
+            if entry.get("query") is not None:
+                validate_external_text(entry["query"])
+            if entry.get("published_at") is not None:
+                validate_external_text(entry["published_at"], 100)
     elif "entries" in result:
         raise ValueError("failed external transport cannot carry evidence entries")
     for name in ("provider_error_code", "failure_type"):

@@ -51,7 +51,7 @@ def test_owner_transport_is_fixed_and_bad_wire_creates_no_grant(tmp_path, monkey
         if fault == "exit":
             code = 2
         if fault == "size":
-            raw = b" " * (8 * 1024 * 1024 + 1)
+            raw = b" " * (64 * 1024 * 1024 + 1)
         if fault == "duplicate":
             raw = b'{"authority":true,"authority":false}'
         if fault == "invalid-utf8":

@@ -73,7 +73,7 @@ def test_untrusted_or_failed_output_is_rejected_without_json_authority(tmp_path,
         if kind == "exit":
             code = 2
         elif kind == "size":
-            raw = b" " * (8 * 1024 * 1024 + 1)
+            raw = b" " * (64 * 1024 * 1024 + 1)
         elif kind == "duplicate":
             raw = b'{"authority":true,"authority":false}'
         elif kind == "invalid_utf8":

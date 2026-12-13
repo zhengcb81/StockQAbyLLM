@@ -444,8 +444,7 @@
               },
               "query": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 2000
+                "minLength": 1
               },
               "question_ids": {
                 "type": "array",

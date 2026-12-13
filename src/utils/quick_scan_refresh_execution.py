@@ -83,8 +83,7 @@ def registered_scope(items, bundle, record, *, information_cutoff):
         refs = [
             row
             for row in record["inputs"].get("references", [])
-            if row["question_id"] == qid
-            and canonical_bytes(row["subject_ref"]) == canonical_bytes(ref)
+            if row["question_id"] == qid and row["subject_ref"] == ref
         ]
         if len(works) + len(refs) != 1:
             raise AdmissionRejected("refresh_execution_registered_scope_missing_or_duplicate")
@@ -111,13 +110,10 @@ def registered_scope(items, bundle, record, *, information_cutoff):
             )
         )
         if (
-            set(spec) != SPEC_FIELDS
+            not SPEC_FIELDS.issubset(spec)
+            or any(spec.get(key) != value for key, value in bundle["identity"].items())
             or any(
-                canonical_bytes(spec.get(key)) != canonical_bytes(value)
-                for key, value in bundle["identity"].items()
-            )
-            or any(
-                canonical_bytes(receipt.get(key)) != canonical_bytes(spec[key])
+                receipt.get(key) != spec[key]
                 for key in (
                     "entity_id",
                     "question_id",
@@ -126,7 +122,7 @@ def registered_scope(items, bundle, record, *, information_cutoff):
                     "scope_id",
                 )
             )
-            or canonical_bytes(spec["generation"]) != canonical_bytes(item["generation"])
+            or spec["generation"] != item["generation"]
             or spec["question_fingerprint"]
             != hashlib.sha256(bundle["questions"][qid].text.strip().encode("utf-8")).hexdigest()
             or spec["routing_fingerprint"] != expected_routing
@@ -145,8 +141,7 @@ def registered_scope(items, bundle, record, *, information_cutoff):
                 }
             )
             != (item.get("owner_control") is not None)
-            or canonical_bytes(binding.get("owner_control"))
-            != canonical_bytes(item.get("owner_control"))
+            or binding.get("owner_control") != item.get("owner_control")
             or binding.get("subject_context_schema")
             != "stockqa.quick_scan_observation_context/2.0.0"
             or binding.get("subject_key")
@@ -155,7 +150,7 @@ def registered_scope(items, bundle, record, *, information_cutoff):
             or binding.get("manifest_raw_sha256") != bundle["manifest"]["manifest_sha256"]
             or binding.get("information_cutoff") != information_cutoff
             or any(
-                canonical_bytes(binding.get(key)) != canonical_bytes(spec[key])
+                binding.get(key) != spec[key]
                 for key in (
                     "entity_id",
                     "question_id",
@@ -164,8 +159,7 @@ def registered_scope(items, bundle, record, *, information_cutoff):
                     "identity_revision",
                 )
             )
-            or canonical_bytes(binding.get("target_generation"))
-            != canonical_bytes(spec["generation"])
+            or binding.get("target_generation") != spec["generation"]
         ):
             raise AdmissionRejected("refresh_execution_registered_work_binding_mismatch")
         result[qid] = dict(
@@ -338,8 +332,7 @@ class ApprovedRefreshSession:
     def _matching_original_registration(self, confirmation_id: str) -> dict | None:
         record: dict | None = self.service.read_registration(confirmation_id)
         if record is None or any(
-            canonical_bytes(record[key]) != canonical_bytes(self.record[key])
-            for key in ("inputs", "receipt")
+            record[key] != self.record[key] for key in ("inputs", "receipt")
         ):
             return None
         return record
