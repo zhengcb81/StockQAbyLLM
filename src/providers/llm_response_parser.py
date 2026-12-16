@@ -80,9 +80,10 @@ def _damerau_levenshtein_at_most_two(left: str, right: str) -> bool:
 
 
 def _normalize_bound_entity_id(actual: Any, expected: str) -> Optional[str]:
-    """Normalize omitted or 1-2 char UUID-typo entity_id in single-entity context.
+    """Normalize omitted or 1-2 char UUID-tail typo entity_id in single-entity context.
 
-    Rejects clearly foreign entity IDs and non-string scalar types.
+    Rejects non-UUID IDs with any mismatch, prefix mismatches, foreign entities,
+    and non-string scalar types.
     """
     if actual is None:
         return expected
@@ -91,10 +92,15 @@ def _normalize_bound_entity_id(actual: Any, expected: str) -> Optional[str]:
     stripped = actual.strip()
     if not stripped or stripped == expected:
         return expected
-    if (
-        (_UUID_TAIL_RE.search(expected) is not None or len(expected) >= 24)
-        and _damerau_levenshtein_at_most_two(stripped, expected)
-    ):
+    match = _UUID_TAIL_RE.search(expected)
+    if match is None:
+        return None
+    prefix = expected[: match.start()]
+    expected_uuid = match.group(0)
+    if not stripped.startswith(prefix):
+        return None
+    actual_tail = stripped[len(prefix) :]
+    if _damerau_levenshtein_at_most_two(actual_tail, expected_uuid):
         return expected
     return None
 

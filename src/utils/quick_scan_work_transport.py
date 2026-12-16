@@ -933,6 +933,8 @@ def _classify_transport_failure(receipt: dict) -> tuple[str, Optional[str]]:
         return "confirmed_failure", "authentication_rejected"
     if status == 404:
         return "confirmed_failure", "model_or_endpoint_unavailable"
+    if status == 402:
+        return "confirmed_failure", "quota_exhausted"
     if status == 429 and code in {
         "insufficient_quota",
         "quota_exceeded",

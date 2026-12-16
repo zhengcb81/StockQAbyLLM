@@ -268,16 +268,28 @@ class LLMConfig:
                 "unavailable_reason": reason,
                 "model_resolution": copy.deepcopy(resolution),
             }
+            provider_effort = provider_config.get("reasoning_effort")
+            provider_thinking = (
+                provider_config.get("thinking")
+                if "thinking" in provider_config
+                else provider_config.get("thinking_enabled")
+            )
+            if provider_effort is not None and provider_thinking is not None:
+                raise ValueError(
+                    f"提供商配置 {provider_ref} 不能同时配置 reasoning_effort 和 thinking"
+                )
             route_effort = entry.get("reasoning_effort")
-            if route_effort is None:
-                route_effort = provider_config.get("reasoning_effort")
+            route_thinking = entry.get("thinking")
+            if route_effort is not None and route_thinking is not None:
+                raise ValueError(f"模型路由 {entry['id']} 不能同时配置 reasoning_effort 和 thinking")
             if route_effort is not None:
                 route_entry["reasoning_effort"] = normalize_reasoning_effort(route_effort)
-            route_thinking = entry.get("thinking")
-            if route_thinking is None:
-                route_thinking = provider_config.get("thinking")
-            if route_thinking is not None:
+            elif route_thinking is not None:
                 route_entry["thinking"] = normalize_thinking_control(route_thinking)
+            elif provider_effort is not None:
+                route_entry["reasoning_effort"] = normalize_reasoning_effort(provider_effort)
+            elif provider_thinking is not None:
+                route_entry["thinking"] = normalize_thinking_control(provider_thinking)
             routes.append(route_entry)
 
         version_projection = policy
@@ -538,9 +550,13 @@ class LLMConfig:
             if group_id not in group_ids:
                 raise ValueError(f"{path}.quota_group引用不存在的组: {group_id}")
             integer(model["max_in_flight"], f"{path}.max_in_flight", 1, 32)
-            if "reasoning_effort" in model and model["reasoning_effort"] is not None:
+            has_effort = "reasoning_effort" in model and model["reasoning_effort"] is not None
+            has_thinking = "thinking" in model and model["thinking"] is not None
+            if has_effort and has_thinking:
+                raise ValueError(f"{path}不能同时配置reasoning_effort和thinking")
+            if has_effort:
                 normalize_reasoning_effort(model["reasoning_effort"])
-            if "thinking" in model and model["thinking"] is not None:
+            if has_thinking:
                 normalize_thinking_control(model["thinking"])
             active_count += int(model["enabled"])
         if active_count == 0:

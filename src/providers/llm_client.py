@@ -1421,7 +1421,7 @@ def _search_request_payload(
         }
         if reasoning_effort is not None:
             chat_payload["reasoning_effort"] = reasoning_effort
-        if thinking_enabled is not None:
+        elif thinking_enabled is not None:
             chat_payload["thinking"] = {"type": "enabled" if thinking_enabled else "disabled"}
         return chat_payload
     if provider == "minimax":
@@ -1512,6 +1512,19 @@ class LLMClient:
         except SearchCapabilityUnavailable:
             return False
 
+    def _resolve_generation_controls(
+        self,
+        thinking_enabled: Optional[bool],
+        reasoning_effort: Optional[str],
+    ) -> Tuple[Optional[bool], Optional[str]]:
+        if thinking_enabled is not None and reasoning_effort is not None:
+            raise ValueError("thinking_enabled and reasoning_effort are mutually exclusive")
+        if reasoning_effort is not None:
+            return None, reasoning_effort
+        if thinking_enabled is not None:
+            return thinking_enabled, None
+        return self.thinking_enabled, self.reasoning_effort
+
     def send_request(
         self,
         prompt: str,
@@ -1522,11 +1535,8 @@ class LLMClient:
         reasoning_effort: Optional[str] = None,
     ) -> str:
         """发送同步请求。"""
-        effective_thinking = (
-            self.thinking_enabled if thinking_enabled is None else thinking_enabled
-        )
-        effective_reasoning_effort = (
-            self.reasoning_effort if reasoning_effort is None else reasoning_effort
+        effective_thinking, effective_reasoning_effort = self._resolve_generation_controls(
+            thinking_enabled, reasoning_effort
         )
         validate_search_generation_controls(
             effective_thinking, max_output_tokens, effective_reasoning_effort
@@ -1549,7 +1559,7 @@ class LLMClient:
         }
         if effective_reasoning_effort is not None:
             data["reasoning_effort"] = effective_reasoning_effort
-        if effective_thinking is not None:
+        elif effective_thinking is not None:
             data["thinking"] = {"type": "enabled" if effective_thinking else "disabled"}
 
         logger.debug("发送请求到 %s (模型: %s)", self.base_url, self.model)
@@ -1574,11 +1584,8 @@ class LLMClient:
         dispatch_context: Optional[DispatchContext] = None,
     ) -> LLMSearchResponse:
         """Call an allowlisted Responses web_search route and preserve its receipt."""
-        effective_thinking = (
-            self.thinking_enabled if thinking_enabled is None else thinking_enabled
-        )
-        effective_reasoning_effort = (
-            self.reasoning_effort if reasoning_effort is None else reasoning_effort
+        effective_thinking, effective_reasoning_effort = self._resolve_generation_controls(
+            thinking_enabled, reasoning_effort
         )
         validate_search_generation_controls(
             effective_thinking, max_output_tokens, effective_reasoning_effort
@@ -1809,6 +1816,19 @@ class AsyncLLMClient:
         except SearchCapabilityUnavailable:
             return False
 
+    def _resolve_generation_controls(
+        self,
+        thinking_enabled: Optional[bool],
+        reasoning_effort: Optional[str],
+    ) -> Tuple[Optional[bool], Optional[str]]:
+        if thinking_enabled is not None and reasoning_effort is not None:
+            raise ValueError("thinking_enabled and reasoning_effort are mutually exclusive")
+        if reasoning_effort is not None:
+            return None, reasoning_effort
+        if thinking_enabled is not None:
+            return thinking_enabled, None
+        return self.thinking_enabled, self.reasoning_effort
+
     async def send_request_async(
         self,
         prompt: str,
@@ -1819,11 +1839,8 @@ class AsyncLLMClient:
         reasoning_effort: Optional[str] = None,
     ) -> str:
         """发送异步请求。"""
-        effective_thinking = (
-            self.thinking_enabled if thinking_enabled is None else thinking_enabled
-        )
-        effective_reasoning_effort = (
-            self.reasoning_effort if reasoning_effort is None else reasoning_effort
+        effective_thinking, effective_reasoning_effort = self._resolve_generation_controls(
+            thinking_enabled, reasoning_effort
         )
         validate_search_generation_controls(
             effective_thinking, max_output_tokens, effective_reasoning_effort
@@ -1846,7 +1863,7 @@ class AsyncLLMClient:
         }
         if effective_reasoning_effort is not None:
             data["reasoning_effort"] = effective_reasoning_effort
-        if effective_thinking is not None:
+        elif effective_thinking is not None:
             data["thinking"] = {"type": "enabled" if effective_thinking else "disabled"}
 
         logger.debug("发送异步请求到 %s (模型: %s)", self.base_url, self.model)
@@ -1875,11 +1892,8 @@ class AsyncLLMClient:
         dispatch_context: Optional[DispatchContext] = None,
     ) -> LLMSearchResponse:
         """Async counterpart of the same allowlisted search adapter."""
-        effective_thinking = (
-            self.thinking_enabled if thinking_enabled is None else thinking_enabled
-        )
-        effective_reasoning_effort = (
-            self.reasoning_effort if reasoning_effort is None else reasoning_effort
+        effective_thinking, effective_reasoning_effort = self._resolve_generation_controls(
+            thinking_enabled, reasoning_effort
         )
         validate_search_generation_controls(
             effective_thinking, max_output_tokens, effective_reasoning_effort

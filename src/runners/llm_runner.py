@@ -2072,10 +2072,12 @@ class LLMRunner:
                 route_providers.append(None)
                 continue
             route_gen_options: Dict[str, Any] = dict(generation_options)
-            if "thinking_enabled" not in route_gen_options and route.get("thinking") is not None:
-                route_gen_options["thinking_enabled"] = route["thinking"]
             if route.get("reasoning_effort") is not None:
+                route_gen_options.pop("thinking_enabled", None)
                 route_gen_options["reasoning_effort"] = route["reasoning_effort"]
+            elif route.get("thinking") is not None:
+                route_gen_options.pop("reasoning_effort", None)
+                route_gen_options["thinking_enabled"] = route["thinking"]
             route_provider = LLMProvider(
                 provider_name=route["provider_config_ref"],
                 model=route["model"],

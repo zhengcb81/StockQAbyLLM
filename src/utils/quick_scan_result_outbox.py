@@ -391,16 +391,21 @@ def validate_checkpoint_binding(
         ):
             raise ValueError("verified provided answer source projection mismatch")
     for entry in evidence:
-        if not isinstance(entry, dict) or not isinstance(entry.get("url"), str):
+        raw_url = entry.get("url") if isinstance(entry, dict) else None
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(raw_url, str)
+            or not raw_url
+            or raw_url != raw_url.strip()
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_url)
+        ):
             raise ValueError("exchange package evidence URL is invalid")
-        url_text = entry["url"].strip()
         try:
-            parts = urlsplit(url_text)
+            parts = urlsplit(raw_url)
         except ValueError as url_error:
             raise ValueError("exchange package evidence URL is invalid") from url_error
         if (
-            not url_text
-            or parts.scheme.lower() not in {"http", "https"}
+            parts.scheme.lower() not in {"http", "https"}
             or not parts.hostname
             or parts.username is not None
             or parts.password is not None

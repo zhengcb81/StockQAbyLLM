@@ -87,6 +87,14 @@ DDL_V30_ADDITIONS = (
 )
 
 
+# Persist optional hard daily UTC USD cap so callers cannot bypass a persisted cap
+# by omitting or raising max_daily_utc_cost on later reservations.
+DDL_V31_ADDITIONS = (
+    "ALTER TABLE quick_scan_budget_policy ADD COLUMN max_daily_utc_cost_micros INTEGER "
+    "CHECK(max_daily_utc_cost_micros IS NULL OR max_daily_utc_cost_micros > 0)",
+)
+
+
 # v25 is a table-copy migration, not an additive DDL release; the historical
 # fixture helper still asks every later version for its additions tuple.
 DDL_V25_ADDITIONS: tuple[str, ...] = ()
@@ -136,6 +144,7 @@ _FRESH_SCHEMA = (
     + DDL_V28_ADDITIONS
     + DDL_V29_ADDITIONS
     + DDL_V30_ADDITIONS
+    + DDL_V31_ADDITIONS
 )
 
 
@@ -181,6 +190,7 @@ WORK_SCHEMA_PLAN = WorkSchemaPlan(
         28: DDL_V28_ADDITIONS,
         29: ("DROP TRIGGER quick_scan_mcp_search_insert_guard", *DDL_V29_ADDITIONS),
         30: DDL_V30_ADDITIONS,
+        31: DDL_V31_ADDITIONS,
     },
 )
 

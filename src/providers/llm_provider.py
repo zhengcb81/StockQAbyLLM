@@ -54,6 +54,7 @@ from .llm_response_parser import (
 )
 
 logger = get_logger(__name__)
+_UNSET: Any = object()
 
 
 class LLMProviderError(RuntimeError):
@@ -350,11 +351,13 @@ class LLMProvider(BaseLLMProvider):
     ) -> None:
         _validate_search_generation_controls(thinking_enabled, max_output_tokens, reasoning_effort)
         super().__init__(*args, **kwargs)
-        if thinking_enabled is not None:
-            self.thinking_enabled = thinking_enabled
-        self.max_output_tokens = max_output_tokens
         if reasoning_effort is not None:
             self.reasoning_effort = reasoning_effort
+            self.thinking_enabled = None
+        elif thinking_enabled is not None:
+            self.thinking_enabled = thinking_enabled
+            self.reasoning_effort = None
+        self.max_output_tokens = max_output_tokens
         # 确保api_key和model不为None
         api_key = self.api_key or ""
         model = self.model or ""
@@ -567,20 +570,21 @@ class LLMProvider(BaseLLMProvider):
         thinking_enabled = getattr(self, "thinking_enabled", None)
         max_output_tokens = getattr(self, "max_output_tokens", None)
         reasoning_effort = getattr(self, "reasoning_effort", None)
-        if thinking_enabled is not None:
+        if reasoning_effort is not None:
+            options["reasoning_effort"] = reasoning_effort
+        elif thinking_enabled is not None:
             options["thinking_enabled"] = thinking_enabled
         if max_output_tokens is not None:
             options["max_output_tokens"] = max_output_tokens
-        if reasoning_effort is not None:
-            options["reasoning_effort"] = reasoning_effort
         return options
 
     def search_question_pack(
         self,
         questions: List[Question],
         *,
-        thinking_enabled: bool = True,
+        thinking_enabled: Any = _UNSET,
         max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+        reasoning_effort: Any = _UNSET,
         standalone: bool = False,
         dispatch_context: Optional[DispatchContext] = None,
     ) -> QuestionPackSearchResult:
@@ -592,9 +596,38 @@ class LLMProvider(BaseLLMProvider):
         """
         if not standalone and not self.require_search:
             raise ValueError("question packs require verified search")
-        if type(thinking_enabled) is not bool or type(max_output_tokens) is not int:
+        if type(max_output_tokens) is not int:
             raise ValueError("question pack generation controls must be explicit bool/int")
-        _validate_search_generation_controls(thinking_enabled, max_output_tokens)
+        effective_thinking: Optional[bool]
+        effective_reasoning_effort: Optional[str]
+        if thinking_enabled is not _UNSET and reasoning_effort is not _UNSET:
+            if thinking_enabled is not None and reasoning_effort is not None:
+                raise ValueError("thinking_enabled and reasoning_effort are mutually exclusive")
+        if thinking_enabled is not _UNSET:
+            if type(thinking_enabled) is not bool:
+                raise ValueError("question pack generation controls must be explicit bool/int")
+            effective_thinking = thinking_enabled
+            effective_reasoning_effort = None
+        elif reasoning_effort is not _UNSET:
+            if reasoning_effort is None or type(reasoning_effort) is not str:
+                raise ValueError("question pack reasoning_effort must be a valid effort string")
+            effective_thinking = None
+            effective_reasoning_effort = reasoning_effort
+        else:
+            provider_effort = getattr(self, "reasoning_effort", None)
+            provider_thinking = getattr(self, "thinking_enabled", None)
+            if provider_effort is not None:
+                effective_thinking = None
+                effective_reasoning_effort = provider_effort
+            elif provider_thinking is not None:
+                effective_thinking = provider_thinking
+                effective_reasoning_effort = None
+            else:
+                effective_thinking = True
+                effective_reasoning_effort = None
+        _validate_search_generation_controls(
+            effective_thinking, max_output_tokens, effective_reasoning_effort
+        )
         if not standalone:
             if (
                 not isinstance(self.entity_id, str)
@@ -683,11 +716,14 @@ class LLMProvider(BaseLLMProvider):
         metadata: Dict[str, Any]
         if standalone and not self.require_search:
             try:
-                raw_content = self.client.send_request(
-                    prompt,
-                    thinking_enabled=thinking_enabled,
-                    max_output_tokens=max_output_tokens,
-                )
+                standalone_controls: Dict[str, Any] = {
+                    "max_output_tokens": max_output_tokens,
+                }
+                if effective_reasoning_effort is not None:
+                    standalone_controls["reasoning_effort"] = effective_reasoning_effort
+                elif effective_thinking is not None:
+                    standalone_controls["thinking_enabled"] = effective_thinking
+                raw_content = self.client.send_request(prompt, **standalone_controls)
             except Exception as error:
                 log_caught_failure(
                     logger,
@@ -745,11 +781,12 @@ class LLMProvider(BaseLLMProvider):
 
         try:
             controls: Dict[str, Any] = {
-                "thinking_enabled": thinking_enabled,
                 "max_output_tokens": max_output_tokens,
             }
-            if getattr(self, "reasoning_effort", None) is not None:
-                controls["reasoning_effort"] = self.reasoning_effort
+            if effective_reasoning_effort is not None:
+                controls["reasoning_effort"] = effective_reasoning_effort
+            elif effective_thinking is not None:
+                controls["thinking_enabled"] = effective_thinking
             if getattr(self.client, "supports_search_json_mode", False) is True:
                 controls["json_mode"] = True
             if dispatch_context is not None:

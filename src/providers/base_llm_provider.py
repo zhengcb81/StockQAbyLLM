@@ -212,16 +212,22 @@ class BaseLLMProvider(SearchProvider):
             if type(repair_budget) is not int or repair_budget not in (0, 1):
                 raise ValueError("format_repair_budget只能设置为0或1")
             self.format_repair_budget = repair_budget
+            loaded_effort: Optional[str] = None
+            loaded_thinking: Optional[bool] = None
             if "reasoning_effort" in provider_config:
-                self.reasoning_effort = normalize_reasoning_effort(
+                loaded_effort = normalize_reasoning_effort(
                     provider_config.get("reasoning_effort")
                 )
             if "thinking" in provider_config:
-                self.thinking_enabled = normalize_thinking_control(provider_config.get("thinking"))
+                loaded_thinking = normalize_thinking_control(provider_config.get("thinking"))
             elif "thinking_enabled" in provider_config:
-                self.thinking_enabled = normalize_thinking_control(
+                loaded_thinking = normalize_thinking_control(
                     provider_config.get("thinking_enabled")
                 )
+            if loaded_effort is not None and loaded_thinking is not None:
+                raise ValueError("provider config cannot declare both reasoning_effort and thinking")
+            self.reasoning_effort = loaded_effort
+            self.thinking_enabled = loaded_thinking
 
             if not self.model:
                 self.model = provider_config.get("model", "")

@@ -223,6 +223,14 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 32
+          },
+          "reasoning_effort": {
+            "type": ["string", "null"],
+            "enum": ["none", "minimal", "low", "medium", "high", null]
+          },
+          "thinking": {
+            "type": ["string", "boolean", "null"],
+            "enum": ["enabled", "disabled", true, false, null]
           }
         },
         "required": [

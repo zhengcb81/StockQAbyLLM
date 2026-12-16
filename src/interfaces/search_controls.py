@@ -74,6 +74,8 @@ def validate_search_generation_controls(
         raise ValueError(
             "reasoning_effort must be one of none, minimal, low, medium, high, or None"
         )
+    if thinking_enabled is not None and reasoning_effort is not None:
+        raise ValueError("thinking_enabled and reasoning_effort are mutually exclusive")
 
 
 def normalize_capabilities(value: Any) -> Dict[str, Any]:
@@ -163,7 +165,7 @@ def resolve_search_endpoint(
             resolved_protocol = "responses"
         elif parsed.path == "/anthropic/v1/messages":
             resolved_protocol = "anthropic_messages"
-        elif parsed.path == "/v1/chat/completions":
+        elif parsed.path == "/v1/chat/completions" and external_context_only:
             resolved_protocol = "chat_completions"
         else:
             raise SearchCapabilityUnavailable("MiniMax web_search URL path is not supported")
@@ -171,7 +173,7 @@ def resolve_search_endpoint(
             urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")),
             "minimax",
         )
-    elif parsed.hostname == "api.z.ai":
+    elif parsed.hostname == "api.z.ai" and external_context_only:
         if parsed.path in {
             "/api/coding/paas/v4/chat/completions",
             "/api/paas/v4/chat/completions",

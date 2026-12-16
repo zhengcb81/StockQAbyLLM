@@ -219,9 +219,16 @@ _DEFAULT_RESEARCH_CHAT_HOSTS = frozenset(
         ("deepseek", "api.deepseek.com"),
         ("mimo", "api.xiaomimimo.com"),
         ("mimo", "token-plan-cn.xiaomimimo.com"),
+        ("minimax", "api.minimaxi.com"),
+        ("minimax", "api.minimax.io"),
+        ("glm", "api.z.ai"),
     }
 )
 _RESEARCH_CHAT_PATHS = frozenset({"/chat/completions", "/v1/chat/completions"})
+_DEFAULT_RESEARCH_CHAT_PATHS_BY_PROVIDER = {
+    "minimax": frozenset({"/v1/chat/completions"}),
+    "glm": frozenset({"/api/coding/paas/v4/chat/completions", "/api/paas/v4/chat/completions"}),
+}
 
 
 def research_channel_capabilities(client):
@@ -261,10 +268,13 @@ def research_channel_capabilities(client):
                 or client.provider_name == "mimo"
             )
         else:
+            allowed_paths = _DEFAULT_RESEARCH_CHAT_PATHS_BY_PROVIDER.get(
+                client.provider_name, _RESEARCH_CHAT_PATHS
+            )
             chat = (
                 client.provider_name,
                 endpoint.hostname,
-            ) in _DEFAULT_RESEARCH_CHAT_HOSTS and endpoint.path in _RESEARCH_CHAT_PATHS
+            ) in _DEFAULT_RESEARCH_CHAT_HOSTS and endpoint.path in allowed_paths
             native = client.provider_name == "mimo" and bool(client.supports_web_search)
     except (TypeError, ValueError):
         chat = native = False

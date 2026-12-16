@@ -15,6 +15,9 @@ import httpx
 from src.config.settings import DISPLAY_TITLE_TRUNCATE
 from src.core.models import Question, SearchResult
 from src.interfaces.dispatch_context import DispatchContext
+from src.interfaces.search_controls import (
+    validate_search_generation_controls as _validate_search_generation_controls,
+)
 from src.utils.async_entrypoint import run_owned_async
 from src.utils.logger import (
     execution_scope,
@@ -45,8 +48,23 @@ logger = get_logger(__name__)
 class AsyncLLMProvider(BaseLLMProvider):
     """异步 LLM 提供者类。"""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        thinking_enabled: Optional[bool] = None,
+        max_output_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
+        **kwargs: Any,
+    ) -> None:
+        _validate_search_generation_controls(thinking_enabled, max_output_tokens, reasoning_effort)
         super().__init__(*args, **kwargs)
+        if reasoning_effort is not None:
+            self.reasoning_effort = reasoning_effort
+            self.thinking_enabled = None
+        elif thinking_enabled is not None:
+            self.thinking_enabled = thinking_enabled
+            self.reasoning_effort = None
+        self.max_output_tokens = max_output_tokens
         # 确保api_key和model不为None
         api_key = self.api_key or ""
         model = self.model or ""

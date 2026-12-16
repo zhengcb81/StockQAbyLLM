@@ -654,11 +654,16 @@ def frozen_question_contract(context: dict[str, Any]) -> dict[str, Any]:
 
 
 def _validate_evidence_url(url: Any) -> None:
-    """Validate evidence URL is a non-empty http(s) URL without embedded credentials."""
-    if not isinstance(url, str) or not url.strip():
+    """Validate evidence URL is a clean non-empty http(s) URL without credentials."""
+    if (
+        not isinstance(url, str)
+        or not url
+        or url != url.strip()
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in url)
+    ):
         raise ValueError("evidence URL must be a non-empty http(s) URL")
     try:
-        parts = urlsplit(url.strip())
+        parts = urlsplit(url)
     except ValueError as error:
         raise ValueError("invalid evidence URL") from error
     if (

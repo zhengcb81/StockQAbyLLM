@@ -380,10 +380,20 @@ class QAEngine:
         if not question_texts:
             raise ValidationError(message="问题列表不能为空")
         if question_pack_size > 1:
+            provider_has_generation_policy = (
+                getattr(self.search_provider, "reasoning_effort", None) is not None
+                or getattr(self.search_provider, "thinking_enabled", None) is not None
+                or hasattr(self.search_provider, "providers")
+            )
+            effective_pack_thinking = (
+                thinking_enabled
+                if thinking_enabled is not None
+                else (None if provider_has_generation_policy else True)
+            )
             return self._process_question_packs(
                 question_texts,
                 question_pack_size=question_pack_size,
-                thinking_enabled=True if thinking_enabled is None else thinking_enabled,
+                thinking_enabled=effective_pack_thinking,
                 max_output_tokens=(
                     DEFAULT_MAX_OUTPUT_TOKENS if max_output_tokens is None else max_output_tokens
                 ),
@@ -660,7 +670,7 @@ class QAEngine:
         questions: List[Any],
         *,
         question_pack_size: int,
-        thinking_enabled: bool,
+        thinking_enabled: Optional[bool],
         max_output_tokens: int,
         pack_result_type: type[Any],
         dispatch_context: Optional[DispatchContext] = None,
@@ -709,9 +719,10 @@ class QAEngine:
         for start in range(0, len(normalized), question_pack_size):
             chunk = normalized[start : start + question_pack_size]
             pack_kwargs: Dict[str, Any] = {
-                "thinking_enabled": thinking_enabled,
                 "max_output_tokens": max_output_tokens,
             }
+            if thinking_enabled is not None:
+                pack_kwargs["thinking_enabled"] = thinking_enabled
             if supports_standalone:
                 pack_kwargs["standalone"] = True
             if dispatch_context is not None and _accepts_kwarg(search_pack, "dispatch_context"):
@@ -777,7 +788,7 @@ class QAEngine:
         questions: List[Any],
         *,
         question_pack_size: int,
-        thinking_enabled: bool,
+        thinking_enabled: Optional[bool],
         max_output_tokens: int,
         dispatch_context: Optional[DispatchContext] = None,
     ) -> QABatchResult:
@@ -909,9 +920,10 @@ class QAEngine:
                         pack_dispatch if isinstance(pack_dispatch, DispatchContext) else None,
                     )
                     pack_call_kwargs: Dict[str, Any] = {
-                        "thinking_enabled": thinking_enabled,
                         "max_output_tokens": max_output_tokens,
                     }
+                    if thinking_enabled is not None:
+                        pack_call_kwargs["thinking_enabled"] = thinking_enabled
                     if active_dispatch is not None and _accepts_kwarg(
                         search_pack, "dispatch_context"
                     ):

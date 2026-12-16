@@ -112,8 +112,9 @@ def ensure_policy(
         "INSERT INTO quick_scan_budget_policy (policy_id,policy_version,currency,"
         "pricing_basis,pricing_ref,max_cost_micros,max_requests,"
         "max_cost_per_attempt_micros,max_in_flight_total,quota_group_limits_json,"
-        "route_limits_json,route_contracts_json,policy_snapshot_sha256,updated_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+        "route_limits_json,route_contracts_json,max_daily_utc_cost_micros,"
+        "policy_snapshot_sha256,updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
         "ON CONFLICT(policy_id) DO UPDATE SET policy_version=excluded.policy_version,"
         "currency=excluded.currency,pricing_basis=excluded.pricing_basis,"
         "pricing_ref=excluded.pricing_ref,max_cost_micros=excluded.max_cost_micros,"
@@ -122,6 +123,7 @@ def ensure_policy(
         "max_in_flight_total=excluded.max_in_flight_total,"
         "quota_group_limits_json=excluded.quota_group_limits_json,"
         "route_limits_json=excluded.route_limits_json,route_contracts_json=excluded.route_contracts_json,"
+        "max_daily_utc_cost_micros=excluded.max_daily_utc_cost_micros,"
         "policy_snapshot_sha256=excluded.policy_snapshot_sha256,updated_at=excluded.updated_at,"
         "policy_revision=quick_scan_budget_policy.policy_revision+1",
         (
@@ -137,6 +139,7 @@ def ensure_policy(
             normalized["group_limits_json"],
             normalized["route_limits_json"],
             contracts,
+            normalized.get("max_daily_utc_cost_micros"),
             normalized["policy_snapshot_sha256"],
             now,
         ),
@@ -195,16 +198,18 @@ def daily_utc_spend_micros(
     currency: Optional[str] = None,
     policy_id: Optional[str] = None,
 ) -> int:
-    """Sum settled actual cost + active/unpriced reservations since UTC midnight."""
+    """Sum settled actual cost + active/unpriced reservations within the current UTC day."""
     midnight = _utc_midnight_epoch(now)
+    next_midnight = midnight + 86400.0
     row = connection.execute(
         "SELECT COALESCE(SUM(CASE WHEN status='settled' THEN COALESCE(actual_cost_micros, 0) "
         "ELSE COALESCE(reserved_cost_micros, 0) END), 0) "
         "FROM quick_scan_budget_attempt "
         "WHERE COALESCE(send_intent_at, created_at) >= ? "
+        "AND COALESCE(send_intent_at, created_at) < ? "
         "AND (? IS NULL OR currency = ?) "
         "AND (? IS NULL OR policy_id = ?)",
-        (midnight, currency, currency, policy_id, policy_id),
+        (midnight, next_midnight, currency, currency, policy_id, policy_id),
     ).fetchone()
     return int(row[0] or 0)
 
@@ -357,14 +362,21 @@ def reserve_attempt(
         raise BudgetAdmissionError.for_rule("budget_cost_limit")
     if totals["requests"] >= current["max_requests"]:
         raise BudgetAdmissionError.for_rule("budget_request_limit")
-    max_daily_utc_cost_micros = normalized_policy.get("max_daily_utc_cost_micros")
-    if max_daily_utc_cost_micros is not None:
+    persisted_daily_cap = (
+        current["max_daily_utc_cost_micros"]
+        if "max_daily_utc_cost_micros" in current.keys()
+        else None
+    )
+    submitted_daily_cap = normalized_policy.get("max_daily_utc_cost_micros")
+    daily_caps = [cap for cap in (persisted_daily_cap, submitted_daily_cap) if cap is not None]
+    effective_daily_cap = min(daily_caps) if daily_caps else None
+    if effective_daily_cap is not None:
         daily_spent = daily_utc_spend_micros(
             connection,
             now=now,
             currency=current["currency"],
         )
-        if daily_spent + current["max_cost_per_attempt_micros"] > max_daily_utc_cost_micros:
+        if daily_spent + current["max_cost_per_attempt_micros"] > effective_daily_cap:
             raise BudgetAdmissionError.for_rule("daily_budget_exhausted")
 
     # Retain actual in-flight capacity. A sealed stopped process may release its slot.

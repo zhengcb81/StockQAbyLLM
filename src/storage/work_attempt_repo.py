@@ -407,25 +407,27 @@ class WorkAttemptRepository:
             and receipt_sha256 is not None
             and failure_category == "model_or_endpoint_unavailable"
         )
-        confirmed_quota_refusal = (
-            http_status_code == 429
-            and receipt_sha256 is not None
-            and (
-                (
-                    failure_category == "rate_limited"
-                    and provider_error_code
-                    in {"rate_limit_exceeded", "too_many_requests", "rate_limited"}
-                )
-                or (
-                    failure_category == "quota_exhausted"
-                    and provider_error_code
-                    in {
-                        "insufficient_quota",
-                        "quota_exceeded",
-                        "billing_hard_limit_reached",
-                        "account_quota_exceeded",
-                        "insufficient_funds",
-                    }
+        confirmed_quota_refusal = receipt_sha256 is not None and (
+            (http_status_code == 402 and failure_category == "quota_exhausted")
+            or (
+                http_status_code == 429
+                and (
+                    (
+                        failure_category == "rate_limited"
+                        and provider_error_code
+                        in {"rate_limit_exceeded", "too_many_requests", "rate_limited"}
+                    )
+                    or (
+                        failure_category == "quota_exhausted"
+                        and provider_error_code
+                        in {
+                            "insufficient_quota",
+                            "quota_exceeded",
+                            "billing_hard_limit_reached",
+                            "account_quota_exceeded",
+                            "insufficient_funds",
+                        }
+                    )
                 )
             )
         )

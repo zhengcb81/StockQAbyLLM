@@ -709,6 +709,9 @@ class ProviderCascade:
         logger.debug("Provider 降级器已重置")
 
 
+_UNSET: Any = object()
+
+
 class OrderedSearchProviderCascade(SearchProvider):
     """Execute one question against an ordered, per-question provider snapshot.
 
@@ -1077,7 +1080,7 @@ class OrderedSearchProviderCascade(SearchProvider):
         self,
         questions: List[Question],
         *,
-        thinking_enabled: bool = True,
+        thinking_enabled: Any = _UNSET,
         max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
         standalone: bool = False,
         dispatch_context: Optional[DispatchContext] = None,
@@ -1087,9 +1090,14 @@ class OrderedSearchProviderCascade(SearchProvider):
             not self.require_search or external_answer_search_mode(dispatch_context) is not None
         ):
             raise ValueError("question packs require the native verified-search dispatcher")
-        if type(thinking_enabled) is not bool or type(max_output_tokens) is not int:
+        if type(max_output_tokens) is not int:
             raise ValueError("question pack generation controls must be explicit bool/int")
-        validate_search_generation_controls(thinking_enabled, max_output_tokens)
+        if thinking_enabled is not _UNSET:
+            if type(thinking_enabled) is not bool:
+                raise ValueError("question pack generation controls must be explicit bool/int")
+            validate_search_generation_controls(thinking_enabled, max_output_tokens)
+        else:
+            validate_search_generation_controls(None, max_output_tokens)
         if not isinstance(questions, list) or len(questions) < 1:
             raise ValueError("question pack must contain at least one identified question")
         if any(
@@ -1117,7 +1125,7 @@ class OrderedSearchProviderCascade(SearchProvider):
         question: Question,
         *,
         question_pack=None,
-        thinking_enabled=True,
+        thinking_enabled: Any = _UNSET,
         max_output_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
         standalone: bool = False,
         dispatch_context: Optional[DispatchContext] = None,
@@ -1366,9 +1374,10 @@ class OrderedSearchProviderCascade(SearchProvider):
                         )
                         pack_result = None
                         pack_kwargs: Dict[str, Any] = {
-                            "thinking_enabled": thinking_enabled,
                             "max_output_tokens": max_output_tokens,
                         }
+                        if thinking_enabled is not _UNSET:
+                            pack_kwargs["thinking_enabled"] = thinking_enabled
                         if standalone:
                             pack_kwargs["standalone"] = True
                         if _accepts_dispatch_context(provider_search):
@@ -1596,7 +1605,12 @@ class OrderedSearchProviderCascade(SearchProvider):
                         )
                 elif failure_category == "provider_server_error":
                     remaining = self._count_eligible_routes(
-                        index + 1, self.disabled_routes, self.cooled_quota_groups
+                        index + 1,
+                        self.disabled_routes,
+                        self.cooled_quota_groups,
+                        external_context_only=(
+                            external_answer_search_mode(dispatch_context) == "external_context_only"
+                        ),
                     )
                     if (
                         "budget_reason" not in route_trace[-1]
@@ -1728,6 +1742,8 @@ class OrderedSearchProviderCascade(SearchProvider):
         start_index: int,
         disabled_routes: set[str],
         cooled_quota_groups: set[str],
+        *,
+        external_context_only: bool = False,
     ) -> int:
         count = 0
         for route, provider in zip(self.routes[start_index:], self.providers[start_index:]):
@@ -1743,7 +1759,11 @@ class OrderedSearchProviderCascade(SearchProvider):
             if str(route.get("id") or "") in self.rate_limited_routes:
                 continue
             client = getattr(provider, "client", None)
-            if self.require_search and getattr(client, "supports_web_search", None) is not True:
+            if (
+                self.require_search
+                and not external_context_only
+                and getattr(client, "supports_web_search", None) is not True
+            ):
                 continue
             count += 1
         return count
