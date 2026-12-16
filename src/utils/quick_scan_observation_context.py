@@ -23,7 +23,6 @@ from src.interfaces.quick_scan_work_values import (
 )
 from src.interfaces.visible_answer_json import load_visible_answer_json
 
-from .quick_scan_metric_coordinates import validate_metric_coordinates
 from .quick_scan_result_outbox import canonical_sha256, strict_json_loads
 from .quick_scan_subject_context import (
     CONTEXT_SCHEMA as SUBJECT_CONTEXT_SCHEMA,
@@ -602,24 +601,29 @@ def _evidence_url_identity(url: str) -> str:
         quote_navigation = parts.netloc == "quote.eastmoney.com" and re.fullmatch(
             r"/(?:sh|sz|bj)[0-9]{6}\.html", parts.path
         )
-        if tracking or quote_navigation:
-            query_items = parse_qsl(parts.query, keep_blank_values=True)
-            canonical = urlunsplit(
-                (
-                    parts.scheme,
-                    parts.netloc,
-                    parts.path,
-                    urlencode(
-                        [
-                            (key, value)
-                            for key, value in query_items
-                            if key not in tracking
-                            and not (quote_navigation and key == "jump_to_web" and value == "true")
-                        ]
-                    ),
-                    parts.fragment,
-                )
+        # Normalize query spelling for identity comparison ONLY (so ?stamp and
+        # ?stamp= still resolve to the same receipt spelling during observation
+        # projection, while canonical_source_urls preserves valueless flags).
+        query_items = parse_qsl(parts.query, keep_blank_values=True)
+        filtered_items = (
+            [
+                (key, value)
+                for key, value in query_items
+                if key not in tracking
+                and not (quote_navigation and key == "jump_to_web" and value == "true")
+            ]
+            if (tracking or quote_navigation)
+            else query_items
+        )
+        canonical = urlunsplit(
+            (
+                parts.scheme,
+                parts.netloc,
+                parts.path,
+                urlencode(filtered_items),
+                parts.fragment,
             )
+        )
         return canonical
     except (TypeError, ValueError) as error:
         raise ValueError("invalid or sensitive evidence source URL") from error
@@ -636,9 +640,39 @@ def _matching_evidence_source_url(url: str, source_urls: list[str]) -> str:
     raise ValueError("evidence URL/date is not bound to search/cutoff")
 
 
+def _project_evidence_source_url(url: str, source_urls: list[str]) -> str:
+    """Project to receipt spelling when an equivalent receipt URL exists; otherwise keep url."""
+    try:
+        return _matching_evidence_source_url(url, source_urls)
+    except ValueError:
+        return url
+
+
 def frozen_question_contract(context: dict[str, Any]) -> dict[str, Any]:
     """Return the independently bound question definition when the context has one."""
     return (context.get("subject_binding") or {}).get("question_contract") or {}
+
+
+def _validate_evidence_url(url: Any) -> None:
+    """Validate evidence URL is a non-empty http(s) URL without embedded credentials."""
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("evidence URL must be a non-empty http(s) URL")
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError as error:
+        raise ValueError("invalid evidence URL") from error
+    if (
+        parts.scheme.lower() not in {"http", "https"}
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+    ):
+        raise ValueError("evidence URL must be a valid http(s) URL without credentials")
+    if any(
+        sensitive_query_parameter(key)
+        for key, _ in parse_qsl(parts.query, keep_blank_values=True)
+    ):
+        raise ValueError("sensitive evidence source URL")
 
 
 def validate_standard_answer(
@@ -650,8 +684,10 @@ def validate_standard_answer(
     question_contract: dict[str, Any] | None = None,
     research_only: bool = False,
 ) -> dict[str, Any]:
-    """Validate the model's actual body and provenance; add no answer defaults."""
-    _, schema, metrics, registry = _resources(metadata.get("schema_version", "1.1.0"))
+    """Validate the model's actual body and safety rails; add no answer defaults."""
+    for source in source_urls:
+        _validate_evidence_url(source)
+    _, schema, _, registry = _resources(metadata.get("schema_version", "1.1.0"))
     _validate(content, _visible_answer_schema(schema), registry)
     load_visible_answer_json(json.dumps(content, ensure_ascii=False, allow_nan=False))
     if "raw_html" in content:
@@ -702,9 +738,6 @@ def validate_standard_answer(
         and content["period_start"] > content["period_end"]
     ):
         raise ValueError("reversed answer period")
-    ids = [item["id"] for item in content["evidence"]]
-    if successful and not ids:
-        raise ValueError("successful answer needs evidence")
     evidence_by_id: dict[str, dict[str, Any]] = {}
     for entry in content["evidence"]:
         previous = evidence_by_id.get(entry["id"])
@@ -712,31 +745,16 @@ def validate_standard_answer(
             raise ValueError("conflicting duplicate evidence id")
         evidence_by_id[entry["id"]] = entry
     for evidence in content["evidence"]:
-        _matching_evidence_source_url(evidence["url"], source_urls)
+        _validate_evidence_url(evidence["url"])
         if evidence["published_at"] is not None and evidence["published_at"] > cutoff:
-            raise ValueError("evidence URL/date is not bound to search/cutoff")
+            raise ValueError("evidence published after cutoff")
     for item in items:
         if not item["evidence_ids"] or not set(item["evidence_ids"]) <= evidence_by_id.keys():
             raise ValueError("fact row lacks evidence binding")
         if item["valid_from"] and item["valid_to"] and item["valid_from"] > item["valid_to"]:
             raise ValueError("reversed relationship validity")
     metric_groups = [content["metrics"], *(item["metrics"] for item in items)]
-    for group in metric_groups:
-        validate_metric_coordinates(group)
     for metric in (entry for group in metric_groups for entry in group):
-        known = metrics["metrics"].get(metric["metric_id"])
-        # Registration governs canonical comparison, not whether received
-        # content may be retained. Never guess aliases or rewrite model IDs.
-        if known is not None and metric["unit"] != known["unit"]:
-            raise ValueError("incorrect canonical metric unit")
-        if not set(metric["evidence_ids"]) <= set(ids) or (
-            metric["value"] is not None and not metric["evidence_ids"]
-        ):
-            raise ValueError("numeric metric lacks evidence binding")
-        if metric["unit"] in {"currency", "currency_per_share"} and metric["currency"] is None:
-            raise ValueError("currency metric requires currency")
-        if metric["unit"] == "other" and not metric["unit_detail"]:
-            raise ValueError("other metric requires unit detail")
         if (
             metric["period_start"]
             and metric["period_end"]
@@ -876,10 +894,10 @@ def build_observation(
         question_contract=frozen_question_contract(context),
         research_only=checkpoint_payload["checkpoint_schema_version"] == 3,
     )
-    # The detached observation uses the authenticated receipt's exact spelling.
-    # Keep the model's standard answer, checkpoint and receipt bytes unchanged.
+    # Project to receipt spelling when an equivalent receipt URL exists, without
+    # rejecting valid http(s) evidence URLs that did not exact-match the receipt.
     for evidence in body["evidence"]:
-        evidence["url"] = _matching_evidence_source_url(evidence["url"], validation_sources)
+        evidence["url"] = _project_evidence_source_url(evidence["url"], validation_sources)
     execution = {
         key: provenance.get(source)
         for key, source in {

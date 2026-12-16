@@ -16,6 +16,8 @@ SEARCH_MAX_OUTPUT_TOKENS = 1_000_000
 _CANONICAL_PROVIDER_NAMES = frozenset(
     {"openai", "minimax", "deepseek", "mimo", "anthropic", "glm", "kimi", "doubao"}
 )
+EXECUTION_PROVIDERS = frozenset({"openai", "minimax", "mimo", "deepseek", "glm"})
+REASONING_EFFORT_VALUES = frozenset({"none", "minimal", "low", "medium", "high"})
 _SUPPORTED_PROTOCOLS = frozenset(
     {"responses", "anthropic_messages", "mimo_chat_completions", "chat_completions"}
 )
@@ -25,8 +27,40 @@ class SearchCapabilityUnavailable(RuntimeError):
     """Raised before transport when the configured endpoint cannot execute web search."""
 
 
+def normalize_thinking_control(value: Any) -> Optional[bool]:
+    """Normalize provider/route thinking setting ('enabled'|'disabled'|bool|None)."""
+    if value is None:
+        return None
+    if type(value) is bool:
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered == "enabled":
+            return True
+        if lowered == "disabled":
+            return False
+    if isinstance(value, dict) and set(value) == {"type"} and isinstance(value.get("type"), str):
+        lowered = value["type"].strip().lower()
+        if lowered == "enabled":
+            return True
+        if lowered == "disabled":
+            return False
+    raise ValueError("thinking must be 'enabled', 'disabled', a boolean, or None")
+
+
+def normalize_reasoning_effort(value: Any) -> Optional[str]:
+    """Normalize optional reasoning_effort setting."""
+    if value is None:
+        return None
+    if type(value) is str and value in REASONING_EFFORT_VALUES:
+        return value
+    raise ValueError("reasoning_effort must be one of none, minimal, low, medium, high, or None")
+
+
 def validate_search_generation_controls(
-    thinking_enabled: Optional[bool], max_output_tokens: Optional[int]
+    thinking_enabled: Optional[bool],
+    max_output_tokens: Optional[int],
+    reasoning_effort: Optional[str] = None,
 ) -> None:
     if thinking_enabled is not None and type(thinking_enabled) is not bool:
         raise ValueError("thinking_enabled must be a boolean or None")
@@ -34,6 +68,12 @@ def validate_search_generation_controls(
         type(max_output_tokens) is not int or max_output_tokens < 1
     ):
         raise ValueError("max_output_tokens must be a positive integer or None")
+    if reasoning_effort is not None and (
+        type(reasoning_effort) is not str or reasoning_effort not in REASONING_EFFORT_VALUES
+    ):
+        raise ValueError(
+            "reasoning_effort must be one of none, minimal, low, medium, high, or None"
+        )
 
 
 def normalize_capabilities(value: Any) -> Dict[str, Any]:
@@ -123,11 +163,25 @@ def resolve_search_endpoint(
             resolved_protocol = "responses"
         elif parsed.path == "/anthropic/v1/messages":
             resolved_protocol = "anthropic_messages"
+        elif parsed.path == "/v1/chat/completions":
+            resolved_protocol = "chat_completions"
         else:
             raise SearchCapabilityUnavailable("MiniMax web_search URL path is not supported")
         endpoint, provider = (
             urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")),
             "minimax",
+        )
+    elif parsed.hostname == "api.z.ai":
+        if parsed.path in {
+            "/api/coding/paas/v4/chat/completions",
+            "/api/paas/v4/chat/completions",
+        }:
+            resolved_protocol = "chat_completions"
+        else:
+            raise SearchCapabilityUnavailable("GLM API URL path is not supported")
+        endpoint, provider = (
+            urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", "")),
+            "glm",
         )
     elif parsed.hostname in {"api.xiaomimimo.com", "token-plan-cn.xiaomimimo.com"}:
         if parsed.path not in {"/v1", "/v1/chat/completions"}:
@@ -162,9 +216,13 @@ def resolve_search_endpoint(
 
 
 __all__ = [
+    "EXECUTION_PROVIDERS",
+    "REASONING_EFFORT_VALUES",
     "SEARCH_MAX_OUTPUT_TOKENS",
     "SearchCapabilityUnavailable",
     "normalize_capabilities",
+    "normalize_reasoning_effort",
+    "normalize_thinking_control",
     "resolve_search_endpoint",
     "validate_search_generation_controls",
 ]

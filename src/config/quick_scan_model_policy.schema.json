@@ -76,6 +76,13 @@
           "type": "number",
           "minimum": 0
         },
+        "max_daily_utc_cost": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
         "reset_on_restart": {
           "const": false
         }

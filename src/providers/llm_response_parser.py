@@ -28,6 +28,77 @@ from src.utils.logger import get_logger, log_caught_failure
 logger = get_logger(__name__)
 
 
+_OUTER_STANDARD_BODY_FIELDS = (
+    "missing_fields",
+    "coverage",
+    "evidence",
+    "metrics",
+    "items",
+    "watch_triggers",
+    "counterevidence",
+    "information_as_of",
+    "period_start",
+    "period_end",
+    "basis",
+    "trend",
+    "confidence",
+)
+_UUID_TAIL_RE = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def _damerau_levenshtein_at_most_two(left: str, right: str) -> bool:
+    """Return True iff optimal string alignment distance between left and right is <= 2."""
+    n, m = len(left), len(right)
+    if abs(n - m) > 2:
+        return False
+    prev2: list[int] | None = None
+    prev = list(range(m + 1))
+    for i in range(1, n + 1):
+        curr = [i] + [0] * m
+        row_min = i
+        for j in range(1, m + 1):
+            cost = 0 if left[i - 1] == right[j - 1] else 1
+            best = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+            if (
+                i > 1
+                and j > 1
+                and prev2 is not None
+                and left[i - 1] == right[j - 2]
+                and left[i - 2] == right[j - 1]
+            ):
+                best = min(best, prev2[j - 2] + 1)
+            curr[j] = best
+            if best < row_min:
+                row_min = best
+        if row_min > 2:
+            return False
+        prev2 = prev
+        prev = curr
+    return prev[m] <= 2
+
+
+def _normalize_bound_entity_id(actual: Any, expected: str) -> Optional[str]:
+    """Normalize omitted or 1-2 char UUID-typo entity_id in single-entity context.
+
+    Rejects clearly foreign entity IDs and non-string scalar types.
+    """
+    if actual is None:
+        return expected
+    if not isinstance(actual, str):
+        return None
+    stripped = actual.strip()
+    if not stripped or stripped == expected:
+        return expected
+    if (
+        (_UUID_TAIL_RE.search(expected) is not None or len(expected) >= 24)
+        and _damerau_levenshtein_at_most_two(stripped, expected)
+    ):
+        return expected
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class _PackDiagnosticCollector:
     """Local mutable diagnostic collector replacing ambient ContextVar state."""
@@ -317,9 +388,14 @@ class LLMResponseParser:
             ("entity_id", expected_entity_id),
             ("company_name", expected_company_name),
         ):
-            if field in root and expected_value is not None and root[field] != expected_value:
-                _record_parse_diagnostic(diagnostics, "foreign_" + field, "/" + field)
-                return None
+            if field in root and expected_value is not None:
+                if field == "entity_id":
+                    if _normalize_bound_entity_id(root[field], expected_value) is None:
+                        _record_parse_diagnostic(diagnostics, "foreign_" + field, "/" + field)
+                        return None
+                elif root[field] != expected_value:
+                    _record_parse_diagnostic(diagnostics, "foreign_" + field, "/" + field)
+                    return None
         for field in ("score", "status", "question_id", "id"):
             if field not in root:
                 continue
@@ -360,15 +436,22 @@ class LLMResponseParser:
                     pointer + "/question_id",
                 )
                 return None
-            # An explicit foreign identity invalidates the WHOLE response,
-            # including otherwise valid members. Missing identity stays an
-            # independently invalid item under the existing single-item rules.
-            if expected_entity_id is not None and "entity_id" in member:
-                if member["entity_id"] != expected_entity_id:
-                    _record_parse_diagnostic(
-                        diagnostics, "foreign_entity_id", pointer + "/entity_id"
+            # In a single-entity request, normalize omitted or minor 1-2 char
+            # UUID typos to expected_entity_id; reject clearly foreign issuers.
+            if expected_entity_id is not None:
+                if "entity_id" in member:
+                    normalized_eid = _normalize_bound_entity_id(
+                        member["entity_id"], expected_entity_id
                     )
-                    return None
+                    if normalized_eid is None:
+                        _record_parse_diagnostic(
+                            diagnostics, "foreign_entity_id", pointer + "/entity_id"
+                        )
+                        return None
+                    if member["entity_id"] != normalized_eid:
+                        member = dict(member, entity_id=normalized_eid)
+                else:
+                    member = dict(member, entity_id=expected_entity_id)
             if expected_company_name is not None and "company_name" in member:
                 name = member["company_name"]
                 if not isinstance(name, str) or name.strip() != expected_company_name:
@@ -400,17 +483,26 @@ class LLMResponseParser:
                 _record_parse_diagnostic(diagnostics, "missing_question", "/answers")
                 continue
             member = members[qid]
+            member_index = next(
+                idx
+                for idx, raw_member in enumerate(root["answers"])
+                if isinstance(raw_member, dict) and raw_member.get("question_id") == qid
+            )
             if standard_answer_objects and isinstance(member.get("description"), dict):
+                merged_body = dict(member["description"])
+                for body_field in _OUTER_STANDARD_BODY_FIELDS:
+                    if body_field not in merged_body and body_field in member:
+                        merged_body[body_field] = member[body_field]
                 member = dict(member)
                 member["description"] = json.dumps(
-                    member["description"],
+                    merged_body,
                     ensure_ascii=False,
                     separators=(",", ":"),
                     allow_nan=False,
                 )
             member_diagnostics = (
                 diagnostics.scoped(
-                    prefix="/answers/" + str(root["answers"].index(members[qid])),
+                    prefix="/answers/" + str(member_index),
                     question_id=qid,
                 )
                 if diagnostics is not None
@@ -438,14 +530,45 @@ class LLMResponseParser:
                     isinstance(candidate, dict)
                     and "question_id" in candidate
                     and "response_kind" in candidate
-                    and "information_as_of" in candidate
                 ):
-                    standard_body = candidate
-            # An omitted transport field may inherit the original full
-            # standard body's date. An explicit null/value is a claim:
-            # never replace it or invent a date during paid recovery.
-            if standard_body is not None and "information_as_of" not in member:
-                member = dict(member, information_as_of=standard_body["information_as_of"])
+                    merged = False
+                    for body_field in _OUTER_STANDARD_BODY_FIELDS:
+                        if body_field not in candidate and body_field in member:
+                            candidate[body_field] = member[body_field]
+                            merged = True
+                    if merged:
+                        member = dict(
+                            member,
+                            description=json.dumps(
+                                candidate,
+                                ensure_ascii=False,
+                                separators=(",", ":"),
+                                allow_nan=False,
+                            ),
+                        )
+                    if "information_as_of" in candidate:
+                        standard_body = candidate
+            # Reconcile outer/inner information_as_of when one side is None or omitted;
+            # reject invalid date spellings or genuine two-sided conflicts.
+            if standard_body is not None:
+                inner_date = standard_body["information_as_of"]
+                outer_present = "information_as_of" in member
+                outer_date = member.get("information_as_of")
+                if not outer_present or (outer_date is None and inner_date is not None):
+                    member = dict(member, information_as_of=inner_date)
+                elif inner_date is None and outer_date is not None:
+                    if information_date(outer_date) == outer_date:
+                        updated_body = dict(standard_body, information_as_of=outer_date)
+                        member = dict(
+                            member,
+                            description=json.dumps(
+                                updated_body,
+                                ensure_ascii=False,
+                                separators=(",", ":"),
+                                allow_nan=False,
+                            ),
+                        )
+                        standard_body = updated_body
             claimed_date = member.get("information_as_of")
             if standard_answer_objects and (
                 (claimed_date is not None and information_date(claimed_date) != claimed_date)
@@ -696,10 +819,12 @@ class LLMResponseParser:
 
         entity_id = data.get("entity_id")
         if expected_entity_id is not None:
-            if not isinstance(entity_id, str) or entity_id != expected_entity_id:
+            normalized_eid = _normalize_bound_entity_id(entity_id, expected_entity_id)
+            if normalized_eid is None:
                 logger.warning("LLM返回的实体ID与当前目标公司不一致")
                 _record_parse_diagnostic(diagnostics, "entity_id_mismatch", "/entity_id")
                 return None
+            entity_id = normalized_eid
         elif entity_id is not None and not isinstance(entity_id, str):
             logger.warning("LLM返回的实体ID格式无效")
             _record_parse_diagnostic(diagnostics, "invalid_entity_id", "/entity_id")

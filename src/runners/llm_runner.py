@@ -989,6 +989,8 @@ class QuickScanWorkLifecycle:
                     handle["work_item_id"],
                     handle["lease"],
                     owner_refresh=owner_refresh,
+                    observation_context=self._work_observation_context(handle["work_item_id"]),
+                    identity=self._identity,
                     **runtime,
                 )
                 external_context = build_external_question_context_binding(
@@ -1702,7 +1704,7 @@ def _preflight_checkpoint(
     if search.get("search_status") != "executed":
         raise ValueError("answer checkpoint requires a verified search")
     if sanitized.get("provider") not in {"openai", "minimax", "mimo"} and not (
-        sanitized.get("provider") == "deepseek" and search_projection is not None
+        sanitized.get("provider") in {"deepseek", "glm"} and search_projection is not None
     ):
         raise ValueError("execution receipt has no verified provider")
     validate_transport_text(sanitized.get("actual_model"), "actual_model", maximum=160)
@@ -2069,6 +2071,11 @@ class LLMRunner:
             if not route["eligible"]:
                 route_providers.append(None)
                 continue
+            route_gen_options: Dict[str, Any] = dict(generation_options)
+            if "thinking_enabled" not in route_gen_options and route.get("thinking") is not None:
+                route_gen_options["thinking_enabled"] = route["thinking"]
+            if route.get("reasoning_effort") is not None:
+                route_gen_options["reasoning_effort"] = route["reasoning_effort"]
             route_provider = LLMProvider(
                 provider_name=route["provider_config_ref"],
                 model=route["model"],
@@ -2077,7 +2084,7 @@ class LLMRunner:
                 require_search=True,
                 entity_id=entity_id,
                 model_resolution=route.get("model_resolution"),
-                **generation_options,
+                **route_gen_options,
             )
             # A quota-rejected route should advance promptly instead
             # of retrying the same exhausted account. Later quota

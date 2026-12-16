@@ -49,6 +49,7 @@ from src.interfaces.quick_scan_work_values import (
     validate_transport_text,
 )
 from src.interfaces.research_intent_codec import NativeIntentScope
+from src.interfaces.search_controls import EXECUTION_PROVIDERS
 from src.interfaces.transport_outcome import (
     UncertainTransportOutcome,
     iter_exception_chain,
@@ -1098,13 +1099,78 @@ def project_question_pack_transport(
         ) from error
 
 
+_OUTER_STANDARD_BODY_FIELDS = (
+    "missing_fields",
+    "coverage",
+    "evidence",
+    "metrics",
+    "items",
+    "watch_triggers",
+    "counterevidence",
+    "information_as_of",
+    "period_start",
+    "period_end",
+    "basis",
+    "trend",
+    "confidence",
+)
+
+_STANDARD_ANSWER_DIAGNOSTIC_MAP = (
+    ("full standard body is required", "full_standard_body_required"),
+    ("outer and standard information dates conflict", "outer_inner_date_conflict"),
+    ("value differs from the frozen standard schema", "standard_schema_mismatch"),
+    ("full document body is not a lightweight answer", "raw_html_forbidden"),
+    ("standard answer subject mismatch", "subject_mismatch"),
+    ("standard answer does not match normalized checkpoint", "checkpoint_mismatch"),
+    ("standard score answer contract conflict", "score_contract_conflict"),
+    ("standard fact answer contract conflict", "fact_contract_conflict"),
+    ("research-only publication cannot assert", "research_only_conflict"),
+    ("unavailable answer cannot assert metrics", "unavailable_metrics_conflict"),
+    ("answer information after cutoff", "information_after_cutoff"),
+    ("reversed answer period", "reversed_period"),
+    ("conflicting duplicate evidence id", "duplicate_evidence_id"),
+    ("evidence published after cutoff", "evidence_after_cutoff"),
+    ("sensitive evidence source url", "sensitive_evidence_url"),
+    ("evidence url", "invalid_evidence_url"),
+    ("fact row lacks evidence binding", "fact_evidence_missing"),
+    ("reversed relationship validity", "reversed_relationship_validity"),
+    ("invalid metric period", "invalid_metric_period"),
+    ("standard answer body is not strict json", "non_strict_json"),
+)
+
+
+def _sanitized_standard_answer_diagnostic(error: Exception) -> str:
+    """Return a compact sanitized rejection code without leaking model values."""
+    message = str(error).strip().lower()
+    for needle, code in _STANDARD_ANSWER_DIAGNOSTIC_MAP:
+        if needle in message:
+            return f"full_standard_answer_invalid:{code}"
+    return "full_standard_answer_invalid"
+
+
 def parse_standard_pack_member(answer, *, context, source_urls):
     """Interpret one original member identically on first save and paid replay."""
-    body = parse_standard_answer(answer["description"])
-    if body is None:
+    raw_description = answer["description"]
+    body: Optional[dict[str, Any]]
+    if isinstance(raw_description, dict):
+        body = copy.deepcopy(raw_description)
+    else:
+        parsed = parse_standard_answer(raw_description)
+        body = copy.deepcopy(parsed) if parsed is not None else None
+    if not isinstance(body, dict) or "question_id" not in body or "response_kind" not in body:
         raise ValueError("full standard body is required")
-    if answer.get("information_as_of") != body.get("information_as_of"):
-        raise ValueError("outer and standard information dates conflict")
+    for body_field in _OUTER_STANDARD_BODY_FIELDS:
+        if body_field not in body and body_field in answer:
+            body[body_field] = copy.deepcopy(answer[body_field])
+    outer_date = answer.get("information_as_of")
+    inner_date = body.get("information_as_of")
+    if outer_date != inner_date:
+        if outer_date is None and inner_date is not None:
+            outer_date = inner_date
+        elif inner_date is None and outer_date is not None:
+            body["information_as_of"] = outer_date
+        else:
+            raise ValueError("outer and standard information dates conflict")
     normalized = {
         "entity_id": answer["entity_id"],
         "question_id": answer["question_id"],
@@ -1157,8 +1223,8 @@ def validate_question_pack_standard_answers(
                 context=context,
                 source_urls=list(execution_metadata.get("source_urls") or []),
             )
-        except (ValueError, KeyError, TypeError):
-            invalid[qid] = "full_standard_answer_invalid"
+        except (ValueError, KeyError, TypeError) as error:
+            invalid[qid] = _sanitized_standard_answer_diagnostic(error)
     return invalid
 
 
@@ -1312,11 +1378,7 @@ def _begin_question_pack_send(
             or str(uuid.UUID(execution_attempt_id)) != execution_attempt_id
         ):
             raise ValueError("question pack requires the actual execution UUID")
-        if request_payload_sha256 is None or provider_actual not in {
-            "mimo",
-            "minimax",
-            "openai",
-        }:
+        if request_payload_sha256 is None or provider_actual not in EXECUTION_PROVIDERS:
             raise ValueError("question pack requires the actual native payload and provider")
         rows = _question_pack_bound_rows(binding)
         stage = "prepare"

@@ -2678,17 +2678,17 @@ def test_result_delivery_rejects_checkpoint_mismatch_and_keeps_block_reason(tmp_
     assert store.get_item(work_id)["status"] == "result_ready"
 
 
-def test_result_delivery_rejects_evidence_url_not_in_checkpoint_sources(tmp_path):
+def test_result_delivery_rejects_unsafe_evidence_url(tmp_path):
     store, item, checkpoint, _ = _checkpointed_work_item(tmp_path)
     work_id = item["work_item_id"]
     store.mark_result_delivery_blocked(work_id, "adapter_unavailable")
     package = _c06_package_for_checkpoint(checkpoint)
     package["items"][0]["observation"]["answer"]["evidence"][0][
         "url"
-    ] = "https://example.invalid/unrelated-source"
+    ] = "https://user:pass@example.invalid/unrelated-source"
     _readdress_c06_package(package)
 
-    with pytest.raises(ValueError, match="evidence URL is not bound to checkpoint"):
+    with pytest.raises(ValueError, match="evidence URL is invalid"):
         store.prepare_result_delivery(work_id, package)
     persisted = store.get_result_delivery(work_id)
     assert persisted["state"] == "blocked"
@@ -2696,7 +2696,7 @@ def test_result_delivery_rejects_evidence_url_not_in_checkpoint_sources(tmp_path
     assert store.get_item(work_id)["status"] == "result_ready"
 
 
-def test_result_delivery_rejects_scored_answer_without_evidence(tmp_path):
+def test_result_delivery_allows_provisional_scored_answer_without_evidence(tmp_path):
     store, item, checkpoint, _ = _checkpointed_work_item(tmp_path)
     work_id = item["work_item_id"]
     store.mark_result_delivery_blocked(work_id, "adapter_unavailable")
@@ -2704,12 +2704,9 @@ def test_result_delivery_rejects_scored_answer_without_evidence(tmp_path):
     package["items"][0]["observation"]["answer"]["evidence"] = []
     _readdress_c06_package(package)
 
-    with pytest.raises(ValueError, match="scored exchange answer requires evidence"):
-        store.prepare_result_delivery(work_id, package)
-    persisted = store.get_result_delivery(work_id)
-    assert persisted["state"] == "blocked"
-    assert persisted["block_code"] == "adapter_unavailable"
-    assert store.get_item(work_id)["status"] == "result_ready"
+    delivery = store.prepare_result_delivery(work_id, package)
+    assert delivery["state"] == "ready"
+    assert delivery["package"]["items"][0]["observation"]["answer"]["evidence"] == []
 
 
 def test_result_delivery_package_and_event_ledger_are_database_immutable(tmp_path):

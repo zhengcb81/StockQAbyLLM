@@ -20,6 +20,7 @@ from src.interfaces.quick_scan_result_proof import (
     QuickScanProofLedger,
     QuickScanResultProofPort,
 )
+from src.interfaces.search_controls import EXECUTION_PROVIDERS
 
 SUCCESSFUL_ANSWER_STATUSES = frozenset({"scored", "answered"})
 REUSABLE_ANSWER_STATUSES = SUCCESSFUL_ANSWER_STATUSES | {
@@ -324,7 +325,7 @@ def final_transport_provider(*candidates: Any) -> Optional[str]:
     for candidate in candidates:
         if (
             isinstance(candidate, dict)
-            and candidate.get("provider") in {"openai", "minimax", "mimo", "deepseek"}
+            and candidate.get("provider") in EXECUTION_PROVIDERS
             and (candidate.get("response_id") or type(candidate.get("http_status_code")) is int)
         ):
             provider = candidate.get("provider")
@@ -616,7 +617,7 @@ class QABatchResult:
                 attempt
                 for attempt in attempts
                 if isinstance(attempt, dict)
-                and attempt.get("provider") in {"openai", "minimax", "mimo", "deepseek"}
+                and attempt.get("provider") in EXECUTION_PROVIDERS
                 and (attempt.get("response_id") or type(attempt.get("http_status_code")) is int)
             ]
             if credible_attempts:

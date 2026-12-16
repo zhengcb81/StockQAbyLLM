@@ -1,8 +1,12 @@
 """Q09 budget and capacity records within an existing ledger transaction."""
 
 import json
+import math
 import sqlite3
+import time
+from contextlib import closing
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Optional, Protocol
 
 from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
@@ -173,6 +177,72 @@ def current_budget_route(
     return current
 
 
+def _utc_midnight_epoch(now_epoch: float) -> float:
+    """Return UTC midnight epoch seconds for any finite POSIX timestamp (Windows-safe)."""
+    if (
+        isinstance(now_epoch, bool)
+        or not isinstance(now_epoch, (int, float))
+        or not math.isfinite(now_epoch)
+    ):
+        raise ValueError("invalid now_epoch")
+    return float((int(math.floor(now_epoch)) // 86400) * 86400)
+
+
+def daily_utc_spend_micros(
+    connection: SQLiteReadConnection,
+    *,
+    now: float,
+    currency: Optional[str] = None,
+    policy_id: Optional[str] = None,
+) -> int:
+    """Sum settled actual cost + active/unpriced reservations since UTC midnight."""
+    midnight = _utc_midnight_epoch(now)
+    row = connection.execute(
+        "SELECT COALESCE(SUM(CASE WHEN status='settled' THEN COALESCE(actual_cost_micros, 0) "
+        "ELSE COALESCE(reserved_cost_micros, 0) END), 0) "
+        "FROM quick_scan_budget_attempt "
+        "WHERE COALESCE(send_intent_at, created_at) >= ? "
+        "AND (? IS NULL OR currency = ?) "
+        "AND (? IS NULL OR policy_id = ?)",
+        (midnight, currency, currency, policy_id, policy_id),
+    ).fetchone()
+    return int(row[0] or 0)
+
+
+def read_daily_utc_spend_micros(
+    db_path: Path | str,
+    *,
+    now_epoch: float | None = None,
+    currency: Optional[str] = None,
+    policy_id: Optional[str] = None,
+) -> int:
+    """Read today's UTC spend + pending reservations in micros without creating the DB."""
+    path = Path(db_path)
+    if not path.exists():
+        return 0
+    effective_now = time.time() if now_epoch is None else now_epoch
+    uri = f"{path.resolve().as_uri()}?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as connection:
+            connection.execute("PRAGMA query_only=ON")
+            has_table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='quick_scan_budget_attempt'"
+            ).fetchone()
+            if has_table is None:
+                return 0
+            return daily_utc_spend_micros(
+                connection,
+                now=effective_now,
+                currency=currency,
+                policy_id=policy_id,
+            )
+    except sqlite3.OperationalError:
+        if not path.exists():
+            return 0
+        raise
+
+
 def budget_totals(connection: SQLiteReadConnection, policy_id: str) -> sqlite3.Row:
     """Use the same recorded charges and pending reservations for admission and reporting."""
     row: sqlite3.Row = connection.execute(
@@ -287,6 +357,15 @@ def reserve_attempt(
         raise BudgetAdmissionError.for_rule("budget_cost_limit")
     if totals["requests"] >= current["max_requests"]:
         raise BudgetAdmissionError.for_rule("budget_request_limit")
+    max_daily_utc_cost_micros = normalized_policy.get("max_daily_utc_cost_micros")
+    if max_daily_utc_cost_micros is not None:
+        daily_spent = daily_utc_spend_micros(
+            connection,
+            now=now,
+            currency=current["currency"],
+        )
+        if daily_spent + current["max_cost_per_attempt_micros"] > max_daily_utc_cost_micros:
+            raise BudgetAdmissionError.for_rule("daily_budget_exhausted")
 
     # Retain actual in-flight capacity. A sealed stopped process may release its slot.
     if in_flight >= current["max_in_flight_total"]:

@@ -18,12 +18,56 @@ from src.config.settings import (
     DEFAULT_LLM_CONFIG_FILE,
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT,
+    MIMO_TOKEN_PLAN_BASE_URL,
 )
 from src.interfaces.model_resolution import normalize_model_resolution
+from src.interfaces.search_controls import (
+    normalize_reasoning_effort,
+    normalize_thinking_control,
+)
 from src.storage.atomic_output import atomic_write_text
 from src.utils.logger import get_logger, log_caught_failure
 
 logger = get_logger(__name__)
+
+
+def provider_credential_env_names(provider_name: str, base_url: str = "") -> tuple[str, ...]:
+    """Return ordered environment variable names for one provider's API key."""
+    normalized = (provider_name or "").casefold()
+    if normalized == "glm":
+        return (
+            "ZAI_API_KEY",
+            "GLM_API_KEY",
+            "ZHIPU_API_KEY",
+            "GLM_KEY",
+            "API_KEY",
+            "LLM_API_KEY",
+        )
+    if normalized == "mimo":
+        if isinstance(base_url, str) and base_url.casefold().startswith(
+            MIMO_TOKEN_PLAN_BASE_URL.casefold()
+        ):
+            return (
+                "MIMO_PLAN_API_KEY",
+                "MIMO_API_KEY",
+                "MIMO_KEY",
+                "API_KEY",
+                "LLM_API_KEY",
+            )
+        return (
+            "MIMO_API_KEY",
+            "MIMO_PLAN_API_KEY",
+            "MIMO_KEY",
+            "API_KEY",
+            "LLM_API_KEY",
+        )
+    upper = (provider_name or "").upper()
+    return (
+        f"{upper}_API_KEY",
+        f"{upper}_KEY",
+        "API_KEY",
+        "LLM_API_KEY",
+    )
 
 
 class LLMConfig:
@@ -213,19 +257,28 @@ class LLMConfig:
                 reason = "provider_config_disabled"
             elif not has_key:
                 reason = "provider_credential_missing"
-            routes.append(
-                {
-                    "id": entry["id"],
-                    "provider_config_ref": provider_ref,
-                    "model": entry["model"],
-                    "quota_group": entry["quota_group"],
-                    "max_in_flight": entry["max_in_flight"],
-                    "enabled": True,
-                    "eligible": enabled and has_key,
-                    "unavailable_reason": reason,
-                    "model_resolution": copy.deepcopy(resolution),
-                }
-            )
+            route_entry: Dict[str, Any] = {
+                "id": entry["id"],
+                "provider_config_ref": provider_ref,
+                "model": entry["model"],
+                "quota_group": entry["quota_group"],
+                "max_in_flight": entry["max_in_flight"],
+                "enabled": True,
+                "eligible": enabled and has_key,
+                "unavailable_reason": reason,
+                "model_resolution": copy.deepcopy(resolution),
+            }
+            route_effort = entry.get("reasoning_effort")
+            if route_effort is None:
+                route_effort = provider_config.get("reasoning_effort")
+            if route_effort is not None:
+                route_entry["reasoning_effort"] = normalize_reasoning_effort(route_effort)
+            route_thinking = entry.get("thinking")
+            if route_thinking is None:
+                route_thinking = provider_config.get("thinking")
+            if route_thinking is not None:
+                route_entry["thinking"] = normalize_thinking_control(route_thinking)
+            routes.append(route_entry)
 
         version_projection = policy
         if resolution["aliases"]:
@@ -407,6 +460,8 @@ class LLMConfig:
         number(budget["max_cost"], "budget.max_cost", 0, exclusive=True)
         integer(budget["max_requests"], "budget.max_requests", 1)
         number(budget["max_cost_per_attempt"], "budget.max_cost_per_attempt", 0, exclusive=True)
+        if "max_daily_utc_cost" in budget and budget["max_daily_utc_cost"] is not None:
+            number(budget["max_daily_utc_cost"], "budget.max_daily_utc_cost", 0, exclusive=True)
         if "reset_on_restart" in budget:
             const(budget["reset_on_restart"], False, "budget.reset_on_restart")
 
@@ -483,6 +538,10 @@ class LLMConfig:
             if group_id not in group_ids:
                 raise ValueError(f"{path}.quota_group引用不存在的组: {group_id}")
             integer(model["max_in_flight"], f"{path}.max_in_flight", 1, 32)
+            if "reasoning_effort" in model and model["reasoning_effort"] is not None:
+                normalize_reasoning_effort(model["reasoning_effort"])
+            if "thinking" in model and model["thinking"] is not None:
+                normalize_thinking_control(model["thinking"])
             active_count += int(model["enabled"])
         if active_count == 0:
             raise ValueError("模型策略至少需要一个enabled模型")
@@ -577,15 +636,11 @@ class LLMConfig:
     def _has_provider_credential(provider_name: str, provider_config: Dict[str, Any]) -> bool:
         if isinstance(provider_config.get("api_key"), str) and provider_config["api_key"].strip():
             return True
-        return any(
-            bool(os.getenv(name))
-            for name in (
-                f"{provider_name.upper()}_API_KEY",
-                f"{provider_name.upper()}_KEY",
-                "API_KEY",
-                "LLM_API_KEY",
-            )
+        base_url = provider_config.get("base_url")
+        env_names = provider_credential_env_names(
+            provider_name, base_url if isinstance(base_url, str) else ""
         )
+        return any(bool(os.getenv(name)) for name in env_names)
 
     def get_timeout(self, provider_name: str) -> int:
         """获取指定提供者的超时时间。

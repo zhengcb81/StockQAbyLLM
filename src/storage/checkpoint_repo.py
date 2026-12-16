@@ -215,7 +215,9 @@ def _compact_checkpoint(
         or not isinstance(actual_provider, str)
         or (
             actual_provider not in {"openai", "minimax", "mimo"}
-            and not (actual_provider == "deepseek" and payload["checkpoint_schema_version"] == 2)
+            and not (
+                actual_provider in {"deepseek", "glm"} and payload["checkpoint_schema_version"] == 2
+            )
         )
         or provenance.get("search_status") != "executed"
         or provenance.get("response_status") != "completed"

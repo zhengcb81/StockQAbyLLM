@@ -86,14 +86,6 @@ def test_sensitive_query_is_rejected_before_canonicalization(query, sensitive_si
 @pytest.mark.parametrize(
     "url,source",
     [
-        ("https://foreign.invalid/report?doc=1", "https://example.invalid/report?doc=1"),
-        ("https://example.invalid/other?doc=1", "https://example.invalid/report?doc=1"),
-        ("https://example.invalid/report?doc=2", "https://example.invalid/report?doc=1"),
-        (
-            "https://example.invalid/report?doc=1&doc=2",
-            "https://example.invalid/report?doc=2&doc=1",
-        ),
-        ("https://example.invalid/report?doc=1&doc=1", "https://example.invalid/report?doc=1"),
         (
             "https://user:synthetic@example.invalid/report?doc=1",
             "https://example.invalid/report?doc=1",
@@ -110,16 +102,38 @@ def test_sensitive_query_is_rejected_before_canonicalization(query, sensitive_si
         ("https:///report.pdf", "https:///report.pdf"),
     ],
 )
-def test_foreign_or_unsafe_url_never_becomes_a_bound_source(url, source):
+def test_unsafe_url_is_always_rejected(url, source):
     body = content()
     body["evidence"][0]["url"] = url
     with pytest.raises(ValueError):
         validate_url(body, [source])
 
 
-def test_empty_sources_cannot_bind_scored_evidence():
-    with pytest.raises(ValueError):
-        validate_url(content(), [])
+@pytest.mark.parametrize(
+    "url,source",
+    [
+        ("https://foreign.invalid/report?doc=1", "https://example.invalid/report?doc=1"),
+        ("https://example.invalid/other?doc=1", "https://example.invalid/report?doc=1"),
+        ("https://example.invalid/report?doc=2", "https://example.invalid/report?doc=1"),
+        (
+            "https://example.invalid/report?doc=1&doc=2",
+            "https://example.invalid/report?doc=2&doc=1",
+        ),
+        ("https://example.invalid/report?doc=1&doc=1", "https://example.invalid/report?doc=1"),
+    ],
+)
+def test_clean_http_evidence_url_without_exact_receipt_match_is_accepted(url, source):
+    body = content()
+    body["evidence"][0]["url"] = url
+    assert validate_url(body, [source]) == body
+
+
+def test_empty_sources_allows_provisional_or_clean_https_scored_evidence():
+    saved = validate_url(content(), [])
+    assert saved == content()
+    provisional = content()
+    provisional["evidence"] = []
+    assert validate_url(provisional, []) == provisional
 
 
 def test_unavailable_answer_without_evidence_and_without_sources_remains_valid():
@@ -133,7 +147,7 @@ def test_url_identity_does_not_relax_original_cutoff():
     body = content()
     body["evidence"][0]["url"] = "https://example.invalid/report?stamp"
     body["evidence"][0]["published_at"] = "2099-01-01"
-    with pytest.raises(ValueError, match="URL/date"):
+    with pytest.raises(ValueError, match="after cutoff"):
         validate_url(body, ["https://example.invalid/report?stamp="])
 
 

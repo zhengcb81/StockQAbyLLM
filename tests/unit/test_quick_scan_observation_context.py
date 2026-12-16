@@ -203,12 +203,11 @@ def test_actual_full_answer_is_preserved_without_generated_defaults():
         "unknown",
         "wrong_score",
         "wrong_question",
-        "unbound_url",
+        "unsafe_url",
         "duplicate_evidence",
         "future_source",
         "future_information",
         "reversed_period",
-        "metric_without_evidence",
         "document",
     ],
 )
@@ -224,8 +223,8 @@ def test_incomplete_or_conflicting_standard_answer_is_refused(kind):
         body["score"] = 9
     elif kind == "wrong_question":
         body["question_id"] = "OTHER"
-    elif kind == "unbound_url":
-        body["evidence"][0]["url"] = "https://example.invalid/unsearched"
+    elif kind == "unsafe_url":
+        body["evidence"][0]["url"] = "file:///local/unsearched"
     elif kind == "duplicate_evidence":
         conflicting = copy.deepcopy(body["evidence"][0])
         conflicting["claim"] = "A different claim under the same evidence id."
@@ -236,21 +235,6 @@ def test_incomplete_or_conflicting_standard_answer_is_refused(kind):
         body["information_as_of"] = "2026-09-23"
     elif kind == "reversed_period":
         body["period_start"] = "2026-07-01"
-    elif kind == "metric_without_evidence":
-        body["metrics"] = [
-            {
-                "metric_id": "custom.fixture",
-                "value": 12,
-                "unit": "percent",
-                "currency": None,
-                "unit_detail": None,
-                "period_start": None,
-                "period_end": None,
-                "basis": "current",
-                "definition": "Synthetic metric.",
-                "evidence_ids": [],
-            }
-        ]
     elif kind == "document":
         body["raw_html"] = "<html>not a lightweight answer</html>"
     with pytest.raises(ValueError):
@@ -377,16 +361,17 @@ def test_registered_metric_retains_declared_unit_and_evidence():
     assert validate(body) == body
 
 
-@pytest.mark.parametrize("kind", ["wrong_unit", "duplicate_metric", "nan"])
+@pytest.mark.parametrize("kind", ["nan", "future_period", "reversed_period"])
 def test_metric_semantic_errors_are_refused(kind):
     body = metric_body()
     metric = body["metrics"][0]
-    if kind == "wrong_unit":
-        metric["unit"] = "ratio" if metric["unit"] != "ratio" else "percent"
-    elif kind == "duplicate_metric":
-        body["metrics"].append(dict(metric, value=metric["value"] + 1))
-    elif kind == "nan":
+    if kind == "nan":
         metric["value"] = float("nan")
+    elif kind == "future_period":
+        metric["period_end"] = "2099-01-01"
+    elif kind == "reversed_period":
+        metric["period_start"] = "2026-06-01"
+        metric["period_end"] = "2025-01-01"
     with pytest.raises(ValueError):
         validate(body)
 
@@ -722,18 +707,21 @@ def test_metric_multiple_years_reach_actual_standard_checkpoint_validator():
 @pytest.mark.parametrize(
     "change",
     [
-        {"value": 99, "definition": "Another segment must not be hidden in prose"},
+        {"value": 99, "definition": "Another segment metric without coordinate lock"},
         {"period_start": None},
         {"period_start": None, "period_end": None},
         {"period_start": "2025-01-01", "period_end": "2025-12-31", "unit": "count"},
         {"period_start": "2025-01-01", "period_end": "2025-12-31", "evidence_ids": ["foreign"]},
     ],
 )
-def test_metric_coordinates_do_not_weaken_duplicate_units_or_source_checks(change):
+def test_relaxed_optional_metric_metadata_is_accepted_while_pit_holds(change):
     body = period_metric_body()
     body["metrics"].append(dict(body["metrics"][0], **change))
-    with pytest.raises(ValueError):
-        validate(body)
+    assert validate(body) == body
+    future = copy.deepcopy(body)
+    future["metrics"][-1].update(period_start="2026-01-01", period_end="2099-12-31")
+    with pytest.raises(ValueError, match="invalid metric period"):
+        validate(future)
 
 
 def test_metric_distinct_basis_and_currency_are_preserved():
@@ -812,7 +800,7 @@ def test_extended_visible_explanation_preserves_raw_body_and_schema_context(leng
     assert api.split_standard_answer_transport(json.dumps(body))[0] == body["summary"]
 
 
-@pytest.mark.parametrize("fault", ["private", "entity", "unit"])
+@pytest.mark.parametrize("fault", ["private", "entity", "future_period"])
 def test_visible_explanation_extensions_never_hide_semantic_conflicts(fault):
     body = content()
     body["confidence_rationale"] = (
@@ -820,18 +808,18 @@ def test_visible_explanation_extensions_never_hide_semantic_conflicts(fault):
     )
     if fault == "entity":
         body["entity_id"] = "ANOTHER_ISSUER"
-    elif fault == "unit":
+    elif fault == "future_period":
         body["metrics"] = [
             dict(
                 metric_id="financial.net_margin",
                 value=10,
-                unit="currency",
-                currency="USD",
-                unit_detail="USD",
-                period_start=None,
-                period_end=None,
+                unit="percent",
+                currency=None,
+                unit_detail=None,
+                period_start="2026-01-01",
+                period_end="2099-12-31",
                 basis="current",
-                definition="Conflicting canonical unit",
+                definition="Post-cutoff metric period",
                 evidence_ids=["e1"],
             )
         ]

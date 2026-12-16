@@ -30,6 +30,7 @@ from src.utils.quick_scan_external_journal import (
 )
 from src.utils.quick_scan_external_read import (
     build_external_question_context as build_external_question_context,
+    synthesize_dynamic_query_plans,
 )
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
 from src.utils.quick_scan_work_store import (
@@ -275,8 +276,10 @@ def retrieve_external_question_context(
     rate_limit_cooldown_seconds: int,
     probe_lease_seconds: int = 180,
     owner_refresh: Any = None,
+    observation_context: dict[str, Any] | None = None,
+    identity: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Execute frozen queries in search priority, reusing Q08/Q09 and the journal.
+    """Execute frozen or dynamically synthesized queries in search priority, reusing Q08/Q09 and the journal.
 
     Each candidate route sends at most once. A received, priced, known failure
     can move to the next route; an uncertain send/charge or failed persistence
@@ -301,16 +304,25 @@ def retrieve_external_question_context(
     item = store.get_item(work_item_id)
     store.assert_lease(item, lease, store.now())
     expected = policy.execution_plan
-    if (
-        expected is None
-        or expected["entity_id"] != item["entity_id"]
-        or expected["identity_snapshot_sha256"] != item["identity_snapshot_sha256"]
-        or expected["question_manifest_sha256"] != question_manifest_sha256
-    ):
-        raise ValueError("external policy does not match the independently frozen work authority")
-    required = [plan for plan in plans if item["question_id"] in plan["question_ids"]]
-    if not required:
-        raise ValueError("external policy has no frozen queries for this question")
+    if expected is None:
+        required, _, _ = synthesize_dynamic_query_plans(
+            store,
+            item,
+            policy,
+            question_manifest_sha256=question_manifest_sha256,
+            observation_context=observation_context,
+            identity=identity,
+        )
+    else:
+        if (
+            expected["entity_id"] != item["entity_id"]
+            or expected["identity_snapshot_sha256"] != item["identity_snapshot_sha256"]
+            or expected["question_manifest_sha256"] != question_manifest_sha256
+        ):
+            raise ValueError("external policy does not match the independently frozen work authority")
+        required = [plan for plan in plans if item["question_id"] in plan["question_ids"]]
+        if not required:
+            raise ValueError("external policy has no frozen queries for this question")
     shared = build_shared_external_budget_policy(model_policy, policy)
     store.configure_prepaid_search_quota(shared, policy, update_existing=False)
     resolver = ExternalSearchCostResolver(policy)
@@ -441,6 +453,7 @@ def retrieve_external_question_context(
         policy,
         operation_ids,
         question_manifest_sha256=question_manifest_sha256,
+        observation_context=observation_context,
     )
 
 

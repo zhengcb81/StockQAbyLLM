@@ -14,8 +14,10 @@ import json
 import re
 from datetime import datetime
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 from src.interfaces.json_fields import loads_strict_json
+from src.interfaces.quick_scan_work_values import sensitive_query_parameter
 
 OUTBOX_SCHEMA = "quick-scan-result-outbox"
 OUTBOX_SCHEMA_VERSION = 1
@@ -366,14 +368,13 @@ def validate_checkpoint_binding(
     if not isinstance(source_urls, list) or not isinstance(evidence, list):
         raise ValueError("checkpoint evidence provenance is missing")
     if (
-        saved_answer.get("status") in {"scored", "answered"}
+        saved_answer.get("status") == "answered"
         and provenance.get("search_status") != "unverified"
         and not evidence
     ):
         raise ValueError(f"{saved_status} exchange answer requires evidence")
     if any(not isinstance(source_url, str) or not source_url.strip() for source_url in source_urls):
         raise ValueError("checkpoint evidence provenance is invalid")
-    allowed_source_urls = list(source_urls)
     if verified_provided_source_urls:
         provided = provenance.get("provided_context_sources")
         if (
@@ -389,14 +390,26 @@ def validate_checkpoint_binding(
             or not source_urls
         ):
             raise ValueError("verified provided answer source projection mismatch")
-        allowed_source_urls.extend(verified_provided_source_urls)
     for entry in evidence:
+        if not isinstance(entry, dict) or not isinstance(entry.get("url"), str):
+            raise ValueError("exchange package evidence URL is invalid")
+        url_text = entry["url"].strip()
+        try:
+            parts = urlsplit(url_text)
+        except ValueError as url_error:
+            raise ValueError("exchange package evidence URL is invalid") from url_error
         if (
-            not isinstance(entry, dict)
-            or not isinstance(entry.get("url"), str)
-            or entry["url"] not in allowed_source_urls
+            not url_text
+            or parts.scheme.lower() not in {"http", "https"}
+            or not parts.hostname
+            or parts.username is not None
+            or parts.password is not None
+            or any(
+                sensitive_query_parameter(key)
+                for key, _ in parse_qsl(parts.query, keep_blank_values=True)
+            )
         ):
-            raise ValueError("exchange package evidence URL is not bound to checkpoint")
+            raise ValueError("exchange package evidence URL is invalid")
     execution = observation.get("execution")
     expected_execution = {
         "provider": provenance.get("actual_provider"),

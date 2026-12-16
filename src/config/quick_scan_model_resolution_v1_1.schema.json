@@ -32,14 +32,16 @@
               "openai",
               "minimax",
               "mimo",
-              "deepseek"
+              "deepseek",
+              "glm"
             ]
           },
           "protocol": {
             "enum": [
               "responses",
               "anthropic_messages",
-              "mimo_chat_completions"
+              "mimo_chat_completions",
+              "chat_completions"
             ]
           },
           "requested_model": {
@@ -68,7 +70,8 @@
               "protocol": {
                 "enum": [
                   "responses",
-                  "anthropic_messages"
+                  "anthropic_messages",
+                  "chat_completions"
                 ]
               }
             }
@@ -79,7 +82,10 @@
                 "const": "mimo"
               },
               "protocol": {
-                "const": "mimo_chat_completions"
+                "enum": [
+                  "mimo_chat_completions",
+                  "chat_completions"
+                ]
               }
             }
           },
@@ -89,7 +95,20 @@
                 "const": "deepseek"
               },
               "protocol": {
-                "const": "responses"
+                "enum": [
+                  "responses",
+                  "chat_completions"
+                ]
+              }
+            }
+          },
+          {
+            "properties": {
+              "provider": {
+                "const": "glm"
+              },
+              "protocol": {
+                "const": "chat_completions"
               }
             }
           }

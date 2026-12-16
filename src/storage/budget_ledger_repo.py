@@ -19,7 +19,9 @@ from src.storage.budget_journal import (
     ReservationChecks,
     budget_totals,
     current_budget_route,
+    daily_utc_spend_micros as daily_utc_spend_micros,
     ensure_policy,
+    read_daily_utc_spend_micros as read_daily_utc_spend_micros,
     record_outcome,
     reserve_attempt,
 )

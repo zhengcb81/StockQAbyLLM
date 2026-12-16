@@ -3,20 +3,256 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timezone
+import re
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Protocol, runtime_checkable
 
-from src.config.quick_scan_search_policy import SearchPolicy, execution_query_plans
+from src.config.quick_scan_search_policy import (
+    QUOTA_POLICY_SCHEMA_ID,
+    TOOLS_POLICY_SCHEMA_ID,
+    SearchPolicy,
+    execution_query_plans,
+)
 from src.core.quick_scan_external_match import (
     assert_external_operation_reusable,
     bind_external_candidate,
     external_identity_basis,
 )
+from src.core.quick_scan_locale_values import parse_external_locale
 from src.interfaces.quick_scan_work_values import Lease
 from src.storage.work_item_repo import assert_work_lease
 from src.utils.quick_scan_cost_resolver import ExternalSearchCostResolver
 from src.utils.quick_scan_evidence import build_evidence_package
 from src.utils.quick_scan_result_outbox import canonical_bytes
+
+
+def _clean_query_text(value: Any, *, max_chars: int = 120) -> str:
+    if not isinstance(value, str):
+        return ""
+    cleaned = "".join(ch if ord(ch) >= 32 else " " for ch in value)
+    cleaned = " ".join(cleaned.split()).strip()
+    if len(cleaned) > max_chars:
+        cleaned = cleaned[:max_chars].rstrip()
+    return cleaned
+
+
+def _valid_iso_date(value: Any) -> str | None:
+    if not isinstance(value, str) or len(value.strip()) != 10:
+        return None
+    candidate = value.strip()
+    try:
+        return candidate if date.fromisoformat(candidate).isoformat() == candidate else None
+    except ValueError:
+        return None
+
+
+def _utc_date_from_epoch(epoch: Any) -> str:
+    seconds = float(epoch) if isinstance(epoch, (int, float)) else 0.0
+    return (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=seconds)).date().isoformat()
+
+
+def _resolve_observation_document(
+    store: Any, work_item_id: str, observation_context: dict[str, Any] | None
+) -> dict[str, Any]:
+    if isinstance(observation_context, dict):
+        nested = observation_context.get("context")
+        return nested if isinstance(nested, dict) else observation_context
+    getter = getattr(store, "get_observation_context", None)
+    if callable(getter):
+        stored = getter(work_item_id)
+        if isinstance(stored, dict):
+            nested = stored.get("context")
+            return nested if isinstance(nested, dict) else stored
+    return {}
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _extract_cutoff_from_observation(obs_doc: dict[str, Any], question_id: str) -> str | None:
+    questions_map = _as_dict(obs_doc.get("questions"))
+    q_entry = _as_dict(questions_map.get(question_id)) or obs_doc
+    q_meta = _as_dict(q_entry.get("metadata"))
+    profile = _as_dict(obs_doc.get("profile"))
+    for candidate in (
+        obs_doc.get("information_cutoff"),
+        obs_doc.get("information_as_of"),
+        q_meta.get("information_cutoff"),
+        profile.get("as_of"),
+    ):
+        valid = _valid_iso_date(candidate)
+        if valid is not None:
+            return valid
+    return None
+
+
+def synthesize_dynamic_query_plans(
+    store: Any,
+    item: dict[str, Any],
+    policy: SearchPolicy,
+    *,
+    question_manifest_sha256: str,
+    observation_context: dict[str, Any] | None = None,
+    identity: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], str, str]:
+    """Synthesize 1-2 deterministic, bounded per-question queries when execution_plan is None."""
+    question_id = item["question_id"]
+    obs_doc = _resolve_observation_document(store, item["work_item_id"], observation_context)
+    questions_map = _as_dict(obs_doc.get("questions"))
+    q_entry = _as_dict(questions_map.get(question_id)) or obs_doc
+    q_meta = _as_dict(q_entry.get("metadata"))
+    subject_binding = _as_dict(q_entry.get("subject_binding"))
+    q_contract = _as_dict(subject_binding.get("question_contract"))
+    profile = _as_dict(obs_doc.get("profile"))
+    identity_doc = _as_dict(identity)
+
+    information_as_of = _extract_cutoff_from_observation(obs_doc, question_id)
+    if information_as_of is None:
+        fallback_ts = item.get("created_at") if item.get("created_at") is not None else store.now()
+        information_as_of = _utc_date_from_epoch(fallback_ts)
+    cutoff_year = information_as_of[:4]
+
+    company_name = ""
+    for candidate in (
+        obs_doc.get("canonical_name"),
+        obs_doc.get("company_name"),
+        profile.get("company"),
+        profile.get("company_name"),
+        q_meta.get("company_name"),
+        q_contract.get("company_name"),
+        identity_doc.get("canonical_name"),
+        identity_doc.get("company_name"),
+    ):
+        company_name = _clean_query_text(candidate, max_chars=80)
+        if company_name:
+            break
+
+    ticker = ""
+    for candidate in (
+        obs_doc.get("ticker"),
+        profile.get("ticker"),
+        q_meta.get("ticker"),
+        identity_doc.get("ticker"),
+        identity_doc.get("primary_ticker"),
+        identity_doc.get("symbol"),
+    ):
+        ticker = _clean_query_text(candidate, max_chars=32)
+        if ticker:
+            break
+
+    subject_parts: list[str] = []
+    if company_name:
+        subject_parts.append(company_name)
+    if ticker and not re.search(
+        rf"(?<![A-Za-z0-9]){re.escape(ticker)}(?![A-Za-z0-9])",
+        company_name,
+        flags=re.IGNORECASE,
+    ):
+        subject_parts.append(ticker)
+    if not subject_parts:
+        subject_parts.append(_clean_query_text(item["entity_id"], max_chars=80))
+    entity_label = " ".join(subject_parts)
+
+    topic = ""
+    for candidate in (
+        obs_doc.get("question_topic"),
+        q_entry.get("question_topic"),
+        q_contract.get("title"),
+        q_contract.get("topic"),
+        q_contract.get("name"),
+    ):
+        topic = _clean_query_text(candidate, max_chars=80)
+        if topic:
+            break
+    if not topic:
+        for raw_prompt in (q_contract.get("prompt"), obs_doc.get("question_text")):
+            if isinstance(raw_prompt, str) and raw_prompt.strip():
+                first_line = next(
+                    (line.strip() for line in raw_prompt.splitlines() if line.strip()), ""
+                )
+                topic = _clean_query_text(first_line, max_chars=80)
+                if topic:
+                    break
+    if not topic:
+        field_id = q_meta.get("field_id")
+        if isinstance(field_id, str) and field_id.strip():
+            cleaned_field = re.sub(r"^(?:score|fact)\.", "", field_id.strip())
+            topic = _clean_query_text(cleaned_field.replace("_", " ").replace(".", " "), max_chars=80)
+    if not topic:
+        topic = _clean_query_text(question_id.replace("_", " "), max_chars=80)
+
+    locale: str | None = None
+    for candidate in (
+        obs_doc.get("locale"),
+        profile.get("locale"),
+        policy.retrieval.get("default_locale"),
+    ):
+        if isinstance(candidate, str) and parse_external_locale(candidate) is not None:
+            locale = candidate
+            break
+    if locale is None:
+        has_cjk = any(0x4E00 <= ord(ch) <= 0x9FFF for ch in f"{entity_label} {topic}")
+        locale = "zh-CN" if has_cjk else "en-US"
+
+    query_count = 2 if policy.retrieval.get("dynamic_queries_per_question") == 2 else 1
+    primary_query = _clean_query_text(f"{entity_label} {topic} {cutoff_year}", max_chars=240)
+    queries = [primary_query]
+    if query_count == 2:
+        filing_hint = "年报 财报" if locale.startswith("zh") else "annual report filing"
+        secondary_query = _clean_query_text(
+            f"{entity_label} {filing_hint} {topic} {cutoff_year}", max_chars=240
+        )
+        if secondary_query and secondary_query != primary_query:
+            queries.append(secondary_query)
+
+    is_v1_2 = policy.schema_id in {TOOLS_POLICY_SCHEMA_ID, QUOTA_POLICY_SCHEMA_ID}
+    ttl_seconds = policy.retrieval.get("search_ttl_seconds")
+    if type(ttl_seconds) is not int or ttl_seconds < 1:
+        ttl_seconds = 3600
+    top_k = policy.retrieval.get("default_top_k")
+    if type(top_k) is not int or top_k < 1:
+        top_k = 5
+    company_limit = policy.retrieval.get("max_company_evidence_unicode_characters", 30000)
+    snippet_limit = policy.retrieval.get("max_snippet_unicode_characters", 500)
+
+    common: dict[str, Any] = {
+        "schema_version": (
+            "quick_scan_external_plan/1.2.0" if is_v1_2 else "quick_scan_external_plan/1.1.0"
+        ),
+        "entity_id": item["entity_id"],
+        "identity_snapshot_sha256": item["identity_snapshot_sha256"],
+        "question_manifest_sha256": question_manifest_sha256,
+        "information_as_of": information_as_of,
+        "locale": locale,
+        "ttl_seconds": ttl_seconds,
+        "company_limit": company_limit,
+        "snippet_limit": snippet_limit,
+        "entity_domain_bindings": [],
+    }
+    if is_v1_2:
+        common.update(
+            operation="search",
+            source_operation_id=None,
+            source_receipt_sha256=None,
+        )
+
+    plans = [
+        {
+            **common,
+            "query_id": f"dyn_{question_id}_{index}",
+            "query": query_text,
+            "question_ids": [question_id],
+            "top_k": top_k,
+        }
+        for index, query_text in enumerate(queries, start=1)
+    ]
+    mode_map = {
+        "external_context": "external_context_only",
+        "explicit_hybrid": "native_with_external_context",
+    }
+    answer_search_mode = mode_map.get(policy.mode, "external_context_only")
+    return plans, information_as_of, answer_search_mode
 
 
 @runtime_checkable
@@ -36,6 +272,7 @@ def build_external_question_context(
     operation_ids: list[str],
     *,
     question_manifest_sha256: str,
+    observation_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Rebuild bounded untrusted data from verified durable retrieval records.
 
@@ -50,18 +287,32 @@ def build_external_question_context(
     item = store.get_item(work_item_id)
     now = store.now()
     assert_work_lease(item, lease, now)
-    expected = policy.execution_plan
-    if (
-        expected is None
-        or expected["entity_id"] != item["entity_id"]
-        or expected["identity_snapshot_sha256"] != item["identity_snapshot_sha256"]
-        or expected["question_manifest_sha256"] != question_manifest_sha256
-    ):
-        raise ValueError("external policy does not match the independently frozen work authority")
     question_id = item["question_id"]
-    required = {plan["query_id"]: plan for plan in plans if question_id in plan["question_ids"]}
-    if not required:
-        raise ValueError("external policy has no frozen queries for this question")
+    expected = policy.execution_plan
+    dynamic_mode = expected is None
+    if not dynamic_mode:
+        if (
+            expected is None
+            or expected["entity_id"] != item["entity_id"]
+            or expected["identity_snapshot_sha256"] != item["identity_snapshot_sha256"]
+            or expected["question_manifest_sha256"] != question_manifest_sha256
+        ):
+            raise ValueError("external policy does not match the independently frozen work authority")
+        required = {plan["query_id"]: plan for plan in plans if question_id in plan["question_ids"]}
+        if not required:
+            raise ValueError("external policy has no frozen queries for this question")
+        information_as_of = expected["information_as_of"]
+        answer_search_mode = expected["answer_search_mode"]
+    else:
+        obs_doc = _resolve_observation_document(store, work_item_id, observation_context)
+        obs_cutoff = _extract_cutoff_from_observation(obs_doc, question_id)
+        required = {}
+        mode_map = {
+            "external_context": "external_context_only",
+            "explicit_hybrid": "native_with_external_context",
+        }
+        answer_search_mode = mode_map.get(policy.mode, "external_context_only")
+        information_as_of = obs_cutoff or ""
     if (
         not isinstance(operation_ids, list)
         or not operation_ids
@@ -70,7 +321,7 @@ def build_external_question_context(
         raise ValueError("external operation identifiers required")
     if len(operation_ids) != len(set(operation_ids)):
         raise ValueError("duplicate external operation identifiers")
-    if len(operation_ids) != len(required):
+    if not dynamic_mode and len(operation_ids) != len(required):
         raise ValueError("external query plan incomplete or ambiguous")
     current_basis = external_identity_basis(
         {
@@ -102,7 +353,25 @@ def build_external_question_context(
         )  # Rechecks hashes/ledger, not caller dictionaries.
         plan, original = record["plan"], record["context"]
         query_id = plan["query_id"]
-        if (
+        if dynamic_mode:
+            if (
+                original["search_policy_sha256"] != policy.policy_sha256
+                or original["route"]["route_id"] not in policy.admitted
+                or plan["entity_id"] != item["entity_id"]
+                or plan["identity_snapshot_sha256"] != item["identity_snapshot_sha256"]
+                or plan["question_manifest_sha256"] != question_manifest_sha256
+                or question_id not in plan["question_ids"]
+                or external_identity_basis(original) != current_basis
+                or original["work_fingerprint"]["generation"] != item["generation"]
+            ):
+                raise ValueError("external policy, query or work scope binding mismatch")
+            required[query_id] = plan
+            plan_as_of = plan["information_as_of"]
+            if not information_as_of:
+                information_as_of = plan_as_of
+            elif plan_as_of < information_as_of:
+                information_as_of = plan_as_of
+        elif (
             original["search_policy_sha256"] != policy.policy_sha256
             or original["route"]["route_id"] not in policy.admitted
             or plan != required.get(query_id)
@@ -139,8 +408,13 @@ def build_external_question_context(
                 "retrieved_at": retrieved_at,
             }
         )
+        effective_plan = (
+            plan
+            if plan["information_as_of"] <= information_as_of
+            else {**plan, "information_as_of": information_as_of}
+        )
         for entry in receipt["entries"]:
-            bound = bind_external_candidate(entry, plan)
+            bound = bind_external_candidate(entry, effective_plan)
             if bound is None:
                 continue
             candidate, binding = bound
@@ -168,7 +442,7 @@ def build_external_question_context(
         package = build_evidence_package(
             (candidate for candidate in candidates if candidate["query"] == plan["query"]),
             entity_id=item["entity_id"],
-            as_of=expected["information_as_of"],
+            as_of=information_as_of,
             retrieved_at=retrieved_at,
             adapter_version="stockqa.external_context/1.0.0",
             request_id=record["operation_id"],
@@ -231,8 +505,8 @@ def build_external_question_context(
         "question_id": question_id,
         "identity_snapshot_sha256": item["identity_snapshot_sha256"],
         "question_manifest_sha256": question_manifest_sha256,
-        "information_as_of": expected["information_as_of"],
-        "answer_search_mode": expected["answer_search_mode"],
+        "information_as_of": information_as_of,
+        "answer_search_mode": answer_search_mode,
         "retrievals": retrievals,
         "sources": sources,
         "query_coverage": {

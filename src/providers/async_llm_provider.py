@@ -59,6 +59,8 @@ class AsyncLLMProvider(BaseLLMProvider):
             model_resolution=self.model_resolution,
             protocol=self.protocol,
             capabilities=self.capabilities,
+            thinking_enabled=self.thinking_enabled,
+            reasoning_effort=self.reasoning_effort,
         )
 
     @staticmethod

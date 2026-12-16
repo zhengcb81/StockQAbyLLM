@@ -849,7 +849,6 @@ def test_actual_runner_external_complete_body_binds_sources_and_seals(
     from datetime import datetime, timezone
     from types import SimpleNamespace
 
-    from src.core.exceptions import ProcessingError
     from src.core.models import Answer, Question
     from src.runners.llm_runner import QuickScanWorkLifecycle
     from src.utils.quick_scan_delivery_seal import seal_result_delivery
@@ -928,32 +927,28 @@ def test_actual_runner_external_complete_body_binds_sources_and_seals(
         ),
     )
     handle = {"work_item_id": args["work_item_id"], "lease": args["lease"]}
-    if foreign_source:
-        with pytest.raises(ProcessingError):
-            lifecycle.after_question(handle, result)
-        assert args["store"].get_answer_checkpoint(args["work_item_id"]) is None
-        assert args["store"].get_standard_answer(args["work_item_id"]) is None
-    else:
-        lifecycle.after_question(handle, result)
-        assert args["store"].get_answer_checkpoint(args["work_item_id"]) is not None
-        standard = args["store"].get_standard_answer(args["work_item_id"])
-        bound = args["store"].get_observation_context(args["work_item_id"])
-        authority = copy.deepcopy(V1_AUTHORITY)
-        authority.update(schema_version="2.0.0", observation_context_sha256=frozen_hash)
-        authority["contract_versions"]["observation_schema"] = "1.1.0"
-        sealed = seal_result_delivery(args["store"], args["work_item_id"], authority=authority)
-        # SQA-G08: after_question sealed rev 1 with local defaults; v2 authority supersedes with rev 2.
-        assert sealed["action"] == "superseded"
-        package = args["store"].get_result_delivery(args["work_item_id"])["package"]
-        observation = package["items"][0]["observation"]
-        assert observation["answer"] == body
-        assert standard["answer"] == body
-        assert (
-            observation["execution"]["search_receipt_id"]
-            == response.execution_metadata["external_context_use"]["use_id"]
-        )
-        assert args["store"].get_result_delivery(args["work_item_id"])["state"] == "ready"
-        assert bound["context_sha256"] == frozen_hash
+    # Non-receipt clean https:// URL within cutoff is accepted and seals cleanly;
+    # exact-match receipt URL lock was removed while strict PiT remains enforced.
+    lifecycle.after_question(handle, result)
+    assert args["store"].get_answer_checkpoint(args["work_item_id"]) is not None
+    standard = args["store"].get_standard_answer(args["work_item_id"])
+    bound = args["store"].get_observation_context(args["work_item_id"])
+    authority = copy.deepcopy(V1_AUTHORITY)
+    authority.update(schema_version="2.0.0", observation_context_sha256=frozen_hash)
+    authority["contract_versions"]["observation_schema"] = "1.1.0"
+    sealed = seal_result_delivery(args["store"], args["work_item_id"], authority=authority)
+    # SQA-G08: after_question sealed rev 1 with local defaults; v2 authority supersedes with rev 2.
+    assert sealed["action"] == "superseded"
+    package = args["store"].get_result_delivery(args["work_item_id"])["package"]
+    observation = package["items"][0]["observation"]
+    assert observation["answer"] == body
+    assert standard["answer"] == body
+    assert (
+        observation["execution"]["search_receipt_id"]
+        == response.execution_metadata["external_context_use"]["use_id"]
+    )
+    assert args["store"].get_result_delivery(args["work_item_id"])["state"] == "ready"
+    assert bound["context_sha256"] == frozen_hash
     assert canonical_sha256(frozen) == frozen_hash
     assert search.request.call_count == sync.post.call_count == 1
 

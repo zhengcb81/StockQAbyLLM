@@ -8,6 +8,7 @@ import sqlite3
 from datetime import datetime, timezone
 
 from src.interfaces.quick_scan_work_values import Lease, WorkConflictError
+from src.interfaces.search_controls import EXECUTION_PROVIDERS
 from src.storage.work_item_repo import assert_work_lease, read_work_item
 from src.utils.quick_scan_observation_context import (
     ObservationContextHashMismatch,
@@ -71,7 +72,7 @@ def dispatch_request(
         or len(execution_attempt_id) > 160
     ):
         raise ValueError("subject_dispatch_execution_id_required")
-    if provider_actual not in {"mimo", "minimax", "deepseek", "openai"}:
+    if provider_actual not in EXECUTION_PROVIDERS:
         raise ValueError("subject_dispatch_actual_provider_required")
     metadata = context["metadata"]
     request = {

@@ -643,7 +643,7 @@ def test_standard_pack_omitted_outer_date_uses_original_inner_date(description_o
 
 
 @pytest.mark.parametrize("description_object", [False, True])
-@pytest.mark.parametrize("outer_date", [None, "2026-10-08", "2026-02-30", 20261009])
+@pytest.mark.parametrize("outer_date", ["2026-10-08", "2026-02-30", 20261009])
 def test_standard_pack_explicit_outer_date_cannot_be_replaced(outer_date, description_object):
     body = {
         "question_id": "IQS_01",
@@ -662,6 +662,27 @@ def test_standard_pack_explicit_outer_date_cannot_be_replaced(outer_date, descri
     )
     assert result is not None and result.answers == ()
     assert result.invalid_question_ids == ("IQS_01",)
+
+
+@pytest.mark.parametrize("description_object", [False, True])
+def test_standard_pack_null_outer_date_adopts_inner_date(description_object):
+    body = {
+        "question_id": "IQS_01",
+        "response_kind": "score",
+        "status": "scored",
+        "score": 8,
+        "information_as_of": "2026-10-09",
+    }
+    member = _question_pack_item(
+        "IQS_01",
+        description=body if description_object else json.dumps(body),
+        information_as_of=None,
+    )
+    result = LLMResponseParser().parse_question_pack_response(
+        json.dumps({"answers": [member]}), ["IQS_01"], standard_answer_objects=True
+    )
+    assert result is not None and result.invalid_question_ids == ()
+    assert result.answers[0].information_as_of == "2026-10-09"
 
 
 @pytest.mark.parametrize("inner_date", ["2026-02-30", "2026-10-09 ", 20261009])

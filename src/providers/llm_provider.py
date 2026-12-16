@@ -345,12 +345,16 @@ class LLMProvider(BaseLLMProvider):
         *args: Any,
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
         **kwargs: Any,
     ) -> None:
-        _validate_search_generation_controls(thinking_enabled, max_output_tokens)
+        _validate_search_generation_controls(thinking_enabled, max_output_tokens, reasoning_effort)
         super().__init__(*args, **kwargs)
-        self.thinking_enabled = thinking_enabled
+        if thinking_enabled is not None:
+            self.thinking_enabled = thinking_enabled
         self.max_output_tokens = max_output_tokens
+        if reasoning_effort is not None:
+            self.reasoning_effort = reasoning_effort
         # 确保api_key和model不为None
         api_key = self.api_key or ""
         model = self.model or ""
@@ -363,6 +367,8 @@ class LLMProvider(BaseLLMProvider):
             model_resolution=self.model_resolution,
             protocol=self.protocol,
             capabilities=self.capabilities,
+            thinking_enabled=self.thinking_enabled,
+            reasoning_effort=self.reasoning_effort,
         )
 
     @staticmethod
@@ -560,10 +566,13 @@ class LLMProvider(BaseLLMProvider):
         options: Dict[str, Any] = {}
         thinking_enabled = getattr(self, "thinking_enabled", None)
         max_output_tokens = getattr(self, "max_output_tokens", None)
+        reasoning_effort = getattr(self, "reasoning_effort", None)
         if thinking_enabled is not None:
             options["thinking_enabled"] = thinking_enabled
         if max_output_tokens is not None:
             options["max_output_tokens"] = max_output_tokens
+        if reasoning_effort is not None:
+            options["reasoning_effort"] = reasoning_effort
         return options
 
     def search_question_pack(
@@ -739,6 +748,8 @@ class LLMProvider(BaseLLMProvider):
                 "thinking_enabled": thinking_enabled,
                 "max_output_tokens": max_output_tokens,
             }
+            if getattr(self, "reasoning_effort", None) is not None:
+                controls["reasoning_effort"] = self.reasoning_effort
             if getattr(self.client, "supports_search_json_mode", False) is True:
                 controls["json_mode"] = True
             if dispatch_context is not None:

@@ -228,6 +228,8 @@ def bind_company_run_lifecycle(
             coordinates.budget_route["model_requested"],
             coordinates.budget_route["provider"],
             external_context_only=search_document is not None and search_document.requires_external,
+            protocol=provider_config.get("protocol"),
+            capabilities=provider_config.get("capabilities"),
         )
         if evidence.approved_session is not None:
             evidence.approved_session.assert_provider_model(

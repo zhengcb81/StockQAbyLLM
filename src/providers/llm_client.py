@@ -1319,6 +1319,7 @@ def _request_generation_metadata(data: Dict[str, Any]) -> Dict[str, Any]:
         **({"response_format": data["response_format"]} if "response_format" in data else {}),
         "thinking": data.get("thinking"),
         "reasoning": data.get("reasoning"),
+        **({"reasoning_effort": data["reasoning_effort"]} if "reasoning_effort" in data else {}),
         "max_output_tokens": next(
             (
                 data[key]
@@ -1339,10 +1340,11 @@ def _search_request_payload(
     *,
     thinking_enabled: Optional[bool] = None,
     max_output_tokens: Optional[int] = None,
+    reasoning_effort: Optional[str] = None,
     capabilities: Any = None,
 ) -> Dict[str, Any]:
     """Build search/answer request payload according to protocol and declared capabilities."""
-    validate_search_generation_controls(thinking_enabled, max_output_tokens)
+    validate_search_generation_controls(thinking_enabled, max_output_tokens, reasoning_effort)
     caps = normalize_capabilities(capabilities)
     if thinking_enabled is not None and not (
         protocol in {"anthropic_messages", "mimo_chat_completions", "chat_completions"}
@@ -1370,7 +1372,7 @@ def _search_request_payload(
             "model": model,
             "instructions": system_prompt,
             "input": prompt,
-            "reasoning": {"effort": "high"},
+            "reasoning": {"effort": reasoning_effort or "high"},
             "max_output_tokens": (MAX_TOKENS if max_output_tokens is None else max_output_tokens),
             "stream": False,
             "store": False,
@@ -1417,6 +1419,8 @@ def _search_request_payload(
             "stream": False,
             "max_tokens": (MAX_TOKENS if max_output_tokens is None else max_output_tokens),
         }
+        if reasoning_effort is not None:
+            chat_payload["reasoning_effort"] = reasoning_effort
         if thinking_enabled is not None:
             chat_payload["thinking"] = {"type": "enabled" if thinking_enabled else "disabled"}
         return chat_payload
@@ -1442,6 +1446,8 @@ def _search_request_payload(
     }
     if thinking_enabled is not None:
         responses_payload["reasoning"] = {"effort": "high" if thinking_enabled else "none"}
+    elif reasoning_effort is not None:
+        responses_payload["reasoning"] = {"effort": reasoning_effort}
     return responses_payload
 
 
@@ -1458,7 +1464,10 @@ class LLMClient:
         model_resolution: Any = None,
         protocol: Optional[str] = None,
         capabilities: Any = None,
+        thinking_enabled: Optional[bool] = None,
+        reasoning_effort: Optional[str] = None,
     ):
+        validate_search_generation_controls(thinking_enabled, None, reasoning_effort)
         self.api_key = api_key
         self.model = model
         self.base_url = base_url
@@ -1467,6 +1476,8 @@ class LLMClient:
         self.model_resolution = normalize_model_resolution(model_resolution)
         self.protocol = protocol.strip() if isinstance(protocol, str) and protocol.strip() else None
         self.capabilities = normalize_capabilities(capabilities)
+        self.thinking_enabled = thinking_enabled
+        self.reasoning_effort = reasoning_effort
 
     @property
     def supports_web_search(self) -> bool:
@@ -1508,9 +1519,18 @@ class LLMClient:
         *,
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> str:
         """发送同步请求。"""
-        validate_search_generation_controls(thinking_enabled, max_output_tokens)
+        effective_thinking = (
+            self.thinking_enabled if thinking_enabled is None else thinking_enabled
+        )
+        effective_reasoning_effort = (
+            self.reasoning_effort if reasoning_effort is None else reasoning_effort
+        )
+        validate_search_generation_controls(
+            effective_thinking, max_output_tokens, effective_reasoning_effort
+        )
         session = http_client_manager.get_sync_session()
 
         headers = {
@@ -1527,8 +1547,10 @@ class LLMClient:
             "temperature": TEMPERATURE,
             "max_tokens": MAX_TOKENS if max_output_tokens is None else max_output_tokens,
         }
-        if thinking_enabled is not None:
-            data["thinking"] = {"type": "enabled" if thinking_enabled else "disabled"}
+        if effective_reasoning_effort is not None:
+            data["reasoning_effort"] = effective_reasoning_effort
+        if effective_thinking is not None:
+            data["thinking"] = {"type": "enabled" if effective_thinking else "disabled"}
 
         logger.debug("发送请求到 %s (模型: %s)", self.base_url, self.model)
 
@@ -1546,12 +1568,21 @@ class LLMClient:
         *,
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
         json_mode: bool = False,
         research_final_json: bool = False,
         dispatch_context: Optional[DispatchContext] = None,
     ) -> LLMSearchResponse:
         """Call an allowlisted Responses web_search route and preserve its receipt."""
-        validate_search_generation_controls(thinking_enabled, max_output_tokens)
+        effective_thinking = (
+            self.thinking_enabled if thinking_enabled is None else thinking_enabled
+        )
+        effective_reasoning_effort = (
+            self.reasoning_effort if reasoning_effort is None else reasoning_effort
+        )
+        validate_search_generation_controls(
+            effective_thinking, max_output_tokens, effective_reasoning_effort
+        )
         if type(research_final_json) is not bool:
             raise ValueError("research_final_json must be boolean")
         if type(json_mode) is not bool:
@@ -1574,8 +1605,9 @@ class LLMClient:
             requested_model,
             provider,
             protocol,
-            thinking_enabled=thinking_enabled,
+            thinking_enabled=effective_thinking,
             max_output_tokens=max_output_tokens,
+            reasoning_effort=effective_reasoning_effort,
             capabilities=self.capabilities,
         )
         if json_mode:
@@ -1603,11 +1635,14 @@ class LLMClient:
                 allow_nan=False,
             ).encode("utf-8")
         ).hexdigest()
-        capture_request_identity = (
-            thinking_enabled is not None
+        has_explicit_generation = (
+            effective_thinking is not None
             or max_output_tokens is not None
+            or effective_reasoning_effort is not None
             or json_mode
-            or quick_scan_request_identity_required(dispatch_context)
+        )
+        capture_request_identity = has_explicit_generation or quick_scan_request_identity_required(
+            dispatch_context
         )
         send_generation_options = (
             {"request_payload_sha256": request_payload_sha256} if capture_request_identity else {}
@@ -1685,7 +1720,7 @@ class LLMClient:
             )
             if capture_request_identity:
                 receipt["request_payload_sha256"] = request_payload_sha256
-            if thinking_enabled is not None or max_output_tokens is not None or json_mode:
+            if has_explicit_generation:
                 receipt["request_generation"] = _request_generation_metadata(data)
             if work_attempt is not None:
                 work_attempt.record_failure(receipt)
@@ -1704,7 +1739,7 @@ class LLMClient:
         )
         if capture_request_identity:
             result.execution_metadata["request_payload_sha256"] = request_payload_sha256
-        if thinking_enabled is not None or max_output_tokens is not None or json_mode:
+        if has_explicit_generation:
             result.execution_metadata["request_generation"] = _request_generation_metadata(data)
         visible = None
         if research_final_json or work_attempt is not None:
@@ -1745,7 +1780,10 @@ class AsyncLLMClient:
         model_resolution: Any = None,
         protocol: Optional[str] = None,
         capabilities: Any = None,
+        thinking_enabled: Optional[bool] = None,
+        reasoning_effort: Optional[str] = None,
     ):
+        validate_search_generation_controls(thinking_enabled, None, reasoning_effort)
         self.api_key = api_key
         self.model = model
         self.base_url = base_url
@@ -1754,6 +1792,8 @@ class AsyncLLMClient:
         self.model_resolution = normalize_model_resolution(model_resolution)
         self.protocol = protocol.strip() if isinstance(protocol, str) and protocol.strip() else None
         self.capabilities = normalize_capabilities(capabilities)
+        self.thinking_enabled = thinking_enabled
+        self.reasoning_effort = reasoning_effort
 
     @property
     def supports_web_search(self) -> bool:
@@ -1773,8 +1813,21 @@ class AsyncLLMClient:
         self,
         prompt: str,
         system_prompt: str = "你是一位专业的投资分析师，擅长分析公司的投资价值。",
+        *,
+        thinking_enabled: Optional[bool] = None,
+        max_output_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> str:
         """发送异步请求。"""
+        effective_thinking = (
+            self.thinking_enabled if thinking_enabled is None else thinking_enabled
+        )
+        effective_reasoning_effort = (
+            self.reasoning_effort if reasoning_effort is None else reasoning_effort
+        )
+        validate_search_generation_controls(
+            effective_thinking, max_output_tokens, effective_reasoning_effort
+        )
         client = await http_client_manager.get_async_client()
 
         headers = {
@@ -1782,15 +1835,19 @@ class AsyncLLMClient:
             "Content-Type": "application/json",
         }
 
-        data = {
+        data: Dict[str, Any] = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": prompt},
             ],
             "temperature": TEMPERATURE,
-            "max_tokens": MAX_TOKENS,
+            "max_tokens": MAX_TOKENS if max_output_tokens is None else max_output_tokens,
         }
+        if effective_reasoning_effort is not None:
+            data["reasoning_effort"] = effective_reasoning_effort
+        if effective_thinking is not None:
+            data["thinking"] = {"type": "enabled" if effective_thinking else "disabled"}
 
         logger.debug("发送异步请求到 %s (模型: %s)", self.base_url, self.model)
 
@@ -1813,11 +1870,20 @@ class AsyncLLMClient:
         *,
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
         json_mode: bool = False,
         dispatch_context: Optional[DispatchContext] = None,
     ) -> LLMSearchResponse:
         """Async counterpart of the same allowlisted search adapter."""
-        validate_search_generation_controls(thinking_enabled, max_output_tokens)
+        effective_thinking = (
+            self.thinking_enabled if thinking_enabled is None else thinking_enabled
+        )
+        effective_reasoning_effort = (
+            self.reasoning_effort if reasoning_effort is None else reasoning_effort
+        )
+        validate_search_generation_controls(
+            effective_thinking, max_output_tokens, effective_reasoning_effort
+        )
         if type(json_mode) is not bool:
             raise ValueError("json_mode must be an explicit boolean")
         prompt, system_prompt, external_mode = render_external_request(
@@ -1838,8 +1904,9 @@ class AsyncLLMClient:
             requested_model,
             provider,
             protocol,
-            thinking_enabled=thinking_enabled,
+            thinking_enabled=effective_thinking,
             max_output_tokens=max_output_tokens,
+            reasoning_effort=effective_reasoning_effort,
             capabilities=self.capabilities,
         )
         if json_mode:
@@ -1867,11 +1934,14 @@ class AsyncLLMClient:
                 allow_nan=False,
             ).encode("utf-8")
         ).hexdigest()
-        capture_request_identity = (
-            thinking_enabled is not None
+        has_explicit_generation = (
+            effective_thinking is not None
             or max_output_tokens is not None
+            or effective_reasoning_effort is not None
             or json_mode
-            or quick_scan_request_identity_required(dispatch_context)
+        )
+        capture_request_identity = has_explicit_generation or quick_scan_request_identity_required(
+            dispatch_context
         )
         send_generation_options = (
             {"request_payload_sha256": request_payload_sha256} if capture_request_identity else {}
@@ -1938,7 +2008,7 @@ class AsyncLLMClient:
             )
             if capture_request_identity:
                 receipt["request_payload_sha256"] = request_payload_sha256
-            if thinking_enabled is not None or max_output_tokens is not None or json_mode:
+            if has_explicit_generation:
                 receipt["request_generation"] = _request_generation_metadata(data)
             if work_attempt is not None:
                 work_attempt.record_failure(receipt)
@@ -1957,7 +2027,7 @@ class AsyncLLMClient:
         )
         if capture_request_identity:
             result.execution_metadata["request_payload_sha256"] = request_payload_sha256
-        if thinking_enabled is not None or max_output_tokens is not None or json_mode:
+        if has_explicit_generation:
             result.execution_metadata["request_generation"] = _request_generation_metadata(data)
         visible = None
         if work_attempt is not None:

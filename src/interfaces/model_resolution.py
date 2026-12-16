@@ -24,7 +24,13 @@ _PROVIDER_PROTOCOLS = frozenset(
         ("mimo", "mimo_chat_completions"),
     }
 )
-_EXTERNAL_PROVIDER_PROTOCOLS = _PROVIDER_PROTOCOLS | {("deepseek", "responses")}
+_EXTERNAL_PROVIDER_PROTOCOLS = _PROVIDER_PROTOCOLS | {
+    ("deepseek", "responses"),
+    ("deepseek", "chat_completions"),
+    ("minimax", "chat_completions"),
+    ("glm", "chat_completions"),
+    ("mimo", "chat_completions"),
+}
 _SUPPORTED_WIRE_PROTOCOLS = frozenset(
     {"responses", "anthropic_messages", "mimo_chat_completions", "chat_completions"}
 )

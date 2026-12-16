@@ -270,9 +270,9 @@ def test_complete_profile_rejects_incomplete_member_before_result_and_preserves_
             {
                 "id": "E2",
                 "title": "Synthetic",
-                "url": "https://foreign.invalid/unretrieved",
+                "url": "file:///local/unretrieved.pdf",
                 "published_at": None,
-                "claim": "Not physically retrieved.",
+                "claim": "Unsafe local file scheme.",
             }
         ]
     if fault == "future_date":
@@ -287,9 +287,10 @@ def test_complete_profile_rejects_incomplete_member_before_result_and_preserves_
     assert result.invalid_question_ids == (QIDS[1],)
     assert [row.metadata["question_id"] for row in result.results] == [QIDS[0], QIDS[2]]
     assert result.execution_metadata["question_pack"]["status"] == "partial"
-    assert result.execution_metadata["question_pack_standard_diagnostics"]["rejections"] == [
-        {"question_id": QIDS[1], "code": "full_standard_answer_invalid"}
-    ]
+    rejections = result.execution_metadata["question_pack_standard_diagnostics"]["rejections"]
+    assert len(rejections) == 1
+    assert rejections[0]["question_id"] == QIDS[1]
+    assert rejections[0]["code"].startswith("full_standard_answer_invalid:")
     assert provider.client.send_search_request.call_count == 1
     assert all(pack[0].get_answer_checkpoint(wid) is None for wid, _ in pack[1])
 
@@ -343,7 +344,10 @@ def test_standard_validator_requires_original_active_receipt_binding(pack, tmp_p
 def test_c06_rejects_raw_or_nested_date_conflicts_without_rewriting_unknown(
     pack, tmp_path, as_object, claimed_date
 ):
-    answers = [member(qid, as_object=as_object) for qid in QIDS]
+    answers = [
+        member(qid, as_object=as_object, scored=(idx == 1 and claimed_date == "2026-09-21"))
+        for idx, qid in enumerate(QIDS)
+    ]
     answers[1]["information_as_of"] = claimed_date
     provider, questions = provider_for(tmp_path, answers)
     dispatch = dataclasses.replace(

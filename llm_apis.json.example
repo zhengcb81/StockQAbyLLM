@@ -2,7 +2,7 @@
   "_comment": "LLM API 配置文件示例",
   "_note": "推荐使用环境变量存储 API 密钥，而不是直接写入此文件",
   "_env_instructions": "创建 .env 文件并设置对应的环境变量，例如: DEEPSEEK_API_KEY=your_key_here",
-  "default_provider": "deepseek",
+  "default_provider": "minimax",
   "providers": {
     "deepseek": {
       "name": "DeepSeek",
@@ -13,7 +13,7 @@
       "model": "deepseek-chat",
       "timeout": 60,
       "max_retries": 3,
-      "description": "DeepSeek API - 主要使用"
+      "description": "DeepSeek API - 备用"
     },
     "minimax": {
       "name": "MiniMax",
@@ -22,31 +22,34 @@
       "_api_key_note": "推荐使用环境变量: MINIMAX_API_KEY",
       "base_url": "https://api.minimaxi.com/v1/chat/completions",
       "model": "MiniMax-M3.1-Flash",
+      "reasoning_effort": "low",
       "timeout": 60,
       "max_retries": 3,
-      "description": "MiniMax API - 使用 MiniMax-M3.1-Flash"
+      "description": "MiniMax API - 1档 Flash (MiniMax-M3.1-Flash)"
     },
     "glm": {
       "name": "智谱GLM",
-      "enabled": false,
+      "enabled": true,
       "api_key": "",
-      "_api_key_note": "推荐使用环境变量: GLM_API_KEY 或 ZHIPU_API_KEY",
-      "base_url": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
-      "model": "glm-4",
+      "_api_key_note": "推荐使用环境变量: ZAI_API_KEY、GLM_API_KEY 或 ZHIPU_API_KEY",
+      "base_url": "https://api.z.ai/api/coding/paas/v4/chat/completions",
+      "model": "glm-5.3-flash",
+      "reasoning_effort": "low",
       "timeout": 60,
       "max_retries": 3,
-      "description": "智谱GLM API - 备用"
+      "description": "智谱GLM API - 2档 Flash (glm-5.3-flash)"
     },
     "mimo": {
       "name": "小米MiMo",
-      "enabled": false,
+      "enabled": true,
       "api_key": "",
-      "_api_key_note": "推荐使用环境变量: MIMO_API_KEY",
-      "base_url": "",
-      "model": "",
+      "_api_key_note": "推荐使用环境变量: MIMO_API_KEY 或 MIMO_PLAN_API_KEY",
+      "base_url": "https://api.xiaomimimo.com/v1/chat/completions",
+      "model": "mimo-v2.6-flash",
+      "thinking": "disabled",
       "timeout": 60,
       "max_retries": 3,
-      "description": "小米MiMo API - 备用（请填写base_url和model）"
+      "description": "小米MiMo API - 3档 Flash (mimo-v2.6-flash)"
     },
     "openai": {
       "name": "OpenAI",

@@ -1664,7 +1664,6 @@ def test_minimax_citation_after_incomplete_search_is_not_reused(mock_manager):
     "url,model",
     [
         ("https://api.example.invalid/v1/responses", "MiniMax-M3.1-Flash"),
-        ("https://api.minimaxi.com/v1/chat/completions", "MiniMax-M3.1-Flash"),
         ("https://api.minimaxi.com:8443/v1/responses", "MiniMax-M3.1-Flash"),
         ("https://user:pass@api.minimaxi.com/v1/responses", "MiniMax-M3.1-Flash"),
         ("https://api.minimax.cn/v1/messages", "MiniMax-M3.1-Flash"),

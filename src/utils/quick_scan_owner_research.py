@@ -248,7 +248,11 @@ class OwnerResearchServices:
         provider = client.provider_name
         if native_search:
             endpoint, provider, _protocol = resolve_search_endpoint(
-                client.base_url, client.model, client.provider_name
+                client.base_url,
+                client.model,
+                client.provider_name,
+                protocol=getattr(client, "protocol", None),
+                capabilities=getattr(client, "capabilities", None),
             )
         return make_profile_id(
             endpoint,

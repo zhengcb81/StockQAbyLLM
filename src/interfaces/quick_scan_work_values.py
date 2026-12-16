@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 from typing import Any, Optional, Sequence
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 
 
 def send_intent_iso(epoch: Any, *, preserve_precision: bool = False) -> str | None:
@@ -479,17 +479,24 @@ def budget_policy_projection(policy: object) -> dict:
                 raise ValueError("invalid external tariff fingerprint")
             contract["external_tariff_sha256"] = tariff
         route_contracts[route_id] = contract
+    raw_daily_cap = budget.get("max_daily_utc_cost")
+    max_daily_utc_cost_micros = (
+        None if raw_daily_cap is None else _cost_to_micros(raw_daily_cap, "max_daily_utc_cost")
+    )
+    snapshot_budget: dict[str, Any] = {
+        "currency": currency,
+        "max_cost_micros": _cost_to_micros(budget.get("max_cost"), "max_cost"),
+        "max_requests": max_requests,
+        "max_cost_per_attempt_micros": _cost_to_micros(
+            budget.get("max_cost_per_attempt"), "max_cost_per_attempt"
+        ),
+    }
+    if max_daily_utc_cost_micros is not None:
+        snapshot_budget["max_daily_utc_cost_micros"] = max_daily_utc_cost_micros
     snapshot: dict[str, Any] = {
         "policy_id": policy_id,
         "policy_version": policy_version,
-        "budget": {
-            "currency": currency,
-            "max_cost_micros": _cost_to_micros(budget.get("max_cost"), "max_cost"),
-            "max_requests": max_requests,
-            "max_cost_per_attempt_micros": _cost_to_micros(
-                budget.get("max_cost_per_attempt"), "max_cost_per_attempt"
-            ),
-        },
+        "budget": snapshot_budget,
         "pricing_basis": pricing_basis,
         "pricing_ref": pricing_ref,
         "max_in_flight_total": max_in_flight_total,
@@ -525,6 +532,7 @@ def budget_policy_projection(policy: object) -> dict:
         "max_cost_per_attempt_micros": _cost_to_micros(
             budget.get("max_cost_per_attempt"), "max_cost_per_attempt"
         ),
+        "max_daily_utc_cost_micros": max_daily_utc_cost_micros,
         "max_in_flight_total": max_in_flight_total,
         "group_limits_json": json.dumps(group_limits, sort_keys=True, separators=(",", ":")),
         "route_limits_json": json.dumps(route_limits, sort_keys=True, separators=(",", ":")),
@@ -534,6 +542,26 @@ def budget_policy_projection(policy: object) -> dict:
         "policy_snapshot_sha256": snapshot_sha256(),
         "legacy_metering_snapshot_sha256": legacy_metering_snapshot,
     }
+
+
+def _canonical_safe_query(query: str) -> str:
+    """Strip sensitive parameters while preserving valueless query flags without stray '='."""
+    if not query:
+        return ""
+    safe_parts: list[str] = []
+    for segment in query.split("&"):
+        if not segment:
+            continue
+        parsed = parse_qsl(segment, keep_blank_values=True)
+        if "=" in segment:
+            for key, val in parsed:
+                if not sensitive_query_parameter(key):
+                    safe_parts.append(urlencode([(key, val)]))
+        else:
+            for key, _ in parsed:
+                if not sensitive_query_parameter(key):
+                    safe_parts.append(quote_plus(key))
+    return "&".join(safe_parts)
 
 
 def canonical_source_urls(value: object) -> list[str]:
@@ -552,17 +580,12 @@ def canonical_source_urls(value: object) -> list[str]:
             ):
                 raise ValueError
             host = parts.netloc
-            safe_query = [
-                (key, value)
-                for key, value in parse_qsl(parts.query, keep_blank_values=True)
-                if not sensitive_query_parameter(key)
-            ]
             canonical = urlunsplit(
                 (
                     parts.scheme.lower(),
                     host,
                     parts.path or "/",
-                    urlencode(safe_query, doseq=True),
+                    _canonical_safe_query(parts.query),
                     "",
                 )
             )

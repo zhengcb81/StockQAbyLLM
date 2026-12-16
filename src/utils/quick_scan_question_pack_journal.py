@@ -25,6 +25,7 @@ from src.interfaces.quick_scan_work_values import (
     validate_safe_identifier,
     validate_sha256,
 )
+from src.interfaces.search_controls import EXECUTION_PROVIDERS
 from src.storage.native_send_admission_repo import (
     guard_owner_refresh_send,
     guard_subject_send,
@@ -316,7 +317,7 @@ def record(
                     ("requested_model", "model_requested"),
                 )
             )
-            or receipt.get("provider") not in {"mimo", "minimax", "openai", "deepseek"}
+            or receipt.get("provider") not in EXECUTION_PROVIDERS
             or receipt.get("model_resolution_sha256")
             != model_resolution_sha256(pack["model_resolution"])
         ):

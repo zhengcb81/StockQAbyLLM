@@ -21,7 +21,10 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, TypeVar, cast
 from src.config.settings import DEFAULT_MAX_OUTPUT_TOKENS
 from src.core.models import Question, SearchResult
 from src.interfaces.dispatch_context import DispatchContext, RouteBinding
-from src.interfaces.search_controls import validate_search_generation_controls
+from src.interfaces.search_controls import (
+    EXECUTION_PROVIDERS,
+    validate_search_generation_controls,
+)
 from src.interfaces.search_provider import QuestionPackSearchResult, SearchProvider
 from src.utils.logger import get_logger, log_caught_failure
 from src.utils.quick_scan_provider_health import QuickScanProviderHealth
@@ -1674,6 +1677,8 @@ class OrderedSearchProviderCascade(SearchProvider):
         status_code = (
             attempts[-1].get("http_status_code") if isinstance(attempts[-1], dict) else None
         )
+        if status_code == 402:
+            return "quota_exhausted"
         if status_code == 429:
             latest_attempt = attempts[-1] if isinstance(attempts[-1], dict) else {}
             if latest_attempt.get("provider_error_code") in {
@@ -1768,7 +1773,7 @@ class OrderedSearchProviderCascade(SearchProvider):
                     candidate["provider"]
                     for candidate in candidates
                     if isinstance(candidate, dict)
-                    and candidate.get("provider") in {"openai", "minimax", "mimo", "deepseek"}
+                    and candidate.get("provider") in EXECUTION_PROVIDERS
                     and (
                         candidate.get("response_id")
                         or type(candidate.get("http_status_code")) is int

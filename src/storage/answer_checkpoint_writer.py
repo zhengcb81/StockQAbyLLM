@@ -142,7 +142,9 @@ class AnswerCheckpointWriter:
                     "minimax",
                     "mimo",
                 }
-                and not (actual_provider == "deepseek" and external_projection is not None)
+                and not (
+                    actual_provider in {"deepseek", "glm"} and external_projection is not None
+                )
             ):
                 raise ValueError("execution receipt has no verified provider")
             actual_model = _safe_text(receipt.get("actual_model"), "actual_model", maximum=160)

@@ -1240,9 +1240,15 @@ class ApprovedRefreshSession:
         try:
             for target in selected:
                 alias = target["provider_config_ref"]
-                base_url = document["providers"][alias]["base_url"]
+                actual = document["providers"][alias]
+                base_url = actual["base_url"]
                 endpoint, provider, protocol = resolve_search_endpoint(
-                    base_url, target["model"], alias, external_context_only=True
+                    base_url,
+                    target["model"],
+                    alias,
+                    external_context_only=True,
+                    protocol=actual.get("protocol"),
+                    capabilities=actual.get("capabilities"),
                 )
                 if provider != target["provider"]:
                     raise ValueError("original provider type changed")

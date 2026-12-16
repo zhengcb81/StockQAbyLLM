@@ -10,13 +10,12 @@ import os
 from abc import abstractmethod
 from typing import Any, Dict, List, Optional
 
-from src.config.llm_config import LLMConfig
+from src.config.llm_config import LLMConfig, provider_credential_env_names
 from src.config.settings import (
     DEFAULT_LLM_BASE_URL,
     DEFAULT_LLM_CONFIG_FILE,
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT,
-    MIMO_TOKEN_PLAN_BASE_URL,
 )
 from src.core.models import Question, SearchResult
 from src.interfaces.dispatch_context import (
@@ -25,6 +24,10 @@ from src.interfaces.dispatch_context import (
     build_analysis_subject_scope as build_analysis_subject_scope,
 )
 from src.interfaces.model_resolution import normalize_model_resolution
+from src.interfaces.search_controls import (
+    normalize_reasoning_effort,
+    normalize_thinking_control,
+)
 from src.interfaces.search_provider import SearchProvider
 from src.utils.logger import get_logger
 
@@ -174,6 +177,8 @@ class BaseLLMProvider(SearchProvider):
         self.max_retries = DEFAULT_MAX_RETRIES
         self.protocol: Optional[str] = None
         self.capabilities: Dict[str, Any] = {}
+        self.reasoning_effort: Optional[str] = None
+        self.thinking_enabled: Optional[bool] = None
 
         # 初始化辅助组件
         self.parser = LLMResponseParser()
@@ -207,35 +212,25 @@ class BaseLLMProvider(SearchProvider):
             if type(repair_budget) is not int or repair_budget not in (0, 1):
                 raise ValueError("format_repair_budget只能设置为0或1")
             self.format_repair_budget = repair_budget
+            if "reasoning_effort" in provider_config:
+                self.reasoning_effort = normalize_reasoning_effort(
+                    provider_config.get("reasoning_effort")
+                )
+            if "thinking" in provider_config:
+                self.thinking_enabled = normalize_thinking_control(provider_config.get("thinking"))
+            elif "thinking_enabled" in provider_config:
+                self.thinking_enabled = normalize_thinking_control(
+                    provider_config.get("thinking_enabled")
+                )
 
             if not self.model:
                 self.model = provider_config.get("model", "")
 
             if not self.api_key:
                 # 尝试从环境变量获取
-                env_key_names = [
-                    f"{self.provider_name.upper()}_API_KEY",
-                    f"{self.provider_name.upper()}_KEY",
-                    "API_KEY",
-                    "LLM_API_KEY",
-                ]
-                if (self.provider_name or "").casefold() == "mimo":
-                    if self.base_url.casefold().startswith(MIMO_TOKEN_PLAN_BASE_URL.casefold()):
-                        env_key_names = [
-                            "MIMO_PLAN_API_KEY",
-                            "MIMO_API_KEY",
-                            "MIMO_KEY",
-                            "API_KEY",
-                            "LLM_API_KEY",
-                        ]
-                    else:
-                        env_key_names = [
-                            "MIMO_API_KEY",
-                            "MIMO_PLAN_API_KEY",
-                            "MIMO_KEY",
-                            "API_KEY",
-                            "LLM_API_KEY",
-                        ]
+                env_key_names = provider_credential_env_names(
+                    self.provider_name or "", self.base_url or ""
+                )
                 for env_key in env_key_names:
                     env_api_key = os.getenv(env_key)
                     if env_api_key:

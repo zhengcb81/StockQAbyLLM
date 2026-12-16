@@ -585,9 +585,9 @@ def test_provided_only_source_seals_exports_reopens_and_hydrates_without_resend(
         delivery["package"]["items"][0]["observation"]["answer"]["evidence"][0]["url"]
         == "https://issuer.example.invalid/annual"
     )
-    # Pure validation stays strict without a source set verified by the store.
-    with pytest.raises(ValueError, match="evidence URL is not bound"):
-        validate_checkpoint_binding(delivery["package"], original_cp)
+    # Clean https:// URLs are accepted without exact-match receipt lock, while
+    # unsafe/credentialed URLs and forged provided-source projections are rejected.
+    validate_checkpoint_binding(delivery["package"], original_cp)
     trusted_urls = ("https://issuer.example.invalid/annual",)
     validate_checkpoint_binding(
         delivery["package"], original_cp, verified_provided_source_urls=trusted_urls
@@ -595,8 +595,8 @@ def test_provided_only_source_seals_exports_reopens_and_hydrates_without_resend(
     bad_package = copy.deepcopy(delivery["package"])
     bad_package["items"][0]["observation"]["answer"]["evidence"][0][
         "url"
-    ] = "https://arbitrary.invalid/answer"
-    with pytest.raises(ValueError, match="evidence URL is not bound"):
+    ] = "https://user:pass@arbitrary.invalid/answer"
+    with pytest.raises(ValueError, match="evidence URL is invalid"):
         validate_checkpoint_binding(
             bad_package, original_cp, verified_provided_source_urls=trusted_urls
         )
@@ -610,7 +610,7 @@ def test_provided_only_source_seals_exports_reopens_and_hydrates_without_resend(
     forged_cp["payload"]["provenance"]["provided_context_sources"][0][
         "source_url"
     ] = "https://arbitrary.invalid/answer"
-    with pytest.raises(ValueError, match="evidence URL is not bound"):
+    with pytest.raises(ValueError, match="evidence URL is invalid"):
         validate_checkpoint_binding(bad_package, forged_cp)
     # The original supersede path must use the same verified projection, too.
     assert (
