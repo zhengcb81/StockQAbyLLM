@@ -92,6 +92,8 @@ def _visible_answer_schema(schema):
         "title",
         "name",
         "segment",
+        "watch_triggers",
+        "missing_fields",
     }
 
     def relax(node, field=None):
