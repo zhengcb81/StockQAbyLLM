@@ -2668,3 +2668,49 @@ def test_research_native_final_never_persists_credential_echo(monkeypatch):
     permit.record_response.assert_not_called()
     permit.record_failure.assert_called_once()
     assert key not in json.dumps(permit.record_failure.call_args.args[0])
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        # MiniMax Token Plan rolling-window exhaustion (actual live 429 shape)
+        (
+            {
+                "type": "error",
+                "error": {
+                    "type": "rate_limit_error",
+                    "message": "已达到 Token Plan 用量上限：请升级 Token Plan 套餐或购买积分补充用量。 (2056)",
+                    "http_code": "429",
+                },
+            },
+            "quota_exceeded",
+        ),
+        # MiniMax base_resp quota & rate-limit codes
+        ({"base_resp": {"status_code": 2056, "status_msg": "usage limit exceeded"}}, "quota_exceeded"),
+        ({"base_resp": {"status_code": 1008, "status_msg": "insufficient balance"}}, "quota_exceeded"),
+        ({"base_resp": {"status_code": 1002, "status_msg": "rate limit"}}, "rate_limit_exceeded"),
+        # MiniMax / Anthropic plain rate_limit_error (not quota exhaustion)
+        (
+            {"error": {"type": "rate_limit_error", "message": "too many requests per minute"}},
+            "rate_limit_exceeded",
+        ),
+        # Z.AI GLM Coding Plan quota & concurrency codes (string and int)
+        ({"error": {"code": "1113", "message": "余额不足或无可用资源包"}}, "quota_exceeded"),
+        ({"error": {"code": 1308, "message": "usage limit reached"}}, "quota_exceeded"),
+        ({"error": {"code": "1302", "message": "并发数过高"}}, "rate_limit_exceeded"),
+        ({"error": {"code": 1305, "message": "请求频率过高"}}, "rate_limit_exceeded"),
+        # Canonical OpenAI / MiMo / DeepSeek codes preserved verbatim
+        ({"error": {"code": "insufficient_quota"}}, "insufficient_quota"),
+        ({"error": {"code": "rate_limit_exceeded"}}, "rate_limit_exceeded"),
+        ({"error": {"code": "too_many_requests"}}, "rate_limit_exceeded"),
+        # Unrecognized or empty 429 stays None (fails closed; no blind retry)
+        ({}, None),
+        ({"error": {"code": "unrelated_error", "message": "something else"}}, None),
+    ],
+)
+def test_response_provider_error_code_normalizes_vendor_quota_and_rate_limits(payload, expected):
+    from src.providers.llm_client import _response_provider_error_code
+
+    response = Mock()
+    response.json.return_value = payload
+    assert _response_provider_error_code(response) == expected

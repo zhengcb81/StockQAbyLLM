@@ -148,6 +148,73 @@ def _require_successful_search_status(response: Any) -> None:
         raise SearchHTTPStatusError("search API response did not return HTTP 2xx")
 
 
+_CANONICAL_PROVIDER_ERROR_CODES = frozenset(
+    {
+        "insufficient_quota",
+        "quota_exceeded",
+        "billing_hard_limit_reached",
+        "account_quota_exceeded",
+        "insufficient_funds",
+        "rate_limit_exceeded",
+    }
+)
+_VENDOR_QUOTA_ERROR_CODES = frozenset(
+    {
+        "2056",  # MiniMax Token Plan usage limit exceeded
+        "1008",  # MiniMax insufficient balance
+        "2063",  # MiniMax Token Plan quota exhausted
+        "1113",  # Z.AI GLM insufficient balance / plan exhausted
+        "1308",  # Z.AI GLM Coding Plan usage limit
+        "1309",  # Z.AI GLM Coding Plan package quota exhausted
+        "insufficient_balance",
+        "plan_quota_exceeded",
+        "token_plan_limit_exceeded",
+        "usage_limit_exceeded",
+    }
+)
+_VENDOR_RATE_LIMIT_ERROR_CODES = frozenset(
+    {
+        "1002",  # MiniMax rate limit
+        "2049",  # MiniMax RPM/TPM limit
+        "1302",  # Z.AI GLM high concurrency limit
+        "1303",  # Z.AI GLM high frequency limit
+        "1305",  # Z.AI GLM rate limit
+        "rate_limit_error",
+        "too_many_requests",
+        "rate_limited",
+        "concurrency_limit_exceeded",
+    }
+)
+_QUOTA_MESSAGE_MARKERS = (
+    "(2056)",
+    "(1008)",
+    "(2063)",
+    "(1113)",
+    "(1308)",
+    "(1309)",
+    "token plan",
+    "用量上限",
+    "usage limit",
+    "quota exceeded",
+    "insufficient quota",
+    "insufficient balance",
+    "余额不足",
+    "额度不足",
+    "额度已用完",
+)
+
+
+def _normalize_vendor_code_token(raw: Any) -> Optional[str]:
+    if isinstance(raw, bool) or raw is None:
+        return None
+    if isinstance(raw, int):
+        return str(raw)
+    if isinstance(raw, str):
+        text = raw.strip().lower()
+        return text or None
+    return None
+
+
 def _response_provider_error_code(response: Any) -> Optional[str]:
     """Return only known classification codes, never provider-supplied error prose."""
     try:
@@ -155,21 +222,43 @@ def _response_provider_error_code(response: Any) -> Optional[str]:
     except Exception as parse_error:
         log_caught_failure(logger, parse_error, 30, "供应商响应未提供可解析的错误分类")
         return None
-    error = payload.get("error") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict):
+        return None
+
+    candidate_tokens: list[str] = []
+    message_text = ""
+    error = payload.get("error")
     if isinstance(error, dict):
         for field in ("code", "type"):
-            code = error.get(field)
-            if isinstance(code, str):
-                normalized = code.strip().lower()
-                if normalized in {
-                    "insufficient_quota",
-                    "quota_exceeded",
-                    "billing_hard_limit_reached",
-                    "account_quota_exceeded",
-                    "insufficient_funds",
-                    "rate_limit_exceeded",
-                }:
-                    return normalized
+            token = _normalize_vendor_code_token(error.get(field))
+            if token is not None:
+                candidate_tokens.append(token)
+        raw_message = error.get("message")
+        if isinstance(raw_message, str):
+            message_text = raw_message.lower()
+    base_resp = payload.get("base_resp")
+    if isinstance(base_resp, dict):
+        token = _normalize_vendor_code_token(base_resp.get("status_code"))
+        if token is not None:
+            candidate_tokens.append(token)
+        if not message_text and isinstance(base_resp.get("status_msg"), str):
+            message_text = base_resp["status_msg"].lower()
+
+    # Check explicit quota codes first so plan exhaustion cools down the quota group.
+    for token in candidate_tokens:
+        if token in _CANONICAL_PROVIDER_ERROR_CODES and token != "rate_limit_exceeded":
+            return token
+        if token in _VENDOR_QUOTA_ERROR_CODES:
+            return "quota_exceeded"
+
+    has_rate_limit_signal = any(
+        token == "rate_limit_exceeded" or token in _VENDOR_RATE_LIMIT_ERROR_CODES
+        for token in candidate_tokens
+    )
+    if has_rate_limit_signal:
+        if message_text and any(marker in message_text for marker in _QUOTA_MESSAGE_MARKERS):
+            return "quota_exceeded"
+        return "rate_limit_exceeded"
     return None
 
 
