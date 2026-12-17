@@ -758,6 +758,34 @@ class LLMResponseParser:
             _record_parse_diagnostic(diagnostics, "answer_type")
             return None
 
+        # Normalize direct flat standard answer objects (no outer score/description wrapper)
+        # or object-typed description fields carrying the full standard answer payload.
+        if (
+            "description" not in data
+            and "score" in data
+            and "question_id" in data
+            and "response_kind" in data
+            and isinstance(data.get("summary"), str)
+            and data["summary"].strip()
+        ):
+            wrapped = dict(data)
+            wrapped["description"] = json.dumps(
+                data, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+            )
+            data = wrapped
+        elif isinstance(data.get("description"), dict) and (
+            "question_id" in data["description"] and "response_kind" in data["description"]
+        ):
+            merged_body = dict(data["description"])
+            for body_field in _OUTER_STANDARD_BODY_FIELDS:
+                if body_field not in merged_body and body_field in data:
+                    merged_body[body_field] = data[body_field]
+            wrapped = dict(data)
+            wrapped["description"] = json.dumps(
+                merged_body, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+            )
+            data = wrapped
+
         if "score" not in data or "description" not in data:
             logger.warning("LLM返回的JSON格式不符合要求: 缺失 score 或 description")
             _record_parse_diagnostic(

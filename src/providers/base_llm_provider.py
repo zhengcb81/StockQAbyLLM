@@ -349,6 +349,14 @@ class BaseLLMProvider(SearchProvider):
             if external_mode == "external_context_only"
             else "Before answering, you MUST invoke the provided web_search tool at least once for the stated company and question, then base the answer on the retrieved results. Do not skip the search even if you think you already know the answer."
         )
+        description_placeholder = (
+            "<single-line escaped JSON string containing the full standard answer object "
+            "(question_id, response_kind, status, score, summary, information_as_of, "
+            "period_start, period_end, basis, trend, confidence, metrics, items, evidence, "
+            "counterevidence, watch_triggers, missing_fields, coverage)>"
+            if complete_standard
+            else "<reasoning and evidence>"
+        )
         return f"""You are a professional investment analyst. Use current public information.
 {search_rule}
 
@@ -361,12 +369,12 @@ Requirements:
 3. Explain the evidence and key limitations briefly.
 4. Incomplete evidence alone does not require a null judgment score. Give a clearly provisional score when the partial facts permit a meaningful judgment; if no meaningful judgment basis exists, return status=insufficient_evidence and score=null. Fact answers never receive a score.
 5. Set information_as_of to the latest verified date covering all cited facts and source publication dates; keep the financial period end separate. If that date is unknown, return null — never guess and never use today's date.
-6. The FINAL message you send after searching must START with the '{" character and END with "}' — absolutely no prose before or after the JSON in the final message (a short lead-in before searching is fine). Return exactly one JSON object:
+6. The FINAL message you send after searching must START with the '{{' character and END with '}}' — absolutely no prose before or after the JSON in the final message (a short lead-in before searching is fine). Return exactly one JSON object:
 {{
 {identity_fields}{question_id_field}  "status": "{answer_status}" | "insufficient_evidence" | "unknown" | "not_applicable",
   "score": {score_example},
   "information_as_of": "<YYYY-MM-DD latest verified cited fact/publication date (not today's date); null when unknown>",
-  "description": "<reasoning and evidence>"
+  "description": "{description_placeholder}"
 }}{standard_answer_rule}\n{_QUESTION_EVIDENCE_QUALITY_RULE}{_QUICK_SCAN_RESEARCH_RULE if complete_standard else ''}"""
 
     def _build_question_pack_prompt(

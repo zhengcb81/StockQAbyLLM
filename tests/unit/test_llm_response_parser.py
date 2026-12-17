@@ -775,3 +775,54 @@ def test_pack_compatibility_keeps_conflicting_wrapper_score_or_subject_rejected(
         )
         is None
     )
+
+
+def test_parse_flat_standard_answer_and_dict_description_without_losing_body():
+    parser = LLMResponseParser()
+    flat = {
+        "question_id": "IQS_01",
+        "response_kind": "score",
+        "status": "scored",
+        "score": 7,
+        "summary": "Customer value is well supported.",
+        "information_as_of": "2026-10-26",
+        "entity_id": "ENT_1",
+        "company_name": "Fixture Co",
+    }
+    res_flat = parser.parse_structured_response(
+        json.dumps(flat, ensure_ascii=False),
+        expected_question_id="IQS_01",
+        expected_entity_id="ENT_1",
+        expected_company_name="Fixture Co",
+        strict_json_only=True,
+    )
+    assert res_flat is not None
+    assert res_flat.score == 7
+    assert json.loads(res_flat.description)["summary"] == "Customer value is well supported."
+
+    wrapped_obj = {
+        "entity_id": "ENT_1",
+        "company_name": "Fixture Co",
+        "question_id": "IQS_01",
+        "status": "scored",
+        "score": 7,
+        "information_as_of": "2026-10-26",
+        "description": {
+            "question_id": "IQS_01",
+            "response_kind": "score",
+            "status": "scored",
+            "score": 7,
+            "summary": "Customer value is well supported.",
+            "information_as_of": "2026-10-26",
+        },
+    }
+    res_obj = parser.parse_structured_response(
+        json.dumps(wrapped_obj, ensure_ascii=False),
+        expected_question_id="IQS_01",
+        expected_entity_id="ENT_1",
+        expected_company_name="Fixture Co",
+        strict_json_only=True,
+    )
+    assert res_obj is not None
+    assert res_obj.score == 7
+    assert json.loads(res_obj.description)["response_kind"] == "score"
