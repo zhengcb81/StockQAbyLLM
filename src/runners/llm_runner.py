@@ -1105,7 +1105,6 @@ class QuickScanWorkLifecycle:
         if (
             not complete
             or not self._transport_managed
-            or self._external_retrieval is not None
             or current.get("schema") != "stockqa.quick_scan_observation_context/2.0.0"
             or original.get("schema") != "stockqa.quick_scan_observation_context/2.0.0"
         ):

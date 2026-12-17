@@ -542,6 +542,43 @@ def test_company_provider_setup_allows_registered_work_selection_and_applies_per
     assert setup.make_cascade.call_args.kwargs["policy_source"] is not None
 
 
+def test_work_observation_context_allows_resume_with_external_retrieval(monkeypatch):
+    from unittest.mock import Mock
+
+    from src.runners.llm_runner import QuickScanWorkLifecycle
+    from src.utils.quick_scan_result_outbox import canonical_sha256
+    from src.utils.quick_scan_work_store import QuickScanWorkStore
+
+    original = {
+        "schema": "stockqa.quick_scan_observation_context/2.0.0",
+        "questions": {"IQS_01": {"metadata": {"run_id": "run-1"}}},
+    }
+    current = {
+        "schema": "stockqa.quick_scan_observation_context/2.0.0",
+        "questions": {"IQS_01": {"metadata": {"run_id": "run-2"}}},
+    }
+    store = Mock(spec=QuickScanWorkStore)
+    store.get_observation_context.return_value = {
+        "context": original,
+        "context_sha256": canonical_sha256(original),
+    }
+    store.get_item.return_value = {"work_item_id": "WORK_1", "question_id": "IQS_01"}
+    lifecycle = QuickScanWorkLifecycle.__new__(QuickScanWorkLifecycle)
+    lifecycle._observation_context = current
+    lifecycle._store = store
+    lifecycle._c06_authority = {"schema_version": "3.0.0"}
+    lifecycle._transport_managed = True
+    lifecycle._external_retrieval = {"policy": object()}
+    compat = Mock()
+    bind = Mock()
+    monkeypatch.setattr("src.runners.llm_runner.validate_resumed_context_compatibility", compat)
+    monkeypatch.setattr("src.runners.llm_runner.bind_context_to_work_item", bind)
+    result = lifecycle._work_observation_context("WORK_1")
+    assert result is original
+    compat.assert_called_once()
+    assert bind.call_count == 2
+
+
 def test_company_run_preflight_stops_before_sources_without_stable_question_file():
     from unittest.mock import Mock
 
