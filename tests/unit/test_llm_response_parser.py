@@ -215,15 +215,27 @@ def test_expected_entity_identity_is_required_and_matched_exactly():
         )
         is None
     )
+    # Without entity_id binding, wrong company_name is still rejected.
     assert (
         parser.parse_structured_response(
             wrong_name,
-            expected_entity_id="issuer:one",
             expected_company_name="Example Corp",
             strict_json_only=True,
         )
         is None
     )
+    # When immutable entity_id already matches, bilingual/alias company_name
+    # (e.g. "腾讯控股有限公司" for "Tencent Holdings Limited") is normalized
+    # to the canonical expected_company_name instead of discarding the answer.
+    aliased = parser.parse_structured_response(
+        wrong_name,
+        expected_entity_id="issuer:one",
+        expected_company_name="Example Corp",
+        strict_json_only=True,
+    )
+    assert aliased is not None
+    assert aliased.entity_id == "issuer:one"
+    assert aliased.company_name == "Example Corp"
 
 
 @pytest.mark.parametrize(
@@ -495,13 +507,35 @@ def test_question_pack_rejects_whole_root_ambiguity_or_thinking_pollution(conten
         _question_pack_item("EXTRA_01"),
         _question_pack_item("IQS_01"),
         _question_pack_item("IQS_02", entity_id="issuer:other"),
-        _question_pack_item("IQS_02", company_name="Other Corp"),
         _question_pack_item("IQS_02", company_name=["Other Corp"]),
     ],
 )
 def test_question_pack_rejects_entire_response_for_extra_duplicate_or_wrong_company(bad_member):
     content = json.dumps({"answers": [_question_pack_item("IQS_01"), bad_member]})
     assert _parse_question_pack(content) is None
+
+
+def test_question_pack_normalizes_alias_company_name_when_entity_id_matches_and_rejects_without_entity_id():
+    content = json.dumps(
+        {
+            "answers": [
+                _question_pack_item("IQS_01"),
+                _question_pack_item("IQS_02", company_name="腾讯控股有限公司"),
+            ]
+        }
+    )
+    # With matching entity_id, translated/alias company_name is normalized cleanly.
+    parsed = _parse_question_pack(content)
+    assert parsed is not None
+    assert len(parsed.answers) == 2
+    assert all(a.company_name == "Pack Fixture Corp" for a in parsed.answers)
+    # Without entity_id binding, mismatched company_name is still rejected.
+    rejected = LLMResponseParser().parse_question_pack_response(
+        content,
+        ("IQS_01", "IQS_02", "IQS_03"),
+        expected_company_name="Pack Fixture Corp",
+    )
+    assert rejected is None
 
 
 @pytest.mark.parametrize(

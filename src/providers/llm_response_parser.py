@@ -460,11 +460,21 @@ class LLMResponseParser:
                     member = dict(member, entity_id=expected_entity_id)
             if expected_company_name is not None and "company_name" in member:
                 name = member["company_name"]
-                if not isinstance(name, str) or name.strip() != expected_company_name:
+                if not isinstance(name, str):
                     _record_parse_diagnostic(
                         diagnostics, "foreign_company_name", pointer + "/company_name"
                     )
                     return None
+                if name.strip() != expected_company_name:
+                    if expected_entity_id is not None:
+                        # Immutable entity_id already verified; tolerate translated/alias
+                        # company_name (e.g. "腾讯控股有限公司" vs "Tencent Holdings Limited").
+                        member = dict(member, company_name=expected_company_name)
+                    else:
+                        _record_parse_diagnostic(
+                            diagnostics, "foreign_company_name", pointer + "/company_name"
+                        )
+                        return None
             members[qid] = member
 
         # Without an explicit caller binding, an answer pack still cannot mix
@@ -866,10 +876,23 @@ class LLMResponseParser:
 
         company_name = data.get("company_name")
         if expected_company_name is not None:
-            if not isinstance(company_name, str) or company_name.strip() != expected_company_name:
-                logger.warning("LLM返回的公司名称与当前目标公司不一致")
+            if company_name is not None and not isinstance(company_name, str):
+                logger.warning("LLM返回的公司名称格式无效")
                 _record_parse_diagnostic(diagnostics, "company_name_mismatch", "/company_name")
                 return None
+            if not isinstance(company_name, str) or company_name.strip() != expected_company_name:
+                if expected_entity_id is not None:
+                    # Immutable entity_id already verified above; normalize omitted or
+                    # translated/alias company_name rather than discarding a valid paid answer.
+                    logger.info(
+                        "实体ID已匹配，规范化LLM返回的公司名称别名 -> %s",
+                        expected_company_name,
+                    )
+                    company_name = expected_company_name
+                else:
+                    logger.warning("LLM返回的公司名称与当前目标公司不一致")
+                    _record_parse_diagnostic(diagnostics, "company_name_mismatch", "/company_name")
+                    return None
         elif company_name is not None and not isinstance(company_name, str):
             logger.warning("LLM返回的公司名称格式无效")
             _record_parse_diagnostic(diagnostics, "invalid_company_name", "/company_name")
