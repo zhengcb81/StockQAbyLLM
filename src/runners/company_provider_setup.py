@@ -166,6 +166,13 @@ def build_company_provider_plan(
         if not route["eligible"] and recovery is None:
             clients.append(None)
             continue
+        route_gen_options = dict(options.generation_options)
+        if route.get("reasoning_effort") is not None:
+            route_gen_options.pop("thinking_enabled", None)
+            route_gen_options["reasoning_effort"] = route["reasoning_effort"]
+        elif route.get("thinking") is not None:
+            route_gen_options.pop("reasoning_effort", None)
+            route_gen_options["thinking_enabled"] = route["thinking"]
         client = dependencies.make_provider(
             provider_name=route["provider_config_ref"],
             model=route["model"],
@@ -174,7 +181,7 @@ def build_company_provider_plan(
             require_search=True,
             entity_id=options.entity_id,
             model_resolution=route.get("model_resolution"),
-            **options.generation_options,
+            **route_gen_options,
         )
         client.max_retries = 1
         client.retry_strategy.max_retries = 1
@@ -191,9 +198,6 @@ def build_company_provider_plan(
                 "Quick-scan hot policy reload failed. Keeping the running revision."
             )
         return policy
-
-    if routing is not None and options.registered_protocol is None:
-        raise ValueError("approved_refresh_original_proof_unavailable")
 
     provider = dependencies.make_cascade(
         providers=clients,

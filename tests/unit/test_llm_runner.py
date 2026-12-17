@@ -453,6 +453,95 @@ def test_company_provider_assembly_binds_the_original_policy_once(tmp_path):
     assert setup.make_cascade.call_args.kwargs["providers"] == [client]
 
 
+def test_company_provider_setup_allows_registered_work_selection_and_applies_per_route_controls(
+    tmp_path,
+):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from src.runners.company_provider_setup import (
+        CompanyProviderDependencies,
+        CompanyProviderOptions,
+        build_company_provider_plan,
+    )
+
+    config_path = tmp_path / "llm_apis.json"
+    minimax_route = {
+        "id": "minimax-flash-primary",
+        "provider_config_ref": "minimax",
+        "model": "MiniMax-M3.1-Flash",
+        "eligible": True,
+        "reasoning_effort": "low",
+    }
+    mimo_route = {
+        "id": "mimo-flash-tertiary",
+        "provider_config_ref": "mimo",
+        "model": "mimo-v2.6-flash",
+        "eligible": True,
+        "thinking": False,
+    }
+    policy = {
+        "configured": True,
+        "policy_version": "u25-flash-v1@1",
+        "max_attempts_per_dispatch_round": 3,
+        "cost_policy": {"pricing_basis": "none"},
+        "quota_groups": [],
+        "routes": [minimax_route, mimo_route],
+    }
+    ledger = SimpleNamespace(path=tmp_path / "work.sqlite")
+    make_provider = Mock(
+        side_effect=lambda **kwargs: SimpleNamespace(
+            max_retries=0,
+            retry_strategy=SimpleNamespace(max_retries=0),
+            format_repair_budget=1,
+            init_kwargs=kwargs,
+        )
+    )
+    setup = CompanyProviderDependencies(
+        read_config=Mock(
+            return_value=SimpleNamespace(
+                config_file=config_path,
+                get_quick_scan_model_policy=Mock(return_value=policy),
+            )
+        ),
+        make_provider=make_provider,
+        open_ledger=Mock(side_effect=AssertionError("cannot create another owner ledger")),
+        make_health=Mock(),
+        make_cost_resolver=Mock(),
+        make_cascade=Mock(),
+        build_route_providers=Mock(),
+        read_effective_mode=Mock(),
+        logger=Mock(),
+    )
+    authority = SimpleNamespace(
+        assert_executor_policy=Mock(),
+        execution_routes=Mock(return_value=[minimax_route, mimo_route]),
+    )
+
+    plan = build_company_provider_plan(
+        CompanyProviderOptions(
+            company="Synthetic",
+            entity_id="ENT_1",
+            selected_provider=None,
+            require_search=True,
+            question_pack_size=1,
+            generation_options={"thinking_enabled": False, "max_output_tokens": 8192},
+            routing_authority=authority,
+            registered_protocol=None,
+            original_ledger=ledger,
+        ),
+        setup,
+    )
+    assert len(plan.route_providers) == 2
+    first_kwargs = plan.route_providers[0].init_kwargs
+    second_kwargs = plan.route_providers[1].init_kwargs
+    assert first_kwargs["reasoning_effort"] == "low"
+    assert "thinking_enabled" not in first_kwargs
+    assert second_kwargs["thinking_enabled"] is False
+    assert "reasoning_effort" not in second_kwargs
+    assert setup.make_cascade.call_args.kwargs["policy_source"] is not None
+
+
 def test_company_run_preflight_stops_before_sources_without_stable_question_file():
     from unittest.mock import Mock
 
