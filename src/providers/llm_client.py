@@ -1501,6 +1501,7 @@ class LLMClient:
                 self.base_url,
                 self.model,
                 self.provider_name,
+                external_context_only=True,
                 protocol=self.protocol,
                 capabilities=self.capabilities,
             )

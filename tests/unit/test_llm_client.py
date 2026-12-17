@@ -2608,6 +2608,8 @@ async def test_async_mimo_json_mode_keeps_final_only_and_real_payload_hash(monke
         ("mimo-v2.6-pro", "https://api.xiaomimimo.com/v1", True),
         ("mimo-v2.6-flash", "https://token-plan-cn.xiaomimimo.com/v1", True),
         ("mimo-v2.7-pro", "https://api.xiaomimimo.com/v1", True),
+        ("MiniMax-M3.1-Flash", "https://api.minimaxi.com/v1/chat/completions", True),
+        ("glm-5.3-flash", "https://api.z.ai/api/coding/paas/v4/chat/completions", True),
         ("gpt-4.1", "https://api.openai.com/v1/responses", False),
         ("mimo-v2.6-pro", "https://example.com/v1", False),
     ],

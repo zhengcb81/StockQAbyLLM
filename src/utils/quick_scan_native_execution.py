@@ -157,13 +157,17 @@ def _new_route(budget, model_config, provider, *, original=None, recorded_routes
         actual = config.get_provider_config(alias)
         if actual is None:
             continue
-        _, vendor, _ = llm_client.resolve_search_endpoint(
-            actual["base_url"],
-            route["model"],
-            alias,
-            protocol=actual.get("protocol"),
-            capabilities=actual.get("capabilities"),
-        )
+        try:
+            _, vendor, _ = llm_client.resolve_search_endpoint(
+                actual["base_url"],
+                route["model"],
+                alias,
+                external_context_only=True,
+                protocol=actual.get("protocol"),
+                capabilities=actual.get("capabilities"),
+            )
+        except llm_client.SearchCapabilityUnavailable:
+            continue
         if provider is not None and provider not in {alias, vendor}:
             continue
         if original is not None and vendor != original["provider"]:
