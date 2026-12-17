@@ -320,15 +320,19 @@ def parse_deepseek_search(payload: Any, **limits: Any) -> ParsedCandidates:
     for item in results:
         if not isinstance(item, Mapping):
             return _result("parse_failure", route="deepseek_search")
+        raw_url = item.get("url")
+        # DeepSeek search appends citation fragments like "#1" or "#overview#1"
+        # to result URLs; strip client-side fragments before URL validation.
+        clean_url = raw_url.split("#", 1)[0].strip() if isinstance(raw_url, str) else raw_url
         try:
-            validate_fetch_url(item.get("url"), allow_document_links=True)
+            validate_fetch_url(clean_url, allow_document_links=True)
         except ValueError:
             continue
         summary = item.get("summary")
         use_summary = isinstance(summary, str) and bool(summary.strip())
         candidate = _candidate(
             title=item.get("title"),
-            url=item.get("url"),
+            url=clean_url,
             snippet=summary if use_summary else item.get("snippet"),
             published_at=item.get("date"),
             publisher=item.get("site_name"),

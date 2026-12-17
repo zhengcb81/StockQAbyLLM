@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Protocol, runtime_checkable
@@ -70,6 +71,36 @@ def _as_dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+_PROMPT_HEADER_RE = re.compile(r"对象与口径\s*=\s*(\{.*\})")
+
+
+def _extract_prompt_header_context(raw_prompt: Any) -> dict[str, Any]:
+    """Extract structured company/ticker metadata embedded in IQS frozen prompt headers."""
+    if not isinstance(raw_prompt, str) or not raw_prompt.strip():
+        return {}
+    first_line = next((line.strip() for line in raw_prompt.splitlines() if line.strip()), "")
+    match = _PROMPT_HEADER_RE.search(first_line)
+    if match is None:
+        return {}
+    try:
+        parsed = json.loads(match.group(1))
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _extract_prompt_topic_line(raw_prompt: Any) -> str:
+    """Return the first substantive question line, skipping structured header lines."""
+    if not isinstance(raw_prompt, str) or not raw_prompt.strip():
+        return ""
+    lines = [line.strip() for line in raw_prompt.splitlines() if line.strip()]
+    for line in lines:
+        if _PROMPT_HEADER_RE.search(line):
+            continue
+        return line
+    return lines[0] if lines else ""
+
+
 def _extract_cutoff_from_observation(obs_doc: dict[str, Any], question_id: str) -> str | None:
     questions_map = _as_dict(obs_doc.get("questions"))
     q_entry = _as_dict(questions_map.get(question_id)) or obs_doc
@@ -106,8 +137,13 @@ def synthesize_dynamic_query_plans(
     q_contract = _as_dict(subject_binding.get("question_contract"))
     profile = _as_dict(obs_doc.get("profile"))
     identity_doc = _as_dict(identity)
+    prompt_header = _extract_prompt_header_context(
+        q_contract.get("prompt")
+    ) or _extract_prompt_header_context(obs_doc.get("question_text"))
 
     information_as_of = _extract_cutoff_from_observation(obs_doc, question_id)
+    if information_as_of is None:
+        information_as_of = _valid_iso_date(prompt_header.get("as_of"))
     if information_as_of is None:
         fallback_ts = item.get("created_at") if item.get("created_at") is not None else store.now()
         information_as_of = _utc_date_from_epoch(fallback_ts)
@@ -123,6 +159,8 @@ def synthesize_dynamic_query_plans(
         q_contract.get("company_name"),
         identity_doc.get("canonical_name"),
         identity_doc.get("company_name"),
+        prompt_header.get("company"),
+        prompt_header.get("company_name"),
     ):
         company_name = _clean_query_text(candidate, max_chars=80)
         if company_name:
@@ -136,6 +174,7 @@ def synthesize_dynamic_query_plans(
         identity_doc.get("ticker"),
         identity_doc.get("primary_ticker"),
         identity_doc.get("symbol"),
+        prompt_header.get("ticker"),
     ):
         ticker = _clean_query_text(candidate, max_chars=32)
         if ticker:
@@ -167,11 +206,9 @@ def synthesize_dynamic_query_plans(
             break
     if not topic:
         for raw_prompt in (q_contract.get("prompt"), obs_doc.get("question_text")):
-            if isinstance(raw_prompt, str) and raw_prompt.strip():
-                first_line = next(
-                    (line.strip() for line in raw_prompt.splitlines() if line.strip()), ""
-                )
-                topic = _clean_query_text(first_line, max_chars=80)
+            line = _extract_prompt_topic_line(raw_prompt)
+            if line:
+                topic = _clean_query_text(line, max_chars=80)
                 if topic:
                     break
     if not topic:

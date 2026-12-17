@@ -92,6 +92,88 @@ def test_official_search_summary_is_bounded_and_not_an_original_quote():
     assert "authority" not in entry and "rerank_score" not in entry
 
 
+def test_deepseek_search_strips_citation_fragments_and_preserves_https_results():
+    parsed = parse_route(
+        "deepseek_search",
+        {
+            "results": [
+                {
+                    "title": "Annual Report",
+                    "url": "https://www.cnfin.com/announ/detail/index.html?id=123#1",
+                    "snippet": "short",
+                    "summary": "2026 semi-annual report revenue growth",
+                    "date": "2026-08-24T16:00:00+00:00",
+                    "site_name": "CNFIN",
+                },
+                {
+                    "title": "Overview",
+                    "url": "https://stockanalysis.com/quote/sha/600309/company/#main#1",
+                    "snippet": "company overview",
+                    "summary": "",
+                    "date": "2026-10-02T16:00:00+00:00",
+                    "site_name": "StockAnalysis",
+                },
+            ]
+        },
+    )
+    assert parsed["status"] == "ok"
+    assert parsed["provider_result_count"] == 2
+    assert [row["url"] for row in parsed["entries"]] == [
+        "https://www.cnfin.com/announ/detail/index.html?id=123",
+        "https://stockanalysis.com/quote/sha/600309/company/",
+    ]
+
+
+def test_synthesize_dynamic_query_plans_extracts_company_ticker_and_question_from_iqs_prompt(
+    tmp_path, monkeypatch
+):
+    from src.utils.quick_scan_external_read import synthesize_dynamic_query_plans
+
+    doc = document()
+    doc["execution_plan"] = None
+    p = policy(tmp_path, monkeypatch, doc)
+    item = {
+        "work_item_id": "WORK_1",
+        "entity_id": "ENT_006748fe-734c-4c2c-a6eb-8cd0ec8665f8",
+        "question_id": "DUPONT_01",
+        "identity_snapshot_sha256": "a" * 64,
+        "created_at": 1797536932.0,
+    }
+    obs_doc = {
+        "questions": {
+            "DUPONT_01": {
+                "metadata": {"information_cutoff": "2026-12-17", "field_id": "score.dupont_01"},
+                "subject_binding": {
+                    "question_contract": {
+                        "prompt": (
+                            '[DUPONT_01] 对象与口径={"company": "万华化学集团股份有限公司", '
+                            '"ticker": "600309", "exchange": "SSE", "as_of": "2026-12-17"}\n'
+                            "杜邦总览：公司的ROE水平、来源与可持续性如何？\n"
+                            "证据关注：同口径净利润与平均权益"
+                        )
+                    }
+                },
+            }
+        }
+    }
+    plans, as_of, mode = synthesize_dynamic_query_plans(
+        store=Mock(now=lambda: 1797536932.0),
+        item=item,
+        policy=p,
+        question_manifest_sha256="b" * 64,
+        observation_context=obs_doc,
+    )
+    assert as_of == "2026-12-17"
+    assert mode == "external_context_only"
+    assert len(plans) == 1
+    query = plans[0]["query"]
+    assert "万华化学集团股份有限公司" in query
+    assert "600309" in query
+    assert "ROE水平、来源与可持续性" in query
+    assert "ENT_006748fe" not in query
+    assert "对象与口径" not in query
+
+
 @pytest.mark.parametrize(
     "payload,status",
     [({"results": []}, "empty"), ({}, "parse_failure"), ({"error": {"code": 1}}, "business_error")],
