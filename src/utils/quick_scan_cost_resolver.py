@@ -83,6 +83,29 @@ def _coefficient(value: Decimal) -> tuple[int, int]:
     return int("".join(str(digit) for digit in parts.digits)), int(parts.exponent)
 
 
+_CONFIRMED_REFUSAL_429_CODES = frozenset(
+    {
+        "insufficient_quota",
+        "quota_exceeded",
+        "billing_hard_limit_reached",
+        "account_quota_exceeded",
+        "insufficient_funds",
+        "rate_limit_exceeded",
+        "too_many_requests",
+        "rate_limited",
+    }
+)
+
+
+def _is_confirmed_pre_inference_refusal(receipt: Dict[str, Any]) -> bool:
+    status = receipt.get("http_status_code")
+    if status in (401, 402, 403, 404):
+        return True
+    if status == 429 and receipt.get("provider_error_code") in _CONFIRMED_REFUSAL_429_CODES:
+        return True
+    return False
+
+
 class QuickScanCostResolver:
     """Callable cost resolver used by the durable Q09 transport gate."""
 
@@ -176,7 +199,11 @@ class QuickScanCostResolver:
         ):
             return None
         provider = receipt.get("provider")
+        usage = receipt.get("usage")
+        is_confirmed_refusal = _is_confirmed_pre_inference_refusal(receipt) and usage is None
         model = receipt.get("actual_model")
+        if not isinstance(model, str) and is_confirmed_refusal:
+            model = receipt.get("requested_model")
         if not isinstance(provider, str) or not isinstance(model, str):
             return None
         card = next(
@@ -190,8 +217,15 @@ class QuickScanCostResolver:
             ),
             None,
         )
-        usage = receipt.get("usage")
-        if card is None or not isinstance(usage, dict):
+        if card is None:
+            return None
+        if is_confirmed_refusal:
+            return {
+                "actual_cost": Decimal("0"),
+                "pricing_ref": self.pricing_ref,
+                "source_ref": card["source_ref"],
+            }
+        if not isinstance(usage, dict):
             return None
         if usage.get("schema") != "quick-scan-usage-v1" or set(usage) != {
             "schema",

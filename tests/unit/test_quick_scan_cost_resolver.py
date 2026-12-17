@@ -345,3 +345,57 @@ def test_rate_card_rejects_decimal_exponents_outside_exact_arithmetic_bound(tmp_
 
     with pytest.raises(ValueError, match="exact decimal precision limit"):
         QuickScanCostResolver(path, _policy())
+
+
+@pytest.mark.parametrize(
+    ("http_status_code", "provider_error_code"),
+    [
+        (429, "quota_exceeded"),
+        (429, "rate_limit_exceeded"),
+        (402, None),
+        (401, None),
+        (403, None),
+        (404, None),
+    ],
+)
+def test_cost_resolver_settles_confirmed_pre_inference_refusal_at_zero(
+    tmp_path, http_status_code, provider_error_code
+):
+    path = tmp_path / "quick_scan_rate_cards.json"
+    _write_cards(path, [_card()])
+    resolver = QuickScanCostResolver(path, _policy())
+
+    result = resolver(
+        {
+            "provider": "openai",
+            "requested_model": "fixture-model",
+            "http_status_code": http_status_code,
+            "provider_error_code": provider_error_code,
+        }
+    )
+
+    assert result == {
+        "actual_cost": Decimal("0"),
+        "pricing_ref": "fixture-rates-v1",
+        "source_ref": "https://provider.example/pricing#fixture",
+    }
+
+
+def test_cost_resolver_keeps_unrecognized_429_and_5xx_unpriced(tmp_path):
+    path = tmp_path / "quick_scan_rate_cards.json"
+    _write_cards(path, [_card()])
+    resolver = QuickScanCostResolver(path, _policy())
+
+    assert resolver({"provider": "openai", "requested_model": "fixture-model", "http_status_code": 429}) is None
+    assert (
+        resolver(
+            {
+                "provider": "openai",
+                "requested_model": "fixture-model",
+                "http_status_code": 429,
+                "provider_error_code": "unrelated_error",
+            }
+        )
+        is None
+    )
+    assert resolver({"provider": "openai", "requested_model": "fixture-model", "http_status_code": 500}) is None
