@@ -29,6 +29,7 @@ from src.storage.budget_journal import (
     reserve_attempt,
 )
 from src.storage.prepaid_quota_repo import configure_entitlements
+from src.storage.work_item_repo import append_work_event
 from src.storage.work_schema_migrations import SchemaValidator
 
 
@@ -432,7 +433,7 @@ class BudgetLedgerRepository:
             uncertain_cutoff = now - float(stale_uncertain_seconds)
             in_flight_cutoff = now - float(stale_in_flight_seconds)
             rows = connection.execute(
-                "SELECT b.budget_attempt_id, b.policy_id, b.route_id, b.quota_group, b.status, "
+                "SELECT b.budget_attempt_id, b.work_attempt_id, b.policy_id, b.route_id, b.quota_group, b.status, "
                 "b.reserved_cost_micros, b.created_at, b.send_intent_at, b.completed_at "
                 "FROM quick_scan_budget_attempt b "
                 "WHERE b.in_flight=1 "
@@ -447,6 +448,7 @@ class BudgetLedgerRepository:
             reconciled: list[dict] = []
             for row in rows:
                 attempt_id = row["budget_attempt_id"]
+                work_attempt_id = row["work_attempt_id"]
                 route_id = row["route_id"]
                 prior_status = row["status"]
                 ref_ts = (
@@ -481,6 +483,37 @@ class BudgetLedgerRepository:
                     "(budget_attempt_id,terminal_outcome,settled_at) VALUES (?,?,?)",
                     (attempt_id, "confirmed_failure", now),
                 )
+                work_item_reset = False
+                if work_attempt_id is not None:
+                    linked = connection.execute(
+                        "SELECT w.work_item_id, w.lease_epoch FROM work_item w "
+                        "WHERE w.status='uncertain' AND w.uncertain_attempt_id=?",
+                        (work_attempt_id,),
+                    ).fetchone()
+                    if linked is not None:
+                        connection.execute(
+                            "UPDATE attempt SET phase='confirmed_failure',"
+                            "completed_at=COALESCE(completed_at,?) "
+                            "WHERE attempt_id=? AND phase IN ('uncertain','send_intent')",
+                            (now, work_attempt_id),
+                        )
+                        connection.execute(
+                            "UPDATE work_item SET status='pending',uncertain_attempt_id=NULL,"
+                            "lease_token=NULL,lease_expires_at=NULL,updated_at=? "
+                            "WHERE work_item_id=? AND status='uncertain' AND uncertain_attempt_id=?",
+                            (now, linked["work_item_id"], work_attempt_id),
+                        )
+                        append_work_event(
+                            connection,
+                            linked["work_item_id"],
+                            "auto_reconcile_stale_timeout",
+                            linked["lease_epoch"],
+                            now,
+                            attempt_id=work_attempt_id,
+                            old="uncertain",
+                            new="pending",
+                        )
+                        work_item_reset = True
                 reconciled.append(
                     {
                         "budget_attempt_id": attempt_id,
@@ -492,6 +525,7 @@ class BudgetLedgerRepository:
                         "actual_cost_micros": actual_micros,
                         "age_seconds": round(age_seconds, 1),
                         "cost_source_ref": source_ref,
+                        "work_item_reset": work_item_reset,
                     }
                 )
             return reconciled

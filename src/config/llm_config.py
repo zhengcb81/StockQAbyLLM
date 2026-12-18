@@ -302,7 +302,7 @@ class LLMConfig:
             version_projection, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         )
         digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
-        return {
+        result = {
             "configured": True,
             "policy_id": policy["policy_id"],
             "policy_version": f"{policy['policy_id']}@{digest}",
@@ -330,6 +330,9 @@ class LLMConfig:
                 "max_attempts_per_dispatch_round", 2
             ),
         }
+        if policy.get("fallback", {}).get("on_timeout") == "fallback_next":
+            result["on_timeout"] = "fallback_next"
+        return result
 
     def save_quick_scan_model_policy(self, policy: Dict[str, Any]) -> Dict[str, Any]:
         """Atomically save a validated policy for the next run.
@@ -572,13 +575,17 @@ class LLMConfig:
                 "on_invalid_request": "stop_without_fallback",
                 "on_malformed_response": "bounded_retry_then_next",
                 "on_missing_capability": "skip_before_dispatch",
-                "on_timeout": "reconcile_receipt_before_retry",
                 "on_low_score": "accept",
                 "on_unknown_answer": "accept_with_gap",
                 "on_fallback_success": "stop_dispatch_keep_primary_health",
             }.items():
                 if key in fallback:
                     const(fallback[key], expected, f"fallback.{key}")
+            if "on_timeout" in fallback and fallback["on_timeout"] not in {
+                "reconcile_receipt_before_retry",
+                "fallback_next",
+            }:
+                raise ValueError("fallback.on_timeout必须是reconcile_receipt_before_retry或fallback_next")
             if "max_attempts_per_dispatch_round" in fallback:
                 integer(
                     fallback["max_attempts_per_dispatch_round"],

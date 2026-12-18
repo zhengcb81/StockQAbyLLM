@@ -222,6 +222,7 @@ def build_company_provider_plan(
                 "effective_mode": lambda: dependencies.read_effective_mode(config.config_file),
             }
         ),
+        **({"fallback_on_timeout": True} if policy.get("on_timeout") == "fallback_next" else {}),
     )
     return CompanyProviderPlan(
         provider=provider,

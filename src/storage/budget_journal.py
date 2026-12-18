@@ -263,8 +263,8 @@ def budget_totals(connection: SQLiteReadConnection, policy_id: str) -> sqlite3.R
     return row
 
 
-STALE_UNCERTAIN_SLOT_SECONDS = 300.0
-STALE_IN_FLIGHT_SLOT_SECONDS = 600.0
+STALE_UNCERTAIN_SLOT_SECONDS = 30.0
+STALE_IN_FLIGHT_SLOT_SECONDS = 360.0
 
 
 def active_capacity(
@@ -372,12 +372,23 @@ def reserve_attempt(
         extra_risk_hold = checks.risk_hold(connection, policy_id)
     except ValueError as error:
         raise BudgetAdmissionError(str(error)) from error
+    route_contracts = (
+        json.loads(current["route_contracts_json"])
+        if current["route_contracts_json"] is not None
+        else normalized_policy.get("route_contracts", {})
+    )
+    route_contract = route_contracts.get(route_id) or {}
+    external_cap = route_contract.get("external_request_cap_micros")
+    if isinstance(external_cap, int) and not isinstance(external_cap, bool) and external_cap > 0:
+        attempt_reserve_micros = min(int(current["max_cost_per_attempt_micros"]), external_cap)
+    else:
+        attempt_reserve_micros = int(current["max_cost_per_attempt_micros"])
     totals = budget_totals(connection, policy_id)
     if (
         totals["spent"]
         + totals["reserved"]
         + extra_risk_hold
-        + current["max_cost_per_attempt_micros"]
+        + attempt_reserve_micros
         > current["max_cost_micros"]
     ):
         raise BudgetAdmissionError.for_rule("budget_cost_limit")
@@ -397,7 +408,7 @@ def reserve_attempt(
             now=now,
             currency=current["currency"],
         )
-        if daily_spent + current["max_cost_per_attempt_micros"] > effective_daily_cap:
+        if daily_spent + attempt_reserve_micros > effective_daily_cap:
             raise BudgetAdmissionError.for_rule("daily_budget_exhausted")
 
     # Retain actual in-flight capacity. A sealed stopped process may release its slot.
@@ -428,7 +439,7 @@ def reserve_attempt(
             current["currency"],
             current["pricing_basis"],
             current["pricing_ref"],
-            current["max_cost_per_attempt_micros"],
+            attempt_reserve_micros,
             now,
             now,
         ),

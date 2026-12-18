@@ -650,27 +650,27 @@ def test_search_clients_settle_and_persist_the_same_durable_budget_ledger(
 
 
 def test_stale_uncertain_and_orphaned_in_flight_slots_expire_past_ttl(tmp_path):
-    """Timed-out outcome_uncertain (>300s) and crashed in_flight (>600s) rows do not permanently deadlock capacity."""
+    """Timed-out outcome_uncertain (>30s) and crashed in_flight (>360s) rows do not permanently deadlock capacity."""
     clock_now = [1_800_000_000.0]
     store = QuickScanWorkStore(tmp_path / "stale_slots.sqlite", clock=lambda: clock_now[0])
     policy = _policy(max_cost=100, max_cost_per_attempt=1)
     # Limit route-a1 to 1 slot, group A to 2, global to 3.
     _reserve(store, policy, "DISPATCH_uncertain_1", route_id="route-a1")
     store.record_budget_outcome("DISPATCH_uncertain_1", outcome="unknown", http_status_code=None)
-    # Immediately after timeout (<300s), route-a1 slot is still held.
+    # Immediately after timeout (<30s), route-a1 slot is still held.
     assert store.count_route_in_flight_budget_attempts(policy["policy_id"], "route-a1") == 1
     with pytest.raises(BudgetAdmissionError, match="dispatch_route_capacity_full"):
         _reserve(store, policy, "DISPATCH_too_early", route_id="route-a1")
 
-    # After 301s past completion, the stale outcome_uncertain slot expires for capacity.
-    clock_now[0] += 301.0
+    # After 31s past completion, the stale outcome_uncertain slot expires for capacity.
+    clock_now[0] += 31.0
     assert store.count_route_in_flight_budget_attempts(policy["policy_id"], "route-a1") == 0
     _reserve(store, policy, "DISPATCH_after_ttl", route_id="route-a1")
     assert store.count_route_in_flight_budget_attempts(policy["policy_id"], "route-a1") == 1
 
     # Simulate crashed worker leaving DISPATCH_after_ttl in_flight with no outcome.
-    # At +599s still counted; at +601s expired.
-    clock_now[0] += 599.0
+    # At +359s still counted; at +361s expired.
+    clock_now[0] += 359.0
     assert store.count_route_in_flight_budget_attempts(policy["policy_id"], "route-a1") == 1
     clock_now[0] += 2.0
     assert store.count_route_in_flight_budget_attempts(policy["policy_id"], "route-a1") == 0
@@ -690,35 +690,62 @@ def test_reconcile_stale_in_flight_attempts_settles_dead_rows_and_frees_daily_bu
     store.record_budget_outcome("DISPATCH_u1", outcome="unknown", http_status_code=None)
     # 2) Crashed in_flight on route-a2 (search -> $0.001)
     _reserve(store, policy, "DISPATCH_c1", route_id="route-a2")
+    # 3) Work-item-backed uncertain attempt on route-b1 (must also reset work_item -> pending)
+    work_id, lease, attempt = _new_work(store, "stale_work")
+    store.mark_send_intent(
+        work_id,
+        lease,
+        attempt["attempt_id"],
+        budget_policy=policy,
+        budget_route={
+            "route_id": "route-b1",
+            "provider": "provider-b1",
+            "model_requested": "fixture-b1",
+            "quota_group": "B",
+        },
+    )
+    store.record_attempt_outcome(work_id, lease, attempt["attempt_id"], outcome="unknown")
 
-    # Advance 601s, then add a fresh in_flight attempt on route-b1 (must NOT be reconciled).
-    clock_now[0] += 601.0
+    # Advance 361s, then add a fresh in_flight attempt on route-b1 (must NOT be reconciled).
+    clock_now[0] += 361.0
     _reserve(store, policy, "DISPATCH_fresh", route_id="route-b1")
 
     before_spend = read_daily_utc_spend_micros(db_path, now_epoch=clock_now[0])
-    assert before_spend == 750_000  # 3 * $0.25 reserved
+    assert before_spend == 1_000_000  # 4 * $0.25 reserved
 
     reconciled = store.reconcile_stale_in_flight_attempts(
         cost_by_route_usd={"route-a1": 0.0, "route-a2": 0.001},
         default_cost_usd=0.0,
     )
-    assert [r["budget_attempt_id"] for r in reconciled] == ["DISPATCH_u1", "DISPATCH_c1"]
+    assert [r["budget_attempt_id"] for r in reconciled] == [
+        "DISPATCH_u1",
+        "DISPATCH_c1",
+        attempt["attempt_id"],
+    ]
     assert reconciled[0]["actual_cost_micros"] == 0
     assert reconciled[1]["actual_cost_micros"] == 1000
+    assert reconciled[2]["work_item_reset"] is True
 
-    # Phantom $0.50 released -> only $0.001 settled + $0.25 fresh reserved remains!
+    # Phantom $0.75 released -> only $0.001 settled + $0.25 fresh reserved remains!
     after_spend = read_daily_utc_spend_micros(db_path, now_epoch=clock_now[0])
     assert after_spend == 251_000
 
-    # Immutable terminal records written for both reconciled rows; fresh row untouched.
+    # Immutable terminal records written for all 3 reconciled rows; work_item back to pending!
     with closing(store._connect()) as conn:
         terminals = conn.execute(
             "SELECT budget_attempt_id, terminal_outcome FROM quick_scan_budget_terminal ORDER BY budget_attempt_id"
         ).fetchall()
-        assert [(r["budget_attempt_id"], r["terminal_outcome"]) for r in terminals] == [
-            ("DISPATCH_c1", "confirmed_failure"),
-            ("DISPATCH_u1", "confirmed_failure"),
-        ]
+        assert [(r["budget_attempt_id"], r["terminal_outcome"]) for r in terminals] == sorted(
+            [
+                ("DISPATCH_c1", "confirmed_failure"),
+                ("DISPATCH_u1", "confirmed_failure"),
+                (attempt["attempt_id"], "confirmed_failure"),
+            ]
+        )
+        item = conn.execute(
+            "SELECT status, uncertain_attempt_id FROM work_item WHERE work_item_id=?", (work_id,)
+        ).fetchone()
+        assert (item["status"], item["uncertain_attempt_id"]) == ("pending", None)
         fresh = conn.execute(
             "SELECT status, in_flight FROM quick_scan_budget_attempt WHERE budget_attempt_id='DISPATCH_fresh'"
         ).fetchone()
@@ -726,3 +753,52 @@ def test_reconcile_stale_in_flight_attempts_settles_dead_rows_and_frees_daily_bu
 
     # Idempotent second call reconciles nothing.
     assert store.reconcile_stale_in_flight_attempts() == []
+
+
+def test_fallback_on_timeout_policy_and_cascade_classification():
+    """on_timeout='fallback_next' passes validation and classifies outcome_uncertain for next-route fallback."""
+    from src.config.llm_config import LLMConfig
+    from src.utils.llm_integration import OrderedSearchProviderCascade, SearchResult
+
+    timeout_res = SearchResult(
+        title="timeout",
+        snippet="provider request timed out",
+        source="error",
+        status="error",
+        metadata={"failure_type": "outcome_uncertain", "attempts": [{"http_status_code": None}]},
+    )
+    assert OrderedSearchProviderCascade._fallback_failure_category(timeout_res) is None
+    assert (
+        OrderedSearchProviderCascade._fallback_failure_category(
+            timeout_res, fallback_on_timeout=True
+        )
+        == "provider_timeout"
+    )
+    # Validate config accepts on_timeout='fallback_next'
+    sample = {
+        "schema_version": "2.0.0",
+        "configured": True,
+        "execution_owner": "StockQAbyLLM",
+        "policy_id": "pol-timeout-fb",
+        "budget": {
+            "currency": "USD",
+            "max_cost": 10,
+            "max_requests": 100,
+            "max_cost_per_attempt": 0.05,
+        },
+        "cost_policy": {"pricing_basis": "user_cap"},
+        "dispatch": {"max_in_flight_total": 2},
+        "quota_groups": [{"id": "g1", "max_in_flight": 2, "unknown_reset_cooldown_seconds": 60}],
+        "models": [
+            {
+                "id": "r1",
+                "enabled": True,
+                "provider_config_ref": "glm",
+                "model": "glm-5.4",
+                "quota_group": "g1",
+                "max_in_flight": 2,
+            }
+        ],
+        "fallback": {"on_timeout": "fallback_next"},
+    }
+    LLMConfig.validate_quick_scan_model_policy(sample)

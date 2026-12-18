@@ -730,7 +730,7 @@ class OrderedSearchProviderCascade(SearchProvider):
 
     MAX_INLINE_RETRY_AFTER_SECONDS = 2.0
     DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 60.0
-    PREFERRED_CAPACITY_WAIT_SECONDS = 30.0
+    PREFERRED_CAPACITY_WAIT_SECONDS = 150.0
     PREFERRED_CAPACITY_POLL_SECONDS = 0.05
 
     def __init__(
@@ -744,6 +744,7 @@ class OrderedSearchProviderCascade(SearchProvider):
         health_store: Optional[QuickScanProviderHealth] = None,
         quota_groups: Optional[Sequence[Dict[str, Any]]] = None,
         policy_source: Optional[Dict[str, Any]] = None,
+        fallback_on_timeout: bool = False,
     ) -> None:
         if policy_source is not None:
             self._validate_policy_source(policy_source)
@@ -758,6 +759,7 @@ class OrderedSearchProviderCascade(SearchProvider):
             self.routes = tuple(copy.deepcopy(route) for route in routes)
         self.policy_version = policy_version
         self.max_attempts = max_attempts_per_dispatch_round
+        self.fallback_on_timeout = bool(fallback_on_timeout)
         self.require_search = require_search
         self.health_store = health_store
         self.quota_groups = {group["id"]: dict(group) for group in (quota_groups or [])}
@@ -1477,7 +1479,9 @@ class OrderedSearchProviderCascade(SearchProvider):
                             )
                     route_trace[-1]["transport_attempt_count"] = len(transport_attempts) or 1
 
-                failure_category = self._fallback_failure_category(first)
+                failure_category = self._fallback_failure_category(
+                    first, fallback_on_timeout=self.fallback_on_timeout
+                )
                 if (
                     failure_category is None
                     and self.require_search
@@ -1679,12 +1683,14 @@ class OrderedSearchProviderCascade(SearchProvider):
         return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
     @staticmethod
-    def _fallback_failure_category(result: SearchResult) -> Optional[str]:
-        """Classify only explicit final HTTP failures; never infer from answer quality."""
+    def _fallback_failure_category(
+        result: SearchResult, *, fallback_on_timeout: bool = False
+    ) -> Optional[str]:
+        """Classify explicit final HTTP failures (and optional timeouts when configured)."""
         if result.status != "error" and result.metadata.get("failure_type") != "budget_deferred":
             return None
         if result.metadata.get("failure_type") == "outcome_uncertain":
-            return None
+            return "provider_timeout" if fallback_on_timeout else None
         attempts = result.metadata.get("attempts", [])
         if not isinstance(attempts, list) or not attempts:
             return None
