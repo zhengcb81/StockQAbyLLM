@@ -16,7 +16,10 @@ from src.interfaces.quick_scan_work_values import (
 from src.interfaces.sqlite_reader import SQLiteReadConnection
 from src.storage.attempt_repo import persist_response
 from src.storage.budget_journal import (
+    STALE_IN_FLIGHT_SLOT_SECONDS,
+    STALE_UNCERTAIN_SLOT_SECONDS,
     ReservationChecks,
+    active_capacity,
     budget_totals,
     current_budget_route,
     daily_utc_spend_micros as daily_utc_spend_micros,
@@ -372,6 +375,127 @@ class BudgetLedgerRepository:
             ).fetchone()
         return row is not None
 
+    def reconcile_stale_in_flight_attempts(
+        self,
+        *,
+        policy_id: Optional[str] = None,
+        stale_uncertain_seconds: float = STALE_UNCERTAIN_SLOT_SECONDS,
+        stale_in_flight_seconds: float = STALE_IN_FLIGHT_SLOT_SECONDS,
+        cost_by_route_usd: Optional[dict[str, float]] = None,
+        default_cost_usd: float = 0.0,
+        cost_source_prefix: str = "auto_reconcile_stale_timeout",
+    ) -> list[dict]:
+        """Settle timed-out outcome_uncertain or orphaned in_flight attempts past their TTL.
+
+        Frees permanently dead concurrency slots and phantom per-attempt reservations while
+        preserving full audit trails in ``quick_scan_budget_terminal``. Never modifies rows
+        that carry an explicit research seal or observed prepaid quota proof.
+        """
+        if policy_id is not None:
+            _safe(policy_id, "policy_id")
+        if (
+            isinstance(stale_uncertain_seconds, bool)
+            or not isinstance(stale_uncertain_seconds, (int, float))
+            or stale_uncertain_seconds < 0
+        ):
+            raise ValueError("stale_uncertain_seconds must be non-negative")
+        if (
+            isinstance(stale_in_flight_seconds, bool)
+            or not isinstance(stale_in_flight_seconds, (int, float))
+            or stale_in_flight_seconds < 0
+        ):
+            raise ValueError("stale_in_flight_seconds must be non-negative")
+        prefix = _safe_text(cost_source_prefix, "cost_source_prefix", maximum=180)
+        route_costs = dict(cost_by_route_usd or {})
+        default_micros = cost_to_micros(default_cost_usd, "default_cost_usd", allow_zero=True)
+
+        with self.__transaction() as connection:
+            now = self.__now()
+            tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' "
+                    "AND name IN ('quick_scan_uncertain_seal','quick_scan_quota_proof')"
+                ).fetchall()
+            }
+            exclusions = [
+                "b.budget_attempt_id NOT IN (SELECT budget_attempt_id FROM quick_scan_budget_terminal)"
+            ]
+            if "quick_scan_uncertain_seal" in tables:
+                exclusions.append(
+                    "b.budget_attempt_id NOT IN (SELECT budget_attempt_id FROM quick_scan_uncertain_seal)"
+                )
+            if "quick_scan_quota_proof" in tables:
+                exclusions.append(
+                    "b.budget_attempt_id NOT IN (SELECT budget_attempt_id FROM quick_scan_quota_proof)"
+                )
+            uncertain_cutoff = now - float(stale_uncertain_seconds)
+            in_flight_cutoff = now - float(stale_in_flight_seconds)
+            rows = connection.execute(
+                "SELECT b.budget_attempt_id, b.policy_id, b.route_id, b.quota_group, b.status, "
+                "b.reserved_cost_micros, b.created_at, b.send_intent_at, b.completed_at "
+                "FROM quick_scan_budget_attempt b "
+                "WHERE b.in_flight=1 "
+                "AND (? IS NULL OR b.policy_id=?) "
+                f"AND {' AND '.join(exclusions)} "  # nosec B608 - constant native predicates only
+                "AND ("
+                "(b.status='outcome_uncertain' AND COALESCE(b.completed_at, b.send_intent_at, b.created_at) <= ?) "
+                "OR (b.status='in_flight' AND COALESCE(b.send_intent_at, b.created_at) <= ?)"
+                ") ORDER BY b.created_at ASC",
+                (policy_id, policy_id, uncertain_cutoff, in_flight_cutoff),
+            ).fetchall()
+            reconciled: list[dict] = []
+            for row in rows:
+                attempt_id = row["budget_attempt_id"]
+                route_id = row["route_id"]
+                prior_status = row["status"]
+                ref_ts = (
+                    row["completed_at"]
+                    if prior_status == "outcome_uncertain" and row["completed_at"] is not None
+                    else (row["send_intent_at"] or row["created_at"])
+                )
+                age_seconds = max(0.0, now - float(ref_ts))
+                if route_id in route_costs:
+                    actual_micros = cost_to_micros(
+                        route_costs[route_id], "route_cost_usd", allow_zero=True
+                    )
+                else:
+                    actual_micros = default_micros
+                source_ref = _safe_text(
+                    f"{prefix}:{prior_status}:age_{int(age_seconds)}s",
+                    "cost_source_ref",
+                    maximum=300,
+                )
+                changed = connection.execute(
+                    "UPDATE quick_scan_budget_attempt SET status='settled',actual_cost_micros=?,"
+                    "request_counted=1,in_flight=0,cost_source_ref=?,"
+                    "completed_at=COALESCE(completed_at,?),reconciled_at=? "
+                    "WHERE budget_attempt_id=? AND status IN ('in_flight','outcome_uncertain') "
+                    "AND in_flight=1",
+                    (actual_micros, source_ref, now, now, attempt_id),
+                )
+                if changed.rowcount != 1:
+                    continue
+                connection.execute(
+                    "INSERT INTO quick_scan_budget_terminal "
+                    "(budget_attempt_id,terminal_outcome,settled_at) VALUES (?,?,?)",
+                    (attempt_id, "confirmed_failure", now),
+                )
+                reconciled.append(
+                    {
+                        "budget_attempt_id": attempt_id,
+                        "policy_id": row["policy_id"],
+                        "route_id": route_id,
+                        "quota_group": row["quota_group"],
+                        "prior_status": prior_status,
+                        "released_reserved_micros": int(row["reserved_cost_micros"]),
+                        "actual_cost_micros": actual_micros,
+                        "age_seconds": round(age_seconds, 1),
+                        "cost_source_ref": source_ref,
+                    }
+                )
+            return reconciled
+
     def count_route_in_flight_budget_attempts(self, policy_id: str, route_id: str) -> int:
         """Count active reservations for one route without exposing ledger SQL."""
         _safe(policy_id, "policy_id")
@@ -386,9 +510,19 @@ class BudgetLedgerRepository:
                 is None
             ):
                 raise KeyError("unknown budget policy")
-            row = connection.execute(
-                "SELECT COUNT(*) FROM quick_scan_budget_attempt "
-                "WHERE policy_id=? AND route_id=? AND in_flight=1",
-                (policy_id, route_id),
-            ).fetchone()
-            return int(row[0] or 0)
+            has_seals = (
+                connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' "
+                    "AND name='quick_scan_uncertain_seal'"
+                ).fetchone()
+                is not None
+            )
+            _, _, route_active = active_capacity(
+                connection,
+                policy_id,
+                "",
+                route_id,
+                supports_seals=has_seals,
+                now=self.__now(),
+            )
+            return int(route_active or 0)

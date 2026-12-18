@@ -263,6 +263,10 @@ def budget_totals(connection: SQLiteReadConnection, policy_id: str) -> sqlite3.R
     return row
 
 
+STALE_UNCERTAIN_SLOT_SECONDS = 300.0
+STALE_IN_FLIGHT_SLOT_SECONDS = 600.0
+
+
 def active_capacity(
     connection: SQLiteReadConnection,
     policy_id: str,
@@ -270,14 +274,31 @@ def active_capacity(
     route_id: str,
     *,
     supports_seals: bool = True,
+    now: Optional[float] = None,
+    stale_uncertain_seconds: float = STALE_UNCERTAIN_SLOT_SECONDS,
+    stale_in_flight_seconds: float = STALE_IN_FLIGHT_SLOT_SECONDS,
 ) -> tuple[int, int, int]:
-    """Read occupied slots after applying original stopped-process and task receipts."""
-    exclusion = STOPPED_ATTEMPT_PREDICATE if supports_seals else "0"
+    """Read occupied slots after applying stopped-process receipts and stale-slot expiry."""
+    exclusions: list[str] = []
+    params: list[object] = [quota_group, route_id, policy_id]
+    if supports_seals:
+        exclusions.append(STOPPED_ATTEMPT_PREDICATE)
+    if now is not None and stale_uncertain_seconds > 0:
+        exclusions.append(
+            "(status='outcome_uncertain' AND COALESCE(completed_at, send_intent_at, created_at) <= ?)"
+        )
+        params.append(now - stale_uncertain_seconds)
+    if now is not None and stale_in_flight_seconds > 0:
+        exclusions.append(
+            "(status='in_flight' AND COALESCE(send_intent_at, created_at) <= ?)"
+        )
+        params.append(now - stale_in_flight_seconds)
+    exclusion_sql = " OR ".join(exclusions) if exclusions else "0"
     row = connection.execute(
         "SELECT COUNT(*),COALESCE(SUM(quota_group=?),0),COALESCE(SUM(route_id=?),0) "
         "FROM quick_scan_budget_attempt WHERE policy_id=? AND in_flight=1 "
-        f"AND NOT ({exclusion})",  # nosec B608 - constant native predicates only
-        (quota_group, route_id, policy_id),
+        f"AND NOT ({exclusion_sql})",  # nosec B608 - constant native predicates only
+        tuple(params),
     ).fetchone()
     return row[0], row[1], row[2]
 
@@ -327,7 +348,7 @@ def reserve_attempt(
         raise BudgetAdmissionError.for_rule("research_continuation_cannot_bind_owner_work")
     bind_dispatch_task(connection, policy_id, task)
     in_flight, group_active, route_active = active_capacity(
-        connection, policy_id, quota_group, route_id
+        connection, policy_id, quota_group, route_id, now=now
     )
     try:
         owner_projection = checks.owner_exposure(

@@ -647,3 +647,82 @@ def test_search_clients_settle_and_persist_the_same_durable_budget_ledger(
     saved = store.get_research_visible_output(attempt_id)
     assert saved["request_payload_sha256"] == digest
     assert saved["visible_output"]["content"] == "fixture"
+
+
+def test_stale_uncertain_and_orphaned_in_flight_slots_expire_past_ttl(tmp_path):
+    """Timed-out outcome_uncertain (>300s) and crashed in_flight (>600s) rows do not permanently deadlock capacity."""
+    clock_now = [1_800_000_000.0]
+    store = QuickScanWorkStore(tmp_path / "stale_slots.sqlite", clock=lambda: clock_now[0])
+    policy = _policy(max_cost=100, max_cost_per_attempt=1)
+    # Limit route-a1 to 1 slot, group A to 2, global to 3.
+    _reserve(store, policy, "DISPATCH_uncertain_1", route_id="route-a1")
+    store.record_budget_outcome("DISPATCH_uncertain_1", outcome="unknown", http_status_code=None)
+    # Immediately after timeout (<300s), route-a1 slot is still held.
+    assert store.count_route_in_flight_budget_attempts(policy["policy_id"], "route-a1") == 1
+    with pytest.raises(BudgetAdmissionError, match="dispatch_route_capacity_full"):
+        _reserve(store, policy, "DISPATCH_too_early", route_id="route-a1")
+
+    # After 301s past completion, the stale outcome_uncertain slot expires for capacity.
+    clock_now[0] += 301.0
+    assert store.count_route_in_flight_budget_attempts(policy["policy_id"], "route-a1") == 0
+    _reserve(store, policy, "DISPATCH_after_ttl", route_id="route-a1")
+    assert store.count_route_in_flight_budget_attempts(policy["policy_id"], "route-a1") == 1
+
+    # Simulate crashed worker leaving DISPATCH_after_ttl in_flight with no outcome.
+    # At +599s still counted; at +601s expired.
+    clock_now[0] += 599.0
+    assert store.count_route_in_flight_budget_attempts(policy["policy_id"], "route-a1") == 1
+    clock_now[0] += 2.0
+    assert store.count_route_in_flight_budget_attempts(policy["policy_id"], "route-a1") == 0
+    _reserve(store, policy, "DISPATCH_after_crash_ttl", route_id="route-a1")
+
+
+def test_reconcile_stale_in_flight_attempts_settles_dead_rows_and_frees_daily_budget(tmp_path):
+    """reconcile_stale_in_flight_attempts settles stale uncertain/crashed rows with audit trail and frees phantom spend."""
+    from src.storage.budget_journal import read_daily_utc_spend_micros
+
+    clock_now = [1_800_000_000.0]
+    db_path = tmp_path / "reconcile_stale.sqlite"
+    store = QuickScanWorkStore(db_path, clock=lambda: clock_now[0])
+    policy = _policy(max_cost=100, max_cost_per_attempt=0.25)
+    # 1) Stale outcome_uncertain on route-a1 (prepaid -> $0)
+    _reserve(store, policy, "DISPATCH_u1", route_id="route-a1")
+    store.record_budget_outcome("DISPATCH_u1", outcome="unknown", http_status_code=None)
+    # 2) Crashed in_flight on route-a2 (search -> $0.001)
+    _reserve(store, policy, "DISPATCH_c1", route_id="route-a2")
+
+    # Advance 601s, then add a fresh in_flight attempt on route-b1 (must NOT be reconciled).
+    clock_now[0] += 601.0
+    _reserve(store, policy, "DISPATCH_fresh", route_id="route-b1")
+
+    before_spend = read_daily_utc_spend_micros(db_path, now_epoch=clock_now[0])
+    assert before_spend == 750_000  # 3 * $0.25 reserved
+
+    reconciled = store.reconcile_stale_in_flight_attempts(
+        cost_by_route_usd={"route-a1": 0.0, "route-a2": 0.001},
+        default_cost_usd=0.0,
+    )
+    assert [r["budget_attempt_id"] for r in reconciled] == ["DISPATCH_u1", "DISPATCH_c1"]
+    assert reconciled[0]["actual_cost_micros"] == 0
+    assert reconciled[1]["actual_cost_micros"] == 1000
+
+    # Phantom $0.50 released -> only $0.001 settled + $0.25 fresh reserved remains!
+    after_spend = read_daily_utc_spend_micros(db_path, now_epoch=clock_now[0])
+    assert after_spend == 251_000
+
+    # Immutable terminal records written for both reconciled rows; fresh row untouched.
+    with closing(store._connect()) as conn:
+        terminals = conn.execute(
+            "SELECT budget_attempt_id, terminal_outcome FROM quick_scan_budget_terminal ORDER BY budget_attempt_id"
+        ).fetchall()
+        assert [(r["budget_attempt_id"], r["terminal_outcome"]) for r in terminals] == [
+            ("DISPATCH_c1", "confirmed_failure"),
+            ("DISPATCH_u1", "confirmed_failure"),
+        ]
+        fresh = conn.execute(
+            "SELECT status, in_flight FROM quick_scan_budget_attempt WHERE budget_attempt_id='DISPATCH_fresh'"
+        ).fetchone()
+        assert (fresh["status"], fresh["in_flight"]) == ("in_flight", 1)
+
+    # Idempotent second call reconciles nothing.
+    assert store.reconcile_stale_in_flight_attempts() == []

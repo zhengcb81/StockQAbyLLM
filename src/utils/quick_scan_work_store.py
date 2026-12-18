@@ -459,6 +459,26 @@ class QuickScanWorkStore(WorkLedgerWriteOwner):
             cost_source_ref=cost_source_ref,
         )
 
+    def reconcile_stale_in_flight_attempts(
+        self,
+        *,
+        policy_id: Optional[str] = None,
+        stale_uncertain_seconds: float = 300.0,
+        stale_in_flight_seconds: float = 600.0,
+        cost_by_route_usd: Optional[dict[str, float]] = None,
+        default_cost_usd: float = 0.0,
+        cost_source_prefix: str = "auto_reconcile_stale_timeout",
+    ) -> list[dict]:
+        """Settle stale timed-out outcome_uncertain or orphaned in_flight attempts past TTL."""
+        return self.__budget.reconcile_stale_in_flight_attempts(
+            policy_id=policy_id,
+            stale_uncertain_seconds=stale_uncertain_seconds,
+            stale_in_flight_seconds=stale_in_flight_seconds,
+            cost_by_route_usd=cost_by_route_usd,
+            default_cost_usd=default_cost_usd,
+            cost_source_prefix=cost_source_prefix,
+        )
+
     def amend_isolated_research_budget(
         self,
         *,
