@@ -802,3 +802,46 @@ def test_fallback_on_timeout_policy_and_cascade_classification():
         "fallback": {"on_timeout": "fallback_next"},
     }
     LLMConfig.validate_quick_scan_model_policy(sample)
+
+
+def test_reconcile_stale_reclaims_expired_work_leases_and_orphaned_uncertain(tmp_path):
+    """reconcile_stale_in_flight_attempts also reclaims expired leased and orphaned uncertain work_items."""
+    clock_now = [1_800_000_000.0]
+    store = QuickScanWorkStore(tmp_path / "stale_work_items.sqlite", clock=lambda: clock_now[0])
+    policy = _policy(max_cost=100, max_cost_per_attempt=0.05)
+    store.configure_quick_scan_budget(policy)
+
+    # 1) Expired leased work_item (no active in_flight budget attempt)
+    w_leased, lease1, _ = _new_work(store, "expired_lease")
+    # 2) Orphaned uncertain work_item whose budget attempt is already settled (in_flight=0)
+    w_unc, lease2, att2 = _new_work(store, "orphaned_unc")
+    store.mark_send_intent(
+        w_unc,
+        lease2,
+        att2["attempt_id"],
+        budget_policy=policy,
+        budget_route={
+            "route_id": "route-a1",
+            "provider": "provider-a1",
+            "model_requested": "fixture-a",
+            "quota_group": "A",
+        },
+    )
+    store.record_attempt_outcome(w_unc, lease2, att2["attempt_id"], outcome="unknown")
+    # Settle budget row independently (leaving work_item stuck in uncertain)
+    store.reconcile_budget_attempt(
+        att2["attempt_id"],
+        resolved_outcome="confirmed_failure",
+        actual_cost=0.0,
+        cost_source_ref="prior-manual-settle",
+    )
+
+    # Advance past lease expiry (default 60s+) and stale_uncertain_seconds (30s)
+    clock_now[0] += 7200.0
+    reconciled = store.reconcile_stale_in_flight_attempts()
+    assert reconciled == []  # budget attempt was already settled
+
+    assert store.get_item(w_leased)["status"] == "pending"
+    assert store.get_item(w_leased)["lease_token"] is None
+    assert store.get_item(w_unc)["status"] == "pending"
+    assert store.get_item(w_unc)["uncertain_attempt_id"] is None

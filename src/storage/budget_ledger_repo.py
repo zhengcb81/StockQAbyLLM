@@ -528,6 +528,81 @@ class BudgetLedgerRepository:
                         "work_item_reset": work_item_reset,
                     }
                 )
+
+            # Also recover stale work_item rows left behind by crashed processes or
+            # already-settled/failed uncertain attempts so delivery and re-dispatch unblock.
+            work_tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' "
+                    "AND name IN ('work_item','attempt','work_event')"
+                ).fetchall()
+            }
+            if {"work_item", "attempt", "work_event"} <= work_tables:
+                expired_leases = connection.execute(
+                    "SELECT w.work_item_id, w.lease_epoch FROM work_item w "
+                    "WHERE w.status='leased' AND w.lease_expires_at IS NOT NULL "
+                    "AND w.lease_expires_at <= ? "
+                    "AND NOT EXISTS ("
+                    "SELECT 1 FROM attempt a JOIN quick_scan_budget_attempt b "
+                    "ON b.work_attempt_id = a.attempt_id "
+                    "WHERE a.work_item_id = w.work_item_id AND b.in_flight = 1"
+                    ")",
+                    (now,),
+                ).fetchall()
+                for item in expired_leases:
+                    changed = connection.execute(
+                        "UPDATE work_item SET status='pending',lease_token=NULL,"
+                        "lease_expires_at=NULL,updated_at=? "
+                        "WHERE work_item_id=? AND status='leased' AND lease_expires_at <= ?",
+                        (now, item["work_item_id"], now),
+                    )
+                    if changed.rowcount == 1:
+                        append_work_event(
+                            connection,
+                            item["work_item_id"],
+                            "auto_reclaim_expired_lease",
+                            item["lease_epoch"],
+                            now,
+                            old="leased",
+                            new="pending",
+                        )
+
+                orphaned_uncertain = connection.execute(
+                    "SELECT w.work_item_id, w.lease_epoch, w.uncertain_attempt_id "
+                    "FROM work_item w "
+                    "WHERE w.status='uncertain' AND w.uncertain_attempt_id IS NOT NULL "
+                    "AND w.updated_at <= ? "
+                    "AND NOT EXISTS ("
+                    "SELECT 1 FROM quick_scan_budget_attempt b "
+                    "WHERE b.work_attempt_id = w.uncertain_attempt_id AND b.in_flight = 1"
+                    ")",
+                    (uncertain_cutoff,),
+                ).fetchall()
+                for item in orphaned_uncertain:
+                    connection.execute(
+                        "UPDATE attempt SET phase='confirmed_failure',"
+                        "completed_at=COALESCE(completed_at,?) "
+                        "WHERE attempt_id=? AND phase IN ('uncertain','send_intent')",
+                        (now, item["uncertain_attempt_id"]),
+                    )
+                    changed = connection.execute(
+                        "UPDATE work_item SET status='pending',uncertain_attempt_id=NULL,"
+                        "lease_token=NULL,lease_expires_at=NULL,updated_at=? "
+                        "WHERE work_item_id=? AND status='uncertain' AND uncertain_attempt_id=?",
+                        (now, item["work_item_id"], item["uncertain_attempt_id"]),
+                    )
+                    if changed.rowcount == 1:
+                        append_work_event(
+                            connection,
+                            item["work_item_id"],
+                            "auto_reconcile_orphaned_uncertain",
+                            item["lease_epoch"],
+                            now,
+                            attempt_id=item["uncertain_attempt_id"],
+                            old="uncertain",
+                            new="pending",
+                        )
             return reconciled
 
     def count_route_in_flight_budget_attempts(self, policy_id: str, route_id: str) -> int:
