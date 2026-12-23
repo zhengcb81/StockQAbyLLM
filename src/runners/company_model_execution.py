@@ -51,11 +51,9 @@ class CompanyModelExecution:
     cost_resolver: Any
     thinking_enabled: Optional[bool]
     max_output_tokens: Optional[int]
-    recovery_only: bool
     approved_session: Optional["QuickScanOwnerRefreshPort"]
     work_lifecycle: Optional[Any]
     quick_scan_policy: Optional[Dict[str, Any]]
-    shared_document: Optional[Dict[str, Any]]
     budget_store: Optional["QuickScanWorkStore"]
     shared_budget_policy: Optional[Dict[str, Any]]
     complete_transport: bool
@@ -82,15 +80,11 @@ def resolve_company_run_coordinates(
             (
                 r
                 for r in (
-                    execution_routes
-                    if request.shared_company_recovery_only
-                    else (
-                        approved_session.execution_routes(quick_scan_policy)
-                        if approved_session is not None
-                        else quick_scan_policy.get("routes", [])
-                    )
+                    approved_session.execution_routes(quick_scan_policy)
+                    if approved_session is not None
+                    else quick_scan_policy.get("routes", [])
                 )
-                if r.get("eligible") or request.shared_company_recovery_only
+                if r.get("eligible")
             ),
             None,
         )
@@ -315,7 +309,6 @@ def prepare_company_model_execution(
     plan,
     approved_session: Optional["QuickScanOwnerRefreshPort"],
     work_lifecycle: Optional[Any],
-    shared_document: Optional[Dict[str, Any]],
     c06_authority: Optional[Dict[str, Any]],
     search_document: Optional[Any],
 ) -> CompanyModelExecution:
@@ -348,11 +341,9 @@ def prepare_company_model_execution(
         cost_resolver=plan.cost_resolver,
         thinking_enabled=request.generation.get("thinking_enabled"),
         max_output_tokens=request.generation.get("max_output_tokens"),
-        recovery_only=request.shared_company_recovery_only,
         approved_session=approved_session,
         work_lifecycle=work_lifecycle,
         quick_scan_policy=plan.policy,
-        shared_document=shared_document,
         budget_store=plan.ledger,
         shared_budget_policy=plan.shared_budget_policy,
         complete_transport=complete_transport,
@@ -363,7 +354,6 @@ def execute_company_model_dispatch(
     execution: CompanyModelExecution,
     *,
     configure_budget_binding: Optional[Callable[..., BudgetBinding]] = None,
-    run_ordered_company_scan: Optional[Callable[..., Any]] = None,
 ) -> "QABatchResult":
     """Run the bound dispatch exactly once and return its batch result."""
     prompt = PromptPolicyContext(complete_standard_transport=bool(execution.complete_transport))
@@ -379,38 +369,8 @@ def execute_company_model_dispatch(
             cost_resolver=execution.cost_resolver,
         )
     base_dispatch = DispatchContext(prompt=prompt, budget=budget)
-
-    if execution.shared_document is None:
-        return execution.engine.process_questions(
-            execution.questions,
-            **execution.processing_options,
-            dispatch_context=base_dispatch,
-        )
-    if (
-        execution.approved_session is None
-        or execution.work_lifecycle is None
-        or execution.quick_scan_policy is None
-        or not execution.quick_scan_policy["configured"]
-    ):
-        raise ValueError("shared_company_original_configured_owner_required")
-    if run_ordered_company_scan is None:
-        raise RuntimeError("ordered company scan dispatcher is not bound")
-    run_ordered_company_scan(
-        execution.work_lifecycle,
-        [
-            (route, provider.client if provider is not None else None)
-            for route, provider in zip(execution.execution_routes, execution.route_providers)
-        ],
-        config=execution.shared_document,
-        questions=execution.questions,
-        cost_resolver=execution.cost_resolver,
-        question_pack_size=execution.processing_options.get("question_pack_size", 1),
-        thinking_enabled=execution.thinking_enabled is not False,
-        max_output_tokens=(
-            execution.max_output_tokens
-            if execution.max_output_tokens is not None
-            else DEFAULT_MAX_OUTPUT_TOKENS
-        ),
-        recovery_only=execution.recovery_only,
+    return execution.engine.process_questions(
+        execution.questions,
+        **execution.processing_options,
+        dispatch_context=base_dispatch,
     )
-    return execution.engine.hydrate_questions(cast(List[Question], execution.questions))

@@ -2,7 +2,7 @@
 
 B-01b proves ``src/core/qa_engine.py`` imports and executes single-question,
 question-pack, hydration, and result-output paths in a fresh subprocess under
-``tools.anti_trick_gate_spec.fixtures.block_imports`` with zero provider,
+``tests.support.fixtures.block_imports`` with zero provider,
 SQLite, or work-store imports.
 
 B-01c proves the six decoupled runner orchestration modules
@@ -55,7 +55,7 @@ from src.utils.quick_scan_work_transport import (
     begin_quick_scan_send,
     configure_budget_binding,
 )
-from tools.anti_trick_gate_spec.fixtures import protocol_double
+from tests.support.fixtures import protocol_double
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -92,7 +92,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-from tools.anti_trick_gate_spec.fixtures import block_imports, protocol_double
+from tests.support.fixtures import block_imports, protocol_double
 
 BLOCKED = (
     "src.providers",
@@ -333,7 +333,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-from tools.anti_trick_gate_spec.fixtures import block_imports, protocol_double
+from tests.support.fixtures import block_imports, protocol_double
 
 BLOCKED = (
     "sqlite3",
@@ -371,7 +371,6 @@ with block_imports(BLOCKED):
     )
     from src.runners.company_recovery_evidence import (
         OriginalExecutionEvidence,
-        recover_original_shared_company_answers,
         select_original_questions,
     )
     from src.runners.company_run_io import (
@@ -534,11 +533,9 @@ with block_imports(BLOCKED):
         cost_resolver=None,
         thinking_enabled=None,
         max_output_tokens=None,
-        recovery_only=False,
         approved_session=None,
         work_lifecycle=None,
         quick_scan_policy=policy_doc,
-        shared_document=None,
         budget_store=budget_store_double,
         shared_budget_policy=None,
         complete_transport=True,
@@ -596,7 +593,6 @@ with block_imports(BLOCKED):
         remaining_work_item_ids=(),
     )
     evidence = OriginalExecutionEvidence(
-        shared_document=None,
         recovery_store=None,
         approved_session=None,
         approved_snapshot=owner_snapshot,
@@ -606,99 +602,6 @@ with block_imports(BLOCKED):
     selected_qs = list(qs)
     select_original_questions(evidence, selected_qs)
     assert [q.question_id for q in selected_qs] == ["Q1"]
-
-    runtime_proj = OwnerRefreshRuntimeProjection(
-        kind="approved",
-        request_protocol="iqs.refresh_request/1.5.0",
-        recovery_only=True,
-        information_cutoff="2026-12-01",
-        observation_context_sha256=None,
-        plan_bindings={"provider": "double-provider", "model": "double-model"},
-        entries={"Q1": {"kind": "work", "work_item_id": "W1"}},
-        decisions={"Q1": "resume_existing_work"},
-        module_locks={},
-        ordered_route_targets=None,
-        legacy_route_target={
-            "route_id": "route-1",
-            "provider_config_ref": "double-acc",
-            "model": "double-model",
-            "provider": "double-provider",
-        },
-        requested_question_ids=("Q1",),
-        recovery_work_item_ids=("W1",),
-        remaining_work_item_ids=(),
-    )
-    session_double = protocol_double(
-        runtime_projection=lambda: runtime_proj,
-        snapshot=lambda: owner_snapshot,
-        existing_work=lambda qid: {"generation": 1},
-        dispatch_scope_report=lambda batch: {"original_question_count": batch.total_questions},
-        build_refresh_result=lambda batch, ctx: {
-            "protocol": "b01c-recovery/1.0.0",
-            "answers": {r.question.question_id: r.answer.score for r in batch.results},
-        },
-    )
-    ledger_double = protocol_double(
-        list_attempts=lambda wid: [
-            {
-                "attempt_id": "ATT_1",
-                "route_id": "route-1",
-                "provider": "double-acc",
-                "model_requested": "double-model",
-                "phase": "response_available",
-            }
-        ],
-        get_attempt_response=lambda aid: {"receipt": {"provider": "double-provider"}},
-        get_attempt_transmission=lambda aid: {"send_intent_at": 1700000000.0},
-        get_subject_dispatch_receipt=lambda aid: None,
-    )
-    recovered_clients = []
-    scan_invocations = []
-
-    def recovery_client_factory(*, model, provider_name):
-        client = SimpleNamespace(model=model, provider_name=provider_name, api_key="", base_url="")
-        recovered_clients.append(client)
-        return client
-
-    def run_scan(lifecycle, pairs, **kwargs):
-        scan_invocations.append((len(pairs), kwargs.get("recovery_only")))
-
-    saved_checkpoint = {
-        "work_item_id": "W1",
-        "attempt_id": "ATT_1",
-        "payload": {
-            "answer": {"status": "scored", "score": 8, "description": "Recovered paid answer"},
-            "provenance": {"actual_model": "double-model"},
-        },
-    }
-    recovery_lifecycle = protocol_double(
-        reference_question=lambda q: None,
-        hydrate_question=lambda q: saved_checkpoint if q.question_id == "Q1" else None,
-    )
-    recovered_out = tmp_dir / "recovered.json"
-    rc = recover_original_shared_company_answers(
-        session_double,
-        {"shared": True},
-        selected_qs,
-        ledger=ledger_double,
-        result_proof=protocol_double(project_checkpoint_search=lambda *a, **kw: {}),
-        lifecycle_factory=lambda **kw: recovery_lifecycle,
-        identity={"entity_id": "ENT_B01C"},
-        company="B01 Co",
-        entity_id="ENT_B01C",
-        output=str(recovered_out),
-        recovery_client_factory=recovery_client_factory,
-        run_ordered_company_scan=run_scan,
-        project_runtime=lambda s: s.runtime_projection(),
-    )
-    assert rc == 0
-    assert len(recovered_clients) == 1
-    assert recovered_clients[0].provider_name == "double-provider"
-    assert scan_invocations == [(1, True)]
-    assert json.loads(recovered_out.read_text(encoding="utf-8"))["answers"] == {"Q1": 8}
-    assert json.loads(recovered_out.with_suffix(".json.scope.json").read_text(encoding="utf-8"))[
-        "status"
-    ] == "completed"
 
     # 6. basic_runner
     basic_cfg = tmp_dir / "basic_questions.txt"
@@ -720,7 +623,6 @@ print(
             "status": "b01c-ok",
             "pack_defaults": controlled.generation,
             "route_id": coords.route_id,
-            "recovered_answers": json.loads(recovered_out.read_text(encoding="utf-8"))["answers"],
             "basic_rc": basic_rc,
         }
     )
@@ -736,7 +638,6 @@ def test_b01c_runner_orchestration_modules_execute_under_strict_import_fence(tmp
         "status": "b01c-ok",
         "pack_defaults": {"thinking_enabled": True, "max_output_tokens": 8192},
         "route_id": "route-1",
-        "recovered_answers": {"Q1": 8},
         "basic_rc": 0,
     }
 
@@ -999,11 +900,9 @@ def test_b02b_execute_company_model_dispatch_budget_port_success_and_failure():
         cost_resolver=None,
         thinking_enabled=None,
         max_output_tokens=None,
-        recovery_only=False,
         approved_session=None,
         work_lifecycle=None,
         quick_scan_policy=policy,
-        shared_document=None,
         budget_store=budget_double,
         shared_budget_policy=None,
         complete_transport=True,
@@ -1037,11 +936,9 @@ def test_b02b_execute_company_model_dispatch_budget_port_success_and_failure():
         cost_resolver=None,
         thinking_enabled=None,
         max_output_tokens=None,
-        recovery_only=False,
         approved_session=None,
         work_lifecycle=None,
         quick_scan_policy=policy,
-        shared_document=None,
         budget_store=failing_budget,
         shared_budget_policy=None,
         complete_transport=True,

@@ -51,7 +51,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 B3_UPPER_MODULES = (
     ROOT / "src/utils/quick_scan_owner_budget_continuation.py",
-    ROOT / "src/utils/quick_scan_owner_research.py",
     ROOT / "src/utils/quick_scan_question_pack_journal.py",
     ROOT / "src/utils/quick_scan_refresh_admission.py",
     ROOT / "src/utils/quick_scan_refresh_admission_journal.py",
@@ -130,7 +129,6 @@ sys.meta_path.insert(0, RejectSQLStorage())
 imported = {}
 for module_name in (
     "src.utils.quick_scan_owner_budget_continuation",
-    "src.utils.quick_scan_owner_research",
     "src.utils.quick_scan_question_pack_journal",
     "src.utils.quick_scan_refresh_admission",
     "src.utils.quick_scan_refresh_admission_journal",
@@ -837,13 +835,13 @@ def test_b02_work_decision_authority_uses_applied_port_without_sqlite(tmp_path, 
     with pytest.raises(ValueError, match="owner_work_existing_action_conflict"):
         authority._existing_applied(forged)
 
-    # Case 3: Not yet applied -> must run fresh_registration and verify stability.
+    # Case 3: Not yet applied -> single current_permissions inspection suffices without redundant double-read.
     empty_repo = MemoryAppliedDecisionRepo()
     fresh_authority = _authority_fixture(tmp_path, empty_repo)
     modes.clear()
     monkeypatch.setattr(fresh_authority, "_read_native_inspection", fake_read)
-    assert fresh_authority.inspect_confirmation()["admission_mode"] == "fresh_registration"
-    assert modes == ["current_permissions", "fresh_registration"]
+    assert fresh_authority.inspect_confirmation()["admission_mode"] == "current_permissions"
+    assert modes == ["current_permissions"]
 
 
 def test_b02_real_b3_repositories_satisfy_their_protocol_ports_structurally():

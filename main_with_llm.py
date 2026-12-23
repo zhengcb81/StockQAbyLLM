@@ -393,11 +393,6 @@ def main():
         default=None,
         help="显式输出token上限（正整数；题包省略时默认8192）",
     )
-    parser.add_argument(
-        "--shared-company-config",
-        default=None,
-        help="可选共享公司引擎配置；复用原准入、客户端和预算，不回退重问",
-    )
     args = parser.parse_args()
 
     # 验证参数互斥性
@@ -444,11 +439,6 @@ def main():
             **(
                 {"native_work_selection": args.native_work_selection}
                 if args.native_work_selection is not None
-                else {}
-            ),
-            **(
-                {"shared_company_config": args.shared_company_config}
-                if args.shared_company_config is not None
                 else {}
             ),
             **(

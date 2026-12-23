@@ -18,20 +18,8 @@ from src.interfaces.json_fields import (
 from src.interfaces.visible_answer_json import load_visible_answer_json
 from src.providers.llm_client import canonical_http_json
 from src.providers.llm_provider import final_answer_diagnostic_policy
-from src.providers.llm_research_client import (
-    ResearchChatSession,
-    ResearchResponseValidationError,
-)
 from src.providers.llm_response_parser import LLMResponseParser
 from src.utils.quick_scan_result_outbox import strict_json_loads
-from tests.unit.test_llm_research_client import (
-    TOOLS,
-    budget,
-    client,
-    deny_network as deny_network,
-    response,
-    transport as transport,
-)
 
 
 def test_loads_strict_json_decodes_valid_str_bytes_and_bytearray() -> None:
@@ -168,25 +156,3 @@ def test_migrated_callers_share_strict_duplicate_and_nonfinite_contracts(tmp_pat
     assert (
         parser.parse_structured_response(json.dumps({"score": 7, "description": "ok"})) is not None
     )
-
-
-@pytest.mark.parametrize(
-    "bad_arguments",
-    [
-        '{"key": "A", "key": "A"}',
-        '{"key": "A", "key": "B"}',
-        '{"key": NaN}',
-        '{"key": Infinity}',
-        '{"key": -Infinity}',
-        '{"key": 1e400}',
-    ],
-)
-def test_llm_research_client_tool_arguments_reject_duplicates_and_nonfinite(
-    tmp_path: Path, transport, bad_arguments: str
-) -> None:
-    wire, _sent = transport
-    wire.payloads = [response(tools=True, arguments=bad_arguments)]
-    session = ResearchChatSession(client(), system_prefix="Stable question set", tools=TOOLS)
-    with budget(tmp_path) as (_store, ctx):
-        with pytest.raises(ResearchResponseValidationError):
-            session.step(user_context="Read record A", dispatch_context=ctx)

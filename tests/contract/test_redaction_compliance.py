@@ -6,7 +6,7 @@ import time
 
 from src.utils.execution_feedback import redact_diagnostic_content
 from src.utils.logger import sanitize_log_text
-from tools.anti_trick_gate_spec.compliance_redaction import assert_redaction_compliance
+from tests.support.compliance_redaction import assert_redaction_compliance
 
 
 def test_execution_feedback_redactor_passes_32_vector_compliance_suite():

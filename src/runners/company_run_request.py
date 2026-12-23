@@ -39,8 +39,6 @@ class CompanyRunRequest:
     question_pack_size: int
     generation: SearchGenerationOptions
     work_lease_seconds: float
-    shared_company_config: Optional[str]
-    shared_company_recovery_only: bool
     native_source: Any = None
 
 
@@ -67,8 +65,6 @@ def draft_company_run_request(
     thinking_enabled: Optional[bool] = None,
     max_output_tokens: Optional[int] = None,
     work_lease_seconds: float = DEFAULT_WORK_LEASE_SECONDS,
-    shared_company_config: Optional[str] = None,
-    shared_company_recovery_only: bool = False,
     native_source=None,
 ) -> CompanyRunRequest:
     """Assemble the explicit request value in the public entry's original order."""
@@ -98,8 +94,6 @@ def draft_company_run_request(
         question_pack_size=question_pack_size,
         generation=generation,
         work_lease_seconds=work_lease_seconds,
-        shared_company_config=shared_company_config,
-        shared_company_recovery_only=shared_company_recovery_only,
         native_source=native_source,
     )
 
@@ -109,16 +103,7 @@ def admit_company_run_request(
     *,
     validate_work_lease_seconds,
 ) -> CompanyRunRequest:
-    """Admit the request's guard and lease policy before any file read.
-
-    The public entry's original order: the recovery guard and the lease
-    validation run before the shared document is read, so an invalid lease
-    keeps its original uncaught precedence.
-    """
-    if draft.shared_company_recovery_only and draft.shared_company_config is None:
-        raise ValueError("shared_recovery_original_config_required_no_legacy_fallback")
-    if draft.shared_company_recovery_only:
-        return draft
+    """Admit the request's guard and lease policy before any file read."""
     lease_seconds = validate_work_lease_seconds(draft.work_lease_seconds)
     return replace(draft, work_lease_seconds=lease_seconds)
 
@@ -128,16 +113,11 @@ def admit_company_run_controls(
     *,
     validate_search_generation_controls,
 ) -> CompanyRunRequest:
-    """Admit the generation controls and pack defaults after the shared read.
-
-    Recovery-only runs keep the pack defaults but skip today's controls
-    validation, exactly like the entry's original inline block.
-    """
-    if not request.shared_company_recovery_only:
-        validate_search_generation_controls(
-            request.generation.get("thinking_enabled"),
-            request.generation.get("max_output_tokens"),
-        )
+    """Admit the generation controls and pack defaults."""
+    validate_search_generation_controls(
+        request.generation.get("thinking_enabled"),
+        request.generation.get("max_output_tokens"),
+    )
     return replace(request, generation=_admitted_generation(request))
 
 

@@ -14,10 +14,6 @@ from src.providers.llm_client import (
     resolve_search_endpoint,
 )
 from src.providers.llm_provider import LLMProvider
-from src.providers.llm_research_client import (
-    ResearchChatSession,
-    research_channel_capabilities,
-)
 
 
 def _mock_mimo_response(model: str, url: str = "https://example.com/filing") -> Mock:
@@ -75,19 +71,6 @@ def test_mimo_v27_pro_works_without_hardcoded_model_allowlist(mock_manager, tmp_
     result = provider.client.send_search_request("Analyze Company X")
     assert result.actual_model == "mimo-v2.7-pro"
     assert result.execution_metadata["search_status"] == "executed"
-
-    # ResearchChatSession also accepts mimo-v2.7-pro without hardcoded v2.6 allowlist.
-    caps = research_channel_capabilities(provider.client)
-    assert caps["native_final_json"] is True
-    assert caps["external_final_json"] is True
-    assert caps["tools"] is True
-    ResearchChatSession(
-        provider.client,
-        system_prefix="rules",
-        tools=[],
-        response_channel="final_json",
-        native_search=True,
-    )
 
 
 @patch("src.providers.llm_client.http_client_manager")
@@ -154,11 +137,6 @@ def test_custom_https_gateway_declared_in_llm_apis_json_succeeds(mock_manager, t
         capabilities=["web_search", "json_mode"],
     )
     assert async_client.supports_web_search is True
-
-    # ResearchChatSession accepts the custom HTTPS gateway too.
-    caps = research_channel_capabilities(provider.client)
-    assert caps["tools"] is True
-    assert caps["native_final_json"] is True
 
 
 @pytest.mark.parametrize(

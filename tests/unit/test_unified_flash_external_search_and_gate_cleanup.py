@@ -41,7 +41,6 @@ from src.providers.llm_client import (
     _search_request_payload,
 )
 from src.providers.llm_provider import LLMProvider
-from src.providers.llm_research_client import research_channel_capabilities
 from src.providers.llm_response_parser import LLMResponseParser
 from src.runners.llm_runner import LLMRunner
 from src.storage.budget_journal import read_daily_utc_spend_micros
@@ -1434,22 +1433,6 @@ def test_p1_4_persisted_daily_cap_cannot_be_bypassed_by_omitting_or_raising_in_c
             quota_group="A",
         )
     assert exc_raised.value.reason == "daily_budget_exhausted"
-
-
-def test_p2_2_research_channel_capabilities_for_all_three_flash_tiers():
-    """P2-2: research_channel_capabilities reports external_final_json=True for all 3 Flash tiers."""
-    for provider, url, model, expected in (
-        ("minimax", "https://api.minimaxi.com/v1/chat/completions", "MiniMax-M3.1-Flash", True),
-        ("minimax", "https://api.minimax.io/v1/chat/completions", "MiniMax-M3.1-Flash", True),
-        ("glm", "https://api.z.ai/api/coding/paas/v4/chat/completions", "glm-5.3-flash", True),
-        ("glm", "https://api.z.ai/api/paas/v4/chat/completions", "glm-5.3-flash", True),
-        ("mimo", "https://api.xiaomimimo.com/v1/chat/completions", "mimo-v2.6-flash", True),
-        ("glm", "https://api.z.ai/v1/chat/completions", "glm-5.3-flash", False),
-    ):
-        client = LLMClient("test-key", model, url, provider_name=provider)
-        caps = research_channel_capabilities(client)
-        assert caps["external_final_json"] is expected
-        assert caps["tools"] is expected
 
 
 def test_p2_3_model_policy_schema_declares_reasoning_effort_and_thinking():

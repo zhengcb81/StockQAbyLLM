@@ -99,9 +99,7 @@ from src.runners.company_provider_setup import (
 )
 from src.runners.company_recovery_evidence import (
     read_original_execution_evidence,
-    recover_original_shared_company_answers,
     select_original_questions,
-    shared_recovery_report_state as shared_recovery_report_state,
 )
 from src.runners.company_run_io import (
     CompanyResultContext,
@@ -124,7 +122,6 @@ from src.utils import (
     quick_scan_owner_refresh,
     quick_scan_owner_refresh_api,
     quick_scan_refresh_execution,
-    quick_scan_shared_routes,
 )
 from src.utils.llm_integration import OrderedSearchProviderCascade
 from src.utils.logger import (
@@ -139,7 +136,6 @@ from src.utils.quick_scan_c06_authority import (
     DEFAULT_AUTHORITY_FILENAME,
     load_c06_authority,
 )
-from src.utils.quick_scan_company_context import CompanyScanTaskPort
 from src.utils.quick_scan_cost_resolver import QuickScanCostResolver
 from src.utils.quick_scan_external_context import (
     ExternalRetrievalBlocked,
@@ -159,10 +155,6 @@ from src.utils.quick_scan_question_manifest import read_bound_manifest
 from src.utils.quick_scan_refresh_admission import locate_execution_inputs, safe_read
 from src.utils.quick_scan_result_outbox import canonical_bytes, canonical_sha256
 from src.utils.quick_scan_result_proof import result_proof_port_for_store
-from src.utils.quick_scan_shared_company import (
-    read_shared_company_config,
-    registered_recovery_routes,
-)
 from src.utils.quick_scan_work_store import QuickScanWorkStore
 from src.utils.quick_scan_work_transport import (
     build_external_question_context_binding,
@@ -175,11 +167,6 @@ from src.utils.quick_scan_work_transport import (
 
 if TYPE_CHECKING:
     from src.interfaces.quick_scan_owner_refresh import QuickScanOwnerRefreshPort
-    from src.interfaces.quick_scan_result_proof import (
-        QuickScanRecoveryLedger,
-        QuickScanResultProofPort,
-    )
-    from src.utils.quick_scan_company_context import CompanyScanTaskPort
 
 
 class _QuestionProcessingOptions(_SearchGenerationOptions, total=False):
@@ -189,7 +176,6 @@ class _QuestionProcessingOptions(_SearchGenerationOptions, total=False):
 class _SingleCompanyOptions(_QuestionProcessingOptions, total=False):
     native_work_selection: str
     native_source: Any
-    shared_company_config: str
     work_lease_seconds: float
 
 
@@ -425,100 +411,6 @@ class QuickScanWorkLifecycle:
             budget_route=copy.deepcopy(self._budget_route),
             observation_context=copy.deepcopy(self._observation_context),
         )
-
-    def company_scan_task_port(self) -> "CompanyScanTaskPort":
-        """Pass the original task-input operations without passing a native work object."""
-        return CompanyScanTaskPort(self)
-
-    def company_scan_uses_native_search(self, *, recovery_only: bool = False) -> bool:
-        """Read current search wiring or the original paid attempt's search provenance."""
-        if not recovery_only:
-            return self._external_retrieval is None
-        owner = self._registered_research_owner()
-        for entry in quick_scan_owner_refresh_api.runtime_projection(owner).entries.values():
-            if entry["kind"] != "work":
-                continue
-            attempts = self._store.list_attempts(entry["work_item_id"])
-            if (
-                attempts
-                and attempts[-1]["phase"] == "response_available"
-                and attempts[-1]["route_id"] == self._route_id
-            ):
-                return self._store.get_external_context_use(attempts[-1]["attempt_id"]) is None
-        return False
-
-    def company_scan_progress(self, question_ids: List[str]) -> dict:
-        """Read original registered work for the selected questions in caller order."""
-        owner = self._registered_research_owner()
-        entries = quick_scan_owner_refresh_api.runtime_projection(owner).entries
-        work_ids = [entries[qid]["work_item_id"] for qid in question_ids]
-        return self._store.company_scan_progress(work_ids)
-
-    def for_approved_company_route(self, route, client):
-        """Bind a new facade to an approved ordered route without changing the original."""
-
-        try:
-            owner = self._registered_research_owner()
-        except ValueError as error:
-            raise ValueError("shared_company_original_owner_required") from error
-        owner_projection = quick_scan_owner_refresh_api.runtime_projection(owner)
-        targets = owner_projection.ordered_route_targets
-        if targets is None:
-            raise ValueError("shared_company_ordered_approval_required")
-        binding = (route.get("id"), route.get("provider_config_ref"), route.get("model"))
-        target_matches = [
-            row
-            for row in targets
-            if (row["route_id"], row["provider_config_ref"], row["model"]) == binding
-        ]
-        if len(target_matches) != 1:
-            raise ValueError("shared_company_unapproved_route")
-        if not owner_projection.recovery_only:
-            routing = quick_scan_owner_refresh_api.owner_routing_policy(owner)
-            if route not in routing.execution_routes(self._budget_policy):
-                raise ValueError("shared_company_unapproved_route")
-            routing.assert_provider_model(client.provider_name, client.model)
-        target = target_matches[0]
-        if (client.provider_name, client.model) != (target["provider"], target["model"]):
-            raise ValueError("shared_company_original_client_mismatch")
-        route_budget = {
-            "route_id": route["id"],
-            "provider": route["provider_config_ref"],
-            "model_requested": route["model"],
-            "quota_group": route["quota_group"],
-        }
-        bound = QuickScanWorkLifecycle(
-            self._store,
-            entity_id=self._entity_id,
-            run_id=self._run_id,
-            scan_id=self._scan_id,
-            identity=self._identity,
-            generation=self._generation,
-            lease_seconds=self._lease_seconds,
-            routing_fingerprint=self._routing_fingerprint,
-            route_id=route["id"],
-            provider_name=route["provider_config_ref"],
-            model_requested=route["model"],
-            scope=self._scope,
-            scope_id=self._scope_id,
-            budget_policy=self._budget_policy,
-            budget_route=route_budget if self._budget_policy is not None else None,
-            deadline=self._deadline,
-            c06_authority=self._c06_authority,
-            scope_by_question=self._scope_by_question,
-            generation_by_question=self._generation_by_question,
-            routing_fingerprint_by_question=self._routing_fingerprint_by_question,
-            transport_managed=self._transport_managed,
-            observation_context=self._observation_context,
-            model_resolution=route.get("model_resolution"),
-            external_retrieval=self._external_retrieval,
-            owner_refresh_session=owner,
-        )
-        if self._budget_policy is None:
-            # A recovery-only owner can identify its original route without
-            # obtaining another budget or permission to send.
-            bound._budget_route = route_budget
-        return bound
 
     def _dispatch_binding(self, question_id: str) -> tuple[str, str, int]:
         """Resolve one question's frozen scope and generation (Q13).
@@ -2126,7 +2018,6 @@ class LLMRunner:
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
         work_lease_seconds: float = DEFAULT_WORK_LEASE_SECONDS,
-        shared_company_config: Optional[str] = None,
     ) -> int:
         """运行LLM模式处理。
 
@@ -2234,39 +2125,6 @@ class LLMRunner:
                 "authority.json": c06_authority,
                 "owner-config.json": owner_refresh_config,
             }
-            if shared_company_config is not None:
-                if not company or not require_search:
-                    raise ValueError("shared_recovery_original_company_required")
-                return self._run_single_company(
-                    company=company,
-                    provider=provider,
-                    config=config,
-                    output=output,
-                    config_format=config_format,
-                    entity_id=entity_id,
-                    require_search=True,
-                    identity_snapshot_path=identity_snapshot,
-                    c06_authority_path=c06_authority,
-                    question_manifest=question_manifest,
-                    security_scope_id=security_scope_id,
-                    search_policy=search_policy,
-                    owner_refresh_config=owner_refresh_config,
-                    refresh_admission_config=refresh_admission_config,
-                    refresh_confirmation_id=refresh_confirmation_id,
-                    question_pack_size=question_pack_size,
-                    thinking_enabled=thinking_enabled,
-                    max_output_tokens=max_output_tokens,
-                    shared_company_config=shared_company_config,
-                    shared_company_recovery_only=True,
-                    received_runtime=quick_scan_refresh_execution.prepare_runtime_execution(
-                        refresh_admission_config,
-                        refresh_confirmation_id,
-                        recovery_only=True,
-                        allow_unknown_only=True,
-                        input_paths=input_paths,
-                        **source,
-                    ),
-                )
             policy = llm_provider.final_answer_diagnostic_policy(
                 Path.cwd() / DEFAULT_LLM_CONFIG_FILE, recovery_only=True
             )
@@ -2300,16 +2158,6 @@ class LLMRunner:
             atomic_write_text(Path(output), encoded + "\n")
             print(encoded)
             return 0
-        if shared_company_config is not None:
-            if (
-                not company
-                or batch_file
-                or seal_deliveries
-                or not require_search
-                or native_source is None
-            ):
-                raise ValueError("shared_company_original_task_required")
-            read_shared_company_config(shared_company_config)
         work_lease_seconds = validate_work_lease_seconds(work_lease_seconds)
         if work_lease_seconds != DEFAULT_WORK_LEASE_SECONDS and (
             not company
@@ -2391,8 +2239,6 @@ class LLMRunner:
                 single_options["native_source"] = native_source
             if native_work_selection is not None:
                 single_options["native_work_selection"] = native_work_selection
-            if shared_company_config is not None:
-                single_options["shared_company_config"] = shared_company_config
             if work_lease_seconds != DEFAULT_WORK_LEASE_SECONDS:
                 single_options["work_lease_seconds"] = work_lease_seconds
             if question_pack_size != 1:
@@ -2502,11 +2348,8 @@ class LLMRunner:
         thinking_enabled: Optional[bool] = None,
         max_output_tokens: Optional[int] = None,
         work_lease_seconds: float = DEFAULT_WORK_LEASE_SECONDS,
-        shared_company_config: Optional[str] = None,
-        shared_company_recovery_only: bool = False,
         native_source=None,
         native_work_selection: Optional[str] = None,
-        received_runtime: Optional[quick_scan_refresh_execution.ApprovedExecutionPorts] = None,
     ) -> int:
         """运行单公司处理模式：显式请求 → 原证据 → 模型执行 → 报告。"""
         draft = draft_company_run_request(
@@ -2531,8 +2374,6 @@ class LLMRunner:
             thinking_enabled=thinking_enabled,
             max_output_tokens=max_output_tokens,
             work_lease_seconds=work_lease_seconds,
-            shared_company_config=shared_company_config,
-            shared_company_recovery_only=shared_company_recovery_only,
             native_source=native_source,
         )
         request = admit_company_run_request(
@@ -2540,37 +2381,10 @@ class LLMRunner:
             validate_work_lease_seconds=validate_work_lease_seconds,
         )
         try:
-            shared_document = None
-            if draft.shared_company_config is not None:
-                shared_document = read_shared_company_config(
-                    draft.shared_company_config,
-                    **({"recovery_only": True} if draft.shared_company_recovery_only else {}),
-                )
             request = admit_company_run_controls(
                 request,
                 validate_search_generation_controls=validate_search_generation_controls,
             )
-            if request.shared_company_recovery_only:
-                if received_runtime is None or shared_document is None:
-                    raise ValueError("shared_recovery_original_registered_inputs_required")
-                scope = received_runtime.owner.snapshot()
-                if scope.bundle is None or not scope.recovery_only:
-                    raise ValueError("shared_recovery_original_registered_inputs_required")
-                identity = scope.bundle["identity"]
-                if request.entity_id is not None and identity["entity_id"] != request.entity_id:
-                    raise ValueError("original_execution_subject_mismatch")
-                return self._recover_shared_company_answers(
-                    received_runtime.owner,
-                    shared_document,
-                    [scope.bundle["questions"][qid] for qid in scope.requested_question_ids],
-                    ledger=received_runtime.ledger,
-                    result_proof=received_runtime.result_proof,
-                    lifecycle_factory=self._paid_lifecycle_factory(received_runtime.ledger),
-                    identity=identity,
-                    company=request.company,
-                    entity_id=identity["entity_id"],
-                    output=request.output_path,
-                )
             manifest_binding = None
             if request.question_manifest is not None:
                 manifest_binding = partial(read_bound_manifest, request.question_manifest)
@@ -2605,7 +2419,6 @@ class LLMRunner:
             exec_refs = current_execution_references()
             evidence = read_original_execution_evidence(
                 request,
-                shared_document=shared_document,
                 runtime_authority=c06_authority,
                 prepare_runtime_execution=(
                     partial(
@@ -2675,16 +2488,6 @@ class LLMRunner:
 
                 external_budget_policy = _build_external_budget_policy
 
-            recovery_routes = None
-            if request.shared_company_recovery_only:
-
-                def _resolve_recovery_routes(policy: Any) -> Any:
-                    return registered_recovery_routes(
-                        evidence.approved_session, policy, store=evidence.recovery_store
-                    )
-
-                recovery_routes = _resolve_recovery_routes
-
             provider_plan = build_company_provider_plan(
                 CompanyProviderOptions(
                     company=request.company,
@@ -2697,7 +2500,7 @@ class LLMRunner:
                     registered_protocol=registered_protocol,
                     original_ledger=evidence.recovery_store,
                     external_budget_policy=external_budget_policy,
-                    recovery_routes=recovery_routes,
+                    recovery_routes=None,
                 ),
                 CompanyProviderDependencies(
                     read_config=LLMConfig,
@@ -2755,16 +2558,12 @@ class LLMRunner:
                 plan=provider_plan,
                 approved_session=evidence.approved_session,
                 work_lifecycle=work_lifecycle,
-                shared_document=shared_document,
                 c06_authority=c06_authority,
                 search_document=search_document,
             )
             batch_result = execute_company_model_dispatch(
                 execution,
                 configure_budget_binding=configure_budget_binding,
-                run_ordered_company_scan=lambda *args, **kwargs: (
-                    quick_scan_shared_routes.run_ordered_company_scan(*args, **kwargs)
-                ),
             )
 
             return publish_company_result(
@@ -2792,56 +2591,6 @@ class LLMRunner:
             record_execution_failure(None, e, stage="company.run")
             log_caught_failure(self.logger, e, logging.ERROR, "处理失败: %s", type(e).__name__)
             return 1
-
-    @staticmethod
-    def _paid_lifecycle_factory(ledger):
-        """Bind the trusted transport lifecycle once at the composition entry."""
-        return partial(QuickScanWorkLifecycle, ledger)
-
-    def _recover_shared_company_answers(
-        self,
-        session,
-        shared_config,
-        questions,
-        *,
-        ledger: "QuickScanRecoveryLedger",
-        result_proof: "QuickScanResultProofPort",
-        lifecycle_factory,
-        identity,
-        company,
-        entity_id,
-        output,
-    ) -> int:
-        """Delegate the saved-result branch to its original-evidence capability."""
-        exec_refs = current_execution_references()
-        return recover_original_shared_company_answers(
-            session,
-            shared_config,
-            questions,
-            ledger=ledger,
-            result_proof=result_proof,
-            lifecycle_factory=lifecycle_factory,
-            identity=identity,
-            company=company,
-            entity_id=entity_id,
-            output=output,
-            recovery_client_factory=lambda *, model, provider_name: llm_client.LLMClient(
-                api_key="",
-                model=model,
-                base_url="",
-                provider_name=provider_name,
-            ),
-            run_ordered_company_scan=lambda *args, **kwargs: (
-                quick_scan_shared_routes.run_ordered_company_scan(*args, **kwargs)
-            ),
-            refresh_result_builder=lambda batch, owner_port, context: (
-                quick_scan_owner_refresh_api.build_refresh_result(batch, owner_port, context)
-            ),
-            logger=self.logger,
-            references=exec_refs,
-            run_id=exec_refs.get("run_id"),
-            attempt_id=exec_refs.get("attempt_id"),
-        )
 
     def _run_batch_mode(
         self,

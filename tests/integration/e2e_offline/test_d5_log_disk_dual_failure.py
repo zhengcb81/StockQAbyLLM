@@ -49,7 +49,7 @@ from tests.integration.e2e_offline.harness import (
     read_log_text,
     serving,
 )
-from tools.anti_trick_gate_spec.fixtures import (
+from tests.support.fixtures import (
     DualReadonlyFaultResult,
     create_readonly_dir_blocker,
     remove_readonly_dir_blocker,

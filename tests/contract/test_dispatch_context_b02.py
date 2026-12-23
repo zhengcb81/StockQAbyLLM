@@ -47,7 +47,7 @@ from src.utils.quick_scan_work_transport import (
     begin_quick_scan_send,
     configure_budget_binding,
 )
-from tools.anti_trick_gate_spec.fixtures import protocol_double
+from tests.support.fixtures import protocol_double
 
 
 def _memory_budget_double(*, fail_configure: bool = False):

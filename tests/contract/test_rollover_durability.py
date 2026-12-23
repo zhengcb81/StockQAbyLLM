@@ -8,8 +8,8 @@ from pathlib import Path
 
 from src.utils.logger import DurableRotatingSink, get_package_logger
 from src.utils.quick_scan_owner_process_env import run_owner_subprocess
-from tools.anti_trick_gate_spec.compliance_rollover import assert_rollover_durability
-from tools.anti_trick_gate_spec.fixtures import assert_no_new_console_windows
+from tests.support.compliance_rollover import assert_rollover_durability
+from tests.support.fixtures import assert_no_new_console_windows
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

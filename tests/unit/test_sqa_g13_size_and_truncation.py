@@ -17,7 +17,6 @@ from src.providers.external_search_parsers import (
     unwrap_json_text,
 )
 from src.providers.llm_client import LLMClient, validate_search_generation_controls
-from src.providers.llm_research_client import ResearchChatSession
 from src.utils.quick_scan_evidence import build_evidence_package
 from src.utils.quick_scan_observation_context import split_standard_answer_transport
 from tests.unit.test_quick_scan_external_context import (
@@ -156,17 +155,6 @@ def test_65536_max_output_tokens_request_and_research_session_succeed(mock_manag
     assert result.execution_metadata["search_status"] == "executed"
     sent_json = session_http.post.call_args.kwargs["json"]
     assert sent_json["max_completion_tokens"] == 65536
-
-    # ResearchChatSession also allows 65536 tokens on both tools and final_json channels.
-    ResearchChatSession(
-        client,
-        system_prefix="rules",
-        tools=[],
-        response_channel="final_json",
-        native_search=True,
-        max_output_tokens=65536,
-        session_output_tokens=131072,
-    )
 
 
 def test_search_policy_allows_32mib_response_and_large_limits_plus_bcp47_locales(

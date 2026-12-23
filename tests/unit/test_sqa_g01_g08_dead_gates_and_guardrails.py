@@ -208,7 +208,6 @@ def test_iqs_gr01_and_stockwiki_consumer_contracts_remain_importable():
         "src.utils.quick_scan_refresh_inspect_cli",
         "src.utils.quick_scan_work_store",
         "src.utils.quick_scan_work_transport",
-        "src.utils.quick_scan_company_api",
         "src.utils.quick_scan_ledger_doctor",
     ]
     for mod_name in required_modules:

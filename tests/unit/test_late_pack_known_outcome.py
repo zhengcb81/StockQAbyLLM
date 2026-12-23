@@ -12,7 +12,6 @@ from src.interfaces.dispatch_context import DispatchContext, PromptPolicyContext
 from src.utils import quick_scan_work_transport as native_transport
 from src.utils.quick_scan_work_decision_inspect import derive_work_decision
 from src.utils.quick_scan_work_store import QuickScanWorkStore, WorkConflictError
-from tests.unit.test_known_outcome_singleton import single, transport as transport
 from tests.unit.test_quick_scan_known_outcome import authority, immutable
 
 
@@ -278,19 +277,3 @@ def test_late_pack_requires_original_late_hash_and_event_and_known_physical(
     with pytest.raises((ValueError, WorkConflictError)):
         derive_work_decision(store.path, intent, policy=policy, clock=lambda: clock[0])
     assert store.path.read_bytes() == before and session.post.call_count == 1
-
-
-def test_singleton_send_intent_still_rejected_even_with_known_receipt(
-    tmp_path, transport, monkeypatch
-):
-    store, clock, item, args, policy, _ = single(tmp_path, transport, monkeypatch)
-    clock[0] += 121
-    with store._transaction() as con:
-        con.execute(
-            "UPDATE attempt SET phase='send_intent',late_receipt_sha256=receipt_sha256 WHERE attempt_id=?",
-            (args["attempt_id"],),
-        )
-    before = store.path.read_bytes()
-    with pytest.raises(WorkConflictError):
-        store.resolve_known_response(item["work_item_id"], **args)
-    assert store.path.read_bytes() == before

@@ -106,6 +106,7 @@ addopts = [
 ]
 markers = [
     "unit: Unit tests",
+    "asyncio: Async unit tests",
     "installed_distribution: full clean-wheel deployment suite run by installed-wheel.yml on Linux and Windows",
     "integration: Integration tests",
     "slow: Slow running tests",
