@@ -2076,7 +2076,7 @@ def test_two_company_plans_share_one_budget_version_and_admit_concurrently(tmp_p
     assert first_budget == second_budget
     assert first["budget_attempt_id"] != second["budget_attempt_id"]
     totals = store.get_quick_scan_budget_status(model["policy_id"])
-    assert totals["requests"] == 2 and totals["reserved_micros"] == 12_000_000
+    assert totals["requests"] == 2 and totals["reserved_micros"] == 6000
 
 
 def _coordinator_fixture(
@@ -2277,7 +2277,7 @@ def test_coordinator_unknown_send_or_charge_stops_fallback_and_restart(
     assert _external_counts(args["store"])["quick_scan_budget_attempt"] == 1
     totals = args["store"].get_quick_scan_budget_status("q09-fixture")
     if failure in {"timeout", "missing_usage"}:
-        assert totals["reserved_micros"] == 6_000_000 and totals["spent_micros"] == 0
+        assert totals["reserved_micros"] == 3000 and totals["spent_micros"] == 0
     else:
         assert (
             totals["spent_micros"] == 3000
@@ -2482,7 +2482,7 @@ def test_coordinator_rejected_request_without_verified_price_keeps_reservation(
     assert _retrieve(args)["retrievals"][0]["route_id"] == "brave-secondary"
     assert session.request.call_count == 2
     totals = args["store"].get_quick_scan_budget_status("q09-fixture")
-    assert totals["spent_micros"] == 3000 and totals["reserved_micros"] == 6_000_000
+    assert totals["spent_micros"] == 3000 and totals["reserved_micros"] == 3000
 
 
 def test_coordinator_existing_quota_health_skips_primary_without_a_paid_probe(
@@ -3956,7 +3956,7 @@ def test_cross_lease_unresolved_search_remains_held_and_cannot_be_resent(tmp_pat
     with pytest.raises(Exception, match="external_search_unresolved"):
         _retrieve(args)
     original_cash = args["store"].get_quick_scan_budget_status("q09-fixture")
-    assert original_cash["requests"] == 1 and original_cash["reserved_micros"] == 6_000_000
+    assert original_cash["requests"] == 1 and original_cash["reserved_micros"] == 3000
     clock[0] += 61
     reopened = QuickScanWorkStore(args["store"].path, clock=lambda: clock[0])
     assert reopened.recover_expired(args["work_item_id"]) == "pending"

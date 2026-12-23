@@ -23,7 +23,7 @@ from src.storage.attempt_repo import (
     read_attempt_response,
     read_final_checkpoint_response,
 )
-from src.utils.quick_scan_external_journal import read_use
+from src.storage.external_journal_read import read_use
 
 
 class ProvidedSourceReader(Protocol):

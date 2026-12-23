@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import inspect
 import sys
 from contextlib import contextmanager
-from importlib import import_module
 from importlib.abc import MetaPathFinder
 from importlib.machinery import PathFinder
 
@@ -74,73 +72,3 @@ def supports_public_api_operations(module, family, minimum_version, operations):
     ):
         return False
     return all(name in exports and callable(getattr(module, name, None)) for name in operations)
-
-
-class CompanyAgentPublicOperations:
-    """Limited projection of the Company Agent public operations used here.
-
-    The caller receives exactly the names it asked for. The owner module
-    object, its implementation modules and its private helpers stay inside the
-    Company Agent package.
-    """
-
-    __slots__ = ("_requested", "_values")
-
-    def __init__(self, values):
-        self._requested = frozenset(values)
-        self._values = dict(values)
-
-    def __getattr__(self, name):
-        try:
-            values = object.__getattribute__(self, "_values")
-        except AttributeError as source_error:
-            raise AttributeError(name) from source_error
-        try:
-            return values[name]
-        except KeyError as source_error:
-            raise AttributeError(
-                f"company agent public operation {name!r} was not requested"
-            ) from source_error
-
-    def __dir__(self):
-        return sorted(self._requested)
-
-    def __repr__(self):
-        return f"<company_agent_public_operations {sorted(self._requested)}>"
-
-
-def company_agent_public_api(*operations):
-    """Load only the versioned Company Agent operations used by this integration.
-
-    The result is a limited projection of the requested public names; the
-    owner module object never crosses the package boundary.
-    """
-    try:
-        api = import_module("iqs_company_agent_lab.api")
-    except ImportError as error:
-        raise ImportError("company_agent_public_api_unavailable") from error
-    if not supports_public_api(
-        getattr(api, "PUBLIC_API_PROTOCOL", None),
-        "iqs.company-agent-public-api",
-        (2, 3, 0),
-    ):
-        raise ImportError("company_agent_public_api_version_unsupported")
-    if not operations or any(not isinstance(name, str) or not name for name in operations):
-        raise ValueError("company_agent_public_api_operations_required")
-    advertised = getattr(api, "__all__", None)
-    if not isinstance(advertised, (list, tuple)) or any(
-        not isinstance(name, str) or not name for name in advertised
-    ):
-        raise ImportError("company_agent_public_api_exports_invalid")
-    if any(name not in advertised for name in operations):
-        raise ImportError("company_agent_public_api_operation_not_exported")
-    missing = object()
-    resolved = {}
-    for name in operations:
-        value = getattr(api, name, missing)
-        # A declared public name must resolve to a public value or operation.
-        # A module object would hand the owner implementation back to callers.
-        if value is missing or inspect.ismodule(value):
-            raise ImportError("company_agent_public_api_operation_missing")
-        resolved[name] = value
-    return CompanyAgentPublicOperations(resolved)
