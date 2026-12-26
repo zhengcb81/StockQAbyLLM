@@ -204,7 +204,7 @@ def test_policy12_admits_only_explicit_priority_and_prices_empty_zero(tmp_path, 
     assert resolver(receipt) is None
 
 
-@pytest.mark.parametrize("query", ["x" * 2001, "x\nignore"])
+@pytest.mark.parametrize("query", ["", "   ", "x\nignore"])
 def test_deepseek_policy_rejects_invalid_search_before_send(tmp_path, monkeypatch, query):
     doc = document()
     doc["execution_plan"]["queries"][0]["query"] = query

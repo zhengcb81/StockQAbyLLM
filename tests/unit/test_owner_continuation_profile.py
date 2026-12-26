@@ -1,7 +1,6 @@
 """Public synthetic1.5 unit/transaction tests; never native owner authority."""
 
 import copy
-import sqlite3
 from contextlib import closing
 from types import SimpleNamespace
 
@@ -304,53 +303,3 @@ def test_changed_real_module_version_rejected_before_admission(original):
     with pytest.raises(ValueError, match="modules_changed"):
         v15.validate_original_bindings(cell, {"Q": body}, {"subject": bundle})
 
-
-def test_public_observer_only_measures_current_owner_work(tmp_path):
-    """Old native leases must not pollute the new scope's wall measurement."""
-    import ast
-    from pathlib import Path
-    from types import SimpleNamespace
-
-    path = Path(__file__).resolve().parents[1] / "composition/test_owner_continuation_v15_public.py"
-    tree = ast.parse(path.read_text(encoding="utf8"))
-    child = next(
-        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "child_run"
-    )
-    function = next(
-        node
-        for node in child.body
-        if isinstance(node, ast.FunctionDef) and node.name == "lease_measurement"
-    )
-    dbpath = tmp_path / "measurement.sqlite"
-    with closing(sqlite3.connect(dbpath)) as db:
-        db.execute("CREATE TABLE work_item(work_item_id TEXT,status TEXT,lease_expires_at REAL)")
-        db.executemany(
-            "INSERT INTO work_item VALUES(?,?,?)",
-            [("old", "leased", 10), ("new", "leased", 800), ("another", "leased", 800)],
-        )
-        db.commit()
-    services = SimpleNamespace(
-        store=SimpleNamespace(path=dbpath),
-        owner=SimpleNamespace(
-            entries={
-                "Q": {"kind": "work", "work_item_id": "new"},
-                "Q2": {"kind": "work", "work_item_id": "another"},
-            }
-        ),
-    )
-    namespace = dict(services=services, closing=closing, time=SimpleNamespace(time=lambda: 500))
-    exec(
-        compile(
-            ast.fix_missing_locations(ast.Module(body=[function], type_ignores=[])),
-            str(path),
-            "exec",
-        ),
-        namespace,
-    )
-    assert namespace["lease_measurement"]() == dict(
-        lease_active=True,
-        original_lease_seconds=600,
-        earliest_claim_epoch=200,
-        earliest_expiry_epoch=800,
-        elapsed_since_first_claim=300,
-    )

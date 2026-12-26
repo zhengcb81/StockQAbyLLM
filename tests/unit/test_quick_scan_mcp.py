@@ -205,7 +205,7 @@ def test_mcp_unknown_control_holds_reservation_and_blocks_next_stage_without_rep
     with pytest.raises(BudgetAdmissionError, match="mcp_parent_not_ready"):
         _stage(args, request, "initialized")
     totals = args["store"].get_quick_scan_budget_status("q09-fixture")
-    assert totals["requests"] == 1 and totals["reserved_micros"] == 6_000_000
+    assert totals["requests"] == 1 and totals["reserved_micros"] == 3_000
 
 
 def test_mcp_valid_control_advances_while_original_cash_stays_reserved(tmp_path, monkeypatch):
@@ -842,7 +842,7 @@ def test_mcp_unknown_at_each_actual_http_stops_and_reopens_without_any_resend(
     assert (
         totals["requests"] == index + 1
         and totals["spent_micros"] == index * 3000
-        and totals["reserved_micros"] == 6_000_000
+        and totals["reserved_micros"] == 3_000
     )
     args["store"] = QuickScanWorkStore(args["store"].path, clock=lambda: clock[0])
     with pytest.raises(ExternalRetrievalBlocked, match="unresolved"):

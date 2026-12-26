@@ -79,7 +79,7 @@ class SubstitutedModule(types.ModuleType):
 class SubstituteLoader(importlib.abc.Loader):
     def create_module(self, spec):
         module = SubstitutedModule(spec.name)
-        module.__path__ = []
+        module.__path__ = [str(Path("src/storage").resolve())] if spec.name == "src.storage" else []
         return module
 
     def exec_module(self, module):
@@ -88,6 +88,8 @@ class SubstituteLoader(importlib.abc.Loader):
 
 class SubstituteFinder(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
+        if fullname == "src.storage.external_journal_read":
+            return None
         if fullname == "src.storage":
             return importlib.util.spec_from_loader(fullname, SubstituteLoader(), is_package=True)
         if fullname.startswith("src.storage."):

@@ -1330,9 +1330,12 @@ def failed_attempt_receipt(
                 and usage is not None
             ):
                 receipt["usage"] = usage
+            elif raw_usage is not None:
+                receipt["usage_reported_unparseable"] = True
         except Exception as error:
             log_caught_failure(logger, error, 30, "响应 usage 提取失败（%s）", type(error).__name__)
             receipt.pop("usage", None)  # Unavailable usage remains unpriced; never guess.
+            receipt["usage_reported_unparseable"] = True
     provider_error_code = _response_provider_error_code(response)
     retry_after_seconds = _response_retry_after_seconds(response)
     if provider_error_code is not None:

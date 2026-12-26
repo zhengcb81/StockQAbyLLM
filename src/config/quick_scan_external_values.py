@@ -74,6 +74,26 @@ def external_operation_cache_key(context: dict) -> str:
     )
 
 
+def _corpus_key(context: dict) -> str:
+    return digest_external_json(
+        {
+            "identity": external_identity_basis(context),
+            "generation": context["work_fingerprint"]["generation"],
+            "plan": {
+                key: context["plan"][key]
+                for key in (
+                    "question_manifest_sha256",
+                    "information_as_of",
+                    "company_limit",
+                    "snippet_limit",
+                    "entity_domain_bindings",
+                )
+            },
+            "search_policy_sha256": context["search_policy_sha256"],
+        }
+    )
+
+
 def validate_external_text(value: Any, maximum: int | None = None) -> str:
     if (
         not isinstance(value, str)

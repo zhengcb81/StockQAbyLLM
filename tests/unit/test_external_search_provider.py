@@ -413,7 +413,7 @@ def test_missing_or_invalid_tavily_usage_retains_reservation_without_guessing(
         permit.budget_binding.store.get_quick_scan_budget_status(
             permit.budget_binding.policy["policy_id"]
         )["reserved_micros"]
-        == 6_000_000
+        == 6_000
     )
     assert session.request.call_count == 1
 

@@ -188,6 +188,7 @@ _RECEIPT_FIELDS = (
     "completed_at",
     "source_urls",
     "usage",
+    "usage_reported_unparseable",
 )
 
 

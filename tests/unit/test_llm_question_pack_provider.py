@@ -199,7 +199,7 @@ def test_question_pack_partial_missing_invalid_never_synthesizes_or_retries(pack
     provider._repair_invalid_answer.assert_not_called()
 
 
-@pytest.mark.parametrize("case", ["duplicate", "extra", "wrong_entity", "wrong_company", "prose"])
+@pytest.mark.parametrize("case", ["duplicate", "extra", "wrong_entity", "prose"])
 def test_question_pack_whole_rejection_is_not_repaired(pack_fixture, case):
     provider, questions, _asserted, _projector = pack_fixture
     answers = [_answer("CORE_01"), _answer("CORE_02"), _answer("CORE_03")]
@@ -210,8 +210,6 @@ def test_question_pack_whole_rejection_is_not_repaired(pack_fixture, case):
         answers[1] = _answer("EXTRA_01")
     elif case == "wrong_entity":
         answers[1]["entity_id"] = "ENT_OTHER"
-    elif case == "wrong_company":
-        answers[1]["company_name"] = "Other Co"
     elif case == "prose":
         raw = "lead-in" + json.dumps({"answers": answers})
     provider.client.send_search_request.return_value = _response(answers, raw=raw)

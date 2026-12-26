@@ -111,6 +111,8 @@ def invoke(
             response = CLI.HARNESS.Mock(status_code=429)
             response.headers = {"x-request-id": "req-primary-rejected"}
             payload = {"error": {"code": "insufficient_quota"}}
+            if failure == "unpriced":
+                payload["model"] = "unpriced-model"
             if failure in {
                 "reported_usage",
                 "nonzero_usage",

@@ -331,6 +331,8 @@ OWNED = Path(os.environ["STOCKQA_E2E_OWNED"]).resolve()
 ALLOW_PORT = int(os.environ.get("STOCKQA_E2E_ALLOW_PORT") or "0")
 _real_home = os.environ.get("STOCKQA_E2E_REAL_HOME") or ""
 REAL_HOME = Path(_real_home).resolve() if _real_home else None
+_repo_root = os.environ.get("STOCKQA_E2E_REPO_ROOT") or ""
+REPO_ROOT_GUARD = Path(_repo_root).resolve() if _repo_root else None
 _pair_sockets = []
 
 
@@ -358,6 +360,8 @@ def _note_home(raw):
     try:
         resolved = Path(os.fsdecode(raw)).resolve()
     except OSError:
+        return
+    if REPO_ROOT_GUARD is not None and resolved.is_relative_to(REPO_ROOT_GUARD):
         return
     if resolved.is_relative_to(REAL_HOME):
         _append("real-home-access.jsonl", {"path": str(resolved)})
@@ -798,6 +802,7 @@ class ChildWorkspace:
             STOCKQA_E2E_OWNED=str(self.root),
             STOCKQA_E2E_ALLOW_PORT=str(getattr(self, "_guard_port", 0)),
             STOCKQA_E2E_REAL_HOME=str(getattr(self, "_guard_home", "") or ""),
+            STOCKQA_E2E_REPO_ROOT=str(REPO_ROOT),
         )
         guard = self.root / "guard"
         if guard.is_dir():

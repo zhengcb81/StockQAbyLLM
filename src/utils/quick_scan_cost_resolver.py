@@ -200,7 +200,11 @@ class QuickScanCostResolver:
             return None
         provider = receipt.get("provider")
         usage = receipt.get("usage")
-        is_confirmed_refusal = _is_confirmed_pre_inference_refusal(receipt) and usage is None
+        is_confirmed_refusal = (
+            _is_confirmed_pre_inference_refusal(receipt)
+            and usage is None
+            and not receipt.get("usage_reported_unparseable")
+        )
         model = receipt.get("actual_model")
         if not isinstance(model, str) and is_confirmed_refusal:
             model = receipt.get("requested_model")

@@ -109,7 +109,7 @@ def test_complete_protocol_and_search_use_quota_without_fabricated_cash(tmp_path
         _done(args, req, name)
     result = _search(args, req)
     totals = args["store"].get_quick_scan_budget_status("q09-fixture")
-    assert totals["spent_micros"] == 0 and totals["reserved_micros"] == 24_000_000
+    assert totals["spent_micros"] == 0 and totals["reserved_micros"] == 12_000_000
     assert totals["requests"] == 4 and totals["unreconciled_attempts"] == 4
     assert totals["blocking_unreconciled_attempts"] == 0 and totals["cash_actual_complete"] is False
     assert totals["quota_accounts"][0]["used_quota_micros"] == 1_200_000

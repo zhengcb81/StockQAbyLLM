@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from src.config.quick_scan_external_values import (
     WORK_FINGERPRINT_KEYS,
+    _corpus_key,
     external_operation_cache_key,
     validate_external_hash as validate_sha256,
     validate_external_plan,
@@ -20,7 +21,6 @@ from src.config.quick_scan_search_policy import EXTERNAL_ENDPOINTS as ENDPOINTS
 from src.core.quick_scan_external_match import (
     MODEL_BUDGET_LABEL,
     bind_external_candidate,
-    external_identity_basis,
 )
 from src.interfaces.json_fields import (
     canonical_external_json,
@@ -43,26 +43,6 @@ if TYPE_CHECKING:
 
 def _resolution(repo: ExternalSearchPort | None) -> ExternalSearchPort:
     return external_search_repository() if repo is None else repo
-
-
-def _corpus_key(context: dict) -> str:
-    return digest_external_json(
-        {
-            "identity": external_identity_basis(context),
-            "generation": context["work_fingerprint"]["generation"],
-            "plan": {
-                key: context["plan"][key]
-                for key in (
-                    "question_manifest_sha256",
-                    "information_as_of",
-                    "company_limit",
-                    "snippet_limit",
-                    "entity_domain_bindings",
-                )
-            },
-            "search_policy_sha256": context["search_policy_sha256"],
-        }
-    )
 
 
 def read_record(

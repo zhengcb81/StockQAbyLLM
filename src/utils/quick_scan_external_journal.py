@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from src.config.quick_scan_external_values import (
     WORK_FINGERPRINT_KEYS as WORK_FINGERPRINT_KEYS,
+    _corpus_key as _corpus_key,
     can_resume_unsent_external_operation,
     external_operation_cache_key,
     validate_external_hash as validate_sha256,
@@ -48,7 +49,6 @@ from src.storage.budget_journal import (
 )
 from src.storage.external_journal_read import (
     _USE_KEYS as _USE_KEYS,
-    _corpus_key as _corpus_key,
     _resolution as _resolution,
     read_record as read_record,
     read_use as read_use,

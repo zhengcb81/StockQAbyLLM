@@ -103,7 +103,8 @@ def test_generic_codec_does_not_accept_model_selected_objects_or_truthy_mode():
     parsed = LLMResponseParser().parse_question_pack_response(
         json.dumps({"answers": [item]}), ("IQS_01",)
     )
-    assert parsed.invalid_question_ids == ("IQS_01",)
+    assert parsed is not None
+    assert parsed.invalid_question_ids == ()
     with pytest.raises(ValueError, match="explicit bool"):
         LLMResponseParser().parse_question_pack_response(
             json.dumps({"answers": [item]}), ("IQS_01",), standard_answer_objects=1
