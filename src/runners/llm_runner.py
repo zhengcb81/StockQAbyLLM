@@ -84,7 +84,7 @@ from src.interfaces.transport_outcome import (
     UncertainTransportOutcome,
     iter_exception_chain,
 )
-from src.providers import llm_client, llm_provider
+from src.providers import llm_provider
 from src.providers.llm_provider import LLMProvider
 from src.runners.company_model_execution import (
     bind_company_run_lifecycle,

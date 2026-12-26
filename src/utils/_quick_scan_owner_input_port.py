@@ -121,7 +121,7 @@ class OwnerInputSources:
             encoded = json.dumps(projection, ensure_ascii=False, sort_keys=True, allow_nan=False)
             if str(code_root) in encoded or str(release_root) in encoded:
                 raise ValueError("original_semantic_resource_path_leak")
-            return copy.deepcopy(projection)
+            return dict(copy.deepcopy(projection))
         except (ImportError, OSError, TypeError, KeyError, ValueError) as error:
             reason = str(error)
             if reason in {

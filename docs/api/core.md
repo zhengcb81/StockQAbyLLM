@@ -13,7 +13,3 @@ This module contains the core business logic and data models for StockQAbyLLM.
 ## QA Engine
 
 ::: src.core.qa_engine
-
-## Container
-
-::: src.core.container

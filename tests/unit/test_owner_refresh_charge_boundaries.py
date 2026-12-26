@@ -5,7 +5,6 @@ import json
 import sqlite3
 from collections import Counter
 from contextlib import contextmanager
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -13,7 +12,7 @@ import pytest
 
 from src.core.models import Question
 from src.core.qa_engine import QAEngine
-from src.interfaces.dispatch_context import DispatchContext, RouteBinding
+from src.interfaces.dispatch_context import RouteBinding
 from src.runners.llm_runner import QuickScanWorkLifecycle
 from src.utils import quick_scan_work_transport as transport
 from src.utils.quick_scan_owner_refresh import OwnerRefreshRejected, OwnerRefreshSession

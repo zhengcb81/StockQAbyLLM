@@ -7,22 +7,20 @@ answer attempt. All HTTP sends require a persisted one-use dispatch boundary.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, cast
 
 from src.config.quick_scan_external_values import (
-    WORK_FINGERPRINT_KEYS,
+    WORK_FINGERPRINT_KEYS as WORK_FINGERPRINT_KEYS,
     can_resume_unsent_external_operation,
     external_operation_cache_key,
     validate_external_hash as validate_sha256,
-    validate_external_plan,
+    validate_external_plan as validate_external_plan,
     validate_external_receipt,
 )
-from src.config.quick_scan_search_policy import EXTERNAL_ENDPOINTS as ENDPOINTS
+from src.config.quick_scan_search_policy import EXTERNAL_ENDPOINTS as ENDPOINTS  # noqa: F401
 from src.core.quick_scan_external_match import (
     MODEL_BUDGET_LABEL,
     assert_external_operation_reusable,
-    bind_external_candidate,
     external_identity_basis,
     external_outcome_pending,
     same_external_request,
@@ -31,9 +29,6 @@ from src.interfaces.json_fields import (
     canonical_external_json,
     digest_external_json,
     strict_search_json as strict_search_json,
-)
-from src.interfaces.model_resolution import (
-    model_resolution_allowed,
 )
 from src.interfaces.quick_scan_work_values import (
     BudgetAdmissionError,
@@ -64,13 +59,11 @@ from src.storage.external_request_repo import (
 )
 from src.storage.external_search_repo import (
     ExternalSearchPort,
-    external_search_repository,
 )
 from src.storage.mcp_stage_repo import (
     assert_no_pending_control,
     bind_search,
     read_mcp_search_binding,
-    read_search_binding,
 )
 from src.storage.prepaid_quota_repo import (
     record_tx,
@@ -87,7 +80,10 @@ from src.utils.quick_scan_external_continuation import validate_context
 from src.utils.quick_scan_external_read import build_external_question_context
 
 if TYPE_CHECKING:
+    import sqlite3
+
     from src.storage.budget_ledger_repo import BudgetLedgerRepository
+    from src.utils.quick_scan_work_store import QuickScanWorkStore
 
 
 def build_external_request_context(

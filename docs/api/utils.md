@@ -6,10 +6,6 @@ This module contains utility functions and helpers.
 
 ::: src.utils.logger
 
-## Security
-
-::: src.utils.security
-
 ## Console Reporter
 
 ::: src.utils.console_reporter

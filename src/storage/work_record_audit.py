@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from src.interfaces.sqlite_reader import SQLiteReadConnection
+from src.storage import external_journal_read as quick_scan_external_journal
 from src.storage.attempt_repo import resolution_record, response_record
 from src.storage.delivery_outbox_repo import (
     decode_consumer_binding,
@@ -27,7 +28,6 @@ from src.storage.subject_dispatch_repo import validate_tables as validate_subjec
 from src.storage.work_checkpoint_query import read_verified_checkpoint
 from src.storage.work_schema_base import SCHEMA_VERSION
 from src.storage.work_schema_program import verify_work_ledger_layout
-from src.storage import external_journal_read as quick_scan_external_journal
 from src.utils.logger import get_package_logger, log_caught_failure
 from src.utils.quick_scan_external_continuation import (
     validate_tables as validate_continuation_tables,

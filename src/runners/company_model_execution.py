@@ -18,8 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, cast
 
 from src.config.quick_scan_search_policy import policy_receipt
-from src.config.settings import DEFAULT_MAX_OUTPUT_TOKENS, DEFAULT_QUICK_SCAN_WORK_DB_FILENAME
-from src.core.models import Question
+from src.config.settings import DEFAULT_QUICK_SCAN_WORK_DB_FILENAME
 from src.interfaces.dispatch_context import (
     BudgetBinding,
     DispatchContext,

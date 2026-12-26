@@ -1,23 +1,22 @@
 """Reusable B-01..B-04 behavior and physical test fixtures (spec v2.0.0)."""
 from __future__ import annotations
 
-from collections.abc import Callable
-from contextlib import contextmanager
 import ctypes
-from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.abc
 import json
 import os
-from pathlib import Path
 import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
+from contextlib import contextmanager
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import SimpleNamespace
-
 
 # ---------------------------------------------------------------------------
 # B-01 / B-02 / B-04(c) v1 helpers (preserved intact)

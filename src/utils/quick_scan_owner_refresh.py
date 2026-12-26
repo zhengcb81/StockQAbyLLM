@@ -15,7 +15,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 from src.core.models import Answer, QABatchResult, QAResult
 from src.storage.owner_refresh_binding_repo import ordered_targets
@@ -101,7 +101,7 @@ def _validate_owner_wire(value: dict, code_root: Path) -> None:
     try:
         Draft202012Validator(
             resources[0][1].contents,
-            registry=Registry().with_resources(resources),
+            registry=Registry[Any]().with_resources(resources),
             format_checker=FormatChecker(),
         ).validate(value)
     except (ValidationError, Unresolvable) as error:
