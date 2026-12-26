@@ -22,3 +22,9 @@
 
 - `shared_company` / `company_agent_lab` / `runtime_lab` / `tools/anti_trick_gate_spec` / `tools/installed_acceptance` / `pilot_runs` / `experiments` 均已退役并清除，不得重新引入。
 - 不得把文档或外部实验脚本变成第二套权限门禁。
+
+## CI 卫生与推送前预检
+
+- `.github/workflows/*.yml` 中的 lint/typecheck/测试/安全工具须锁定版本（`requirements-lock.txt` 与显式版本钉扎），禁止无版本 `pip install`。
+- 删除或重命名模块、脚本或公开 API 时，必须在同一提交同步清理 `tests/`、`docs/api/*.md` 与 `.github/workflows/*.yml` 引用。
+- `git push` 前须通过 `python -B scripts/ci_preflight.py`（已由本地 `.git/hooks/pre-push` 自动执行，可用 `--install-hook` 安装）。
