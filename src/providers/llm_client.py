@@ -245,15 +245,15 @@ def _response_provider_error_code(response: Any) -> Optional[str]:
             message_text = base_resp["status_msg"].lower()
 
     # Check explicit quota codes first so plan exhaustion cools down the quota group.
-    for token in candidate_tokens:
-        if token in _CANONICAL_PROVIDER_ERROR_CODES and token != "rate_limit_exceeded":
-            return token
-        if token in _VENDOR_QUOTA_ERROR_CODES:
+    for err_code in candidate_tokens:
+        if err_code in _CANONICAL_PROVIDER_ERROR_CODES and err_code != "rate_limit_exceeded":
+            return err_code
+        if err_code in _VENDOR_QUOTA_ERROR_CODES:
             return "quota_exceeded"
 
     has_rate_limit_signal = any(
-        token == "rate_limit_exceeded" or token in _VENDOR_RATE_LIMIT_ERROR_CODES
-        for token in candidate_tokens
+        err_code == "rate_limit_exceeded" or err_code in _VENDOR_RATE_LIMIT_ERROR_CODES
+        for err_code in candidate_tokens
     )
     if has_rate_limit_signal:
         if message_text and any(marker in message_text for marker in _QUOTA_MESSAGE_MARKERS):
