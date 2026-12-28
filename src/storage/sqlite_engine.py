@@ -26,6 +26,7 @@ def open_owned_read_connection(path: Path) -> sqlite3.Connection:
     )
     try:
         connection.row_factory = sqlite3.Row
+        connection.execute(f"PRAGMA busy_timeout={int(SQLITE_READ_TIMEOUT_SECONDS * 1000)}")
         connection.execute("PRAGMA query_only=ON")
         return connection
     except BaseException:

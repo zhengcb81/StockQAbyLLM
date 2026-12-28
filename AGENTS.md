@@ -20,7 +20,8 @@
 
 ## 退役边界
 
-- `shared_company` / `company_agent_lab` / `runtime_lab` / `tools/anti_trick_gate_spec` / `tools/installed_acceptance` / `pilot_runs` / `experiments` 均已退役并清除，不得重新引入。
+- 实盘/在线 `shared_company` / `company_agent_lab` / `runtime_lab` 执行链路，以及 `tools/anti_trick_gate_spec` / `tools/installed_acceptance` / `pilot_runs` / `experiments` 均已退役并清除，不得重新引入。
+- 仅历史只读保存出版物检查（`src/utils/quick_scan_saved_publication_inspect.py`）保留对只读归档仓 `iqs-company-agent-lab`（`iqs_company_agent_lab.api`）的惰性可选导入以兼容历史产物回读，不参与在线扫描执行。
 - 不得把文档或外部实验脚本变成第二套权限门禁。
 
 ## CI 卫生与推送前预检

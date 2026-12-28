@@ -2,134 +2,71 @@
 
 ## 概述
 
-系统使用 `llm_apis.json` 配置文件来管理多个 LLM API 密钥。这样更加安全，且支持多个 LLM 提供商作为备用。
+系统使用 `llm_apis.json`（不入库，详见 `.gitignore`）与环境变量共同管理多供应商 LLM 路由。模板文件见仓库根目录 `llm_apis.json.example`。
+
+## 当前生产 4 档旗舰路由链与故障转移
+
+在线 IQS / StockQA 生产路由按以下优先级自动执行并在限流/额满（HTTP 429）或超时后自动顺延切换，同时对 PAYG 供应商严格执行 **`$2.00/day` 每日原子预算硬顶**：
+
+| 档位 | Provider | 生产模型 | 接口地址 (`base_url`) | 思考/推理参数 | 计费与角色 |
+|---:|---|---|---|---|---|
+| 1 | `minimax` | `MiniMax-M4` | `https://api.minimaxi.com/v1/chat/completions` | `reasoning_effort: "low"` | 订阅套餐 `$0` 优先，额满后自动顺延 |
+| 2 | `glm` | `glm-5.4` | `https://api.z.ai/api/coding/paas/v4/chat/completions` | `reasoning_effort: "medium"` | 订阅套餐 `$0` 第二主力 |
+| 3 | `mimo` | `mimo-v2.6-pro` | `https://api.xiaomimimo.com/v1/chat/completions` | `thinking: true` | 旗舰深度推理备用 |
+| 4 | `deepseek` | `deepseek-flash` | `https://api.deepseek.com/chat/completions` | `reasoning_effort: "low"` | PAYG 最终兜底 + DeepSeek 联网搜索（受 `$2.00/day` 硬顶保护） |
+
+> 注：`openai` 为可选扩展项，默认 `enabled: false`。
 
 ## 配置文件结构
 
-`llm_apis.json` 文件包含以下配置：
+将 `llm_apis.json.example` 复制为本机 `llm_apis.json`（留空 `api_key`，通过环境变量注入）：
 
 ```json
 {
-  "default_provider": "deepseek",
-  "providers": {
-    "deepseek": {
-      "name": "DeepSeek",
-      "enabled": true,
-      "api_key": "YOUR_API_KEY",
-      "base_url": "https://api.deepseek.com/v1/chat/completions",
-      "model": "deepseek-chat",
-      "timeout": 60,
-      "max_retries": 3,
-      "description": "描述"
-    }
-  }
-}
-```
-
-## 支持的 LLM 提供商
-
-### 1. DeepSeek（已配置）
-- **base_url**: `https://api.deepseek.com/v1/chat/completions`
-- **model**: `deepseek-chat`
-- **状态**: ✅ 已启用，API密钥已配置
-
-### 2. MiniMax（备用）
-- **base_url**: `https://api.minimax.chat/v1/text/chatcompletion`
-- **model**: `abab6.5s-chat`
-- **状态**: ⚠️ 未启用，需要配置 API 密钥
-
-### 3. 智谱GLM（备用）
-- **base_url**: `https://open.bigmodel.cn/api/paas/v4/chat/completions`
-- **model**: `glm-4`
-- **状态**: ⚠️ 未启用，需要配置 API 密钥
-
-### 4. 小米MiMo（备用）
-- **base_url**: 需要填写
-- **model**: 需要填写
-- **状态**: ⚠️ 未启用，需要完整配置
-
-### 5. OpenAI（可选）
-- **base_url**: `https://api.openai.com/v1/chat/completions`
-- **model**: `gpt-4`
-- **状态**: ⚠️ 未启用，需要配置 API 密钥
-
-## 如何添加新的 API 密钥
-
-### 步骤 1: 编辑配置文件
-编辑 `llm_apis.json` 文件：
-
-```json
-{
-  "default_provider": "deepseek",
+  "default_provider": "minimax",
   "providers": {
     "minimax": {
       "enabled": true,
-      "api_key": "你的MiniMax API密钥"
+      "api_key": "",
+      "base_url": "https://api.minimaxi.com/v1/chat/completions",
+      "model": "MiniMax-M4",
+      "reasoning_effort": "low",
+      "timeout": 240,
+      "max_retries": 1,
+      "format_repair_budget": 1
     }
   }
 }
 ```
 
-### 步骤 2: 启用提供商
-将 `"enabled"` 设置为 `true`
+## 环境变量映射
 
-### 步骤 3: 设置为默认（可选）
-如果想更改默认提供商，修改 `"default_provider"` 字段
+| Provider | 推荐环境变量 |
+|---|---|
+| `minimax` | `MINIMAX_API_KEY` |
+| `glm` | `ZAI_API_KEY`、`GLM_API_KEY` 或 `ZHIPU_API_KEY` |
+| `mimo` | `MIMO_API_KEY` 或 `MIMO_PLAN_API_KEY` |
+| `deepseek` | `DEEPSEEK_API_KEY` |
+| `openai` | `OPENAI_API_KEY` |
 
 ## 使用方法
 
-### 使用默认提供商（DeepSeek）
 ```bash
+# 使用默认路由链（按配置优先 MiniMax -> GLM -> MiMo -> DeepSeek）
 python main_with_llm.py --company "海康威视" --config config.txt
+
+# 显式指定单一提供商
+python main_with_llm.py --company "腾讯控股" --provider glm --config config.txt
 ```
 
-### 指定使用其他提供商
-```bash
-# 使用 MiniMax
-python main_with_llm.py --company "腾讯控股" --provider minimax --config config.txt
+## 故障转移与预算保护
 
-# 使用智谱GLM
-python main_with_llm.py --company "阿里巴巴" --provider glm --config config.txt
-```
+1. 单个路由先执行配置内的有限重试与格式修复（`max_retries` / `format_repair_budget`）。
+2. 当订阅套餐路由返回 `HTTP 429`（额度用尽）或不可用时，由路由策略自动冷却并切换至下一档可用供应商，不阻断后台批处理。
+3. 所有 PAYG 付费调用（含 DeepSeek Search 与 `deepseek-flash` 兜底）在发送前经过 `work.sqlite` 原子预算预留，达到 `$2.00/day` 硬顶立即停发；零费用订阅套餐不受 PAYG 预算阻塞。
 
 ## 安全注意事项
 
-1. **不要提交 API 密钥到 Git**
-   - `llm_apis.json` 已添加到 `.gitignore`
-   - 只提交 `llm_apis.json.example`
-
-2. **保护配置文件**
-   - 配置文件权限设置为只读
-   - 不要分享包含 API 密钥的配置文件
-
-3. **定期轮换密钥**
-   - 建议定期更换 API 密钥
-   - 如果密钥泄露，立即撤销并重新生成
-
-## 故障转移
-
-如果当前提供商失败，系统会：
-1. 自动重试 3 次（指数退避）
-2. 如果所有重试都失败，抛出异常
-3. 未来版本会支持自动切换到备用提供商
-
-## 获取 API 密钥
-
-### DeepSeek
-- 官网：https://platform.deepseek.com/
-- 定价：https://platform.deepseek.com/pricing
-
-### MiniMax
-- 官网：https://api.minimax.chat/
-- 文档：https://api.minimax.chat/document/Text-chat/2
-
-### 智谱GLM
-- 官网：https://open.bigmodel.cn/
-- 文档：https://open.bigmodel.cn/dev/api
-
-### 小米MiMo
-- 联系小米获取 API 访问权限
-
-### OpenAI
-- 官网：https://platform.openai.com/
-- 文档：https://platform.openai.com/docs/api-reference
+1. **严禁提交 API 密钥到 Git**：`llm_apis.json` 与 `.env` 均在 `.gitignore` 中，仓库仅保留空白密钥模板 `llm_apis.json.example`。
+2. **严禁密钥外泄至日志/收据**：全链路经过脱敏契约检查（`tests/contract/test_redaction_compliance.py`）。
+3. **凭据轮换**：如怀疑密钥暴露，应立即在对应控制台吊销并更换环境变量。

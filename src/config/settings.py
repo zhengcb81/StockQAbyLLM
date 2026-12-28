@@ -225,7 +225,7 @@ class RuntimeLimits:
     max_work_lease_seconds: float = 86400.0
     max_in_memory_response_bytes: int = 32 * 1024 * 1024
     max_json_unwrap_layers: int = 3
-    sqlite_read_timeout_seconds: float = 5.0
+    sqlite_read_timeout_seconds: float = 30.0
     sqlite_action_timeout_seconds: float = 30.0
     sqlite_write_timeout_seconds: float = 120.0
     sqlite_busy_timeout_ms: int = 120000

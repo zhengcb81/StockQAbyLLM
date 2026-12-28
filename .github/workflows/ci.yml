@@ -61,11 +61,10 @@ jobs:
         run: >-
           python -B -c "import subprocess;
           from detect_secrets.pre_commit_hook import main as ds_main;
-          skip_dirs = ('docs/handoff/', 'pilot_runs/', 'tests/', 'tools/anti_trick_gate_spec/', 'examples/');
+          skip_dirs = ('docs/handoff/', 'tests/', 'examples/');
           skip_files = {'.secrets.baseline', '.env.example', 'llm_apis.json.example'};
           files = [f for f in subprocess.check_output(['git', 'ls-files', '-z']).decode('utf-8').split(chr(0))
-          if f and not f.startswith(skip_dirs) and f not in skip_files and not f.endswith('.lock')
-          and not (f.startswith('docs/plans/') and '/review/' in f and f.endswith('.json'))];
+          if f and not f.startswith(skip_dirs) and f not in skip_files and not f.endswith('.lock')];
           raise SystemExit(ds_main(['--baseline', '.secrets.baseline', *files]))"
       - name: Run offline pytest suite
         run: >-

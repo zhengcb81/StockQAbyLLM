@@ -35,7 +35,6 @@ repos:
         entry: python -m ruff check
         language: system
         types: [python]
-        exclude: ^tools/anti_trick_gate_spec/
 
   # Secret detection - prevents API keys and tokens from being committed
   - repo: https://github.com/Yelp/detect-secrets
@@ -49,8 +48,6 @@ repos:
             llm_apis\.json\.example|
             examples/.*|
             tests/.*|
-            tools/anti_trick_gate_spec/.*|
-            docs/plans/.*/review/.*\.json|
             .*\.lock
           )$
 
