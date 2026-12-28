@@ -45,7 +45,7 @@ def test_default_settings_match_all_legacy_module_constants() -> None:
     assert settings_mod.DEFAULT_LLM_BASE_URL == DEFAULT_SETTINGS.endpoints.default_llm_base_url
     assert settings_mod.MIMO_TOKEN_PLAN_BASE_URL == "https://token-plan-cn.xiaomimimo.com/"
     assert settings_mod.EXTERNAL_SEARCH_HTTP_TIMEOUT_SECONDS == 30.0
-    assert settings_mod.SQLITE_READ_TIMEOUT_SECONDS == 5.0
+    assert settings_mod.SQLITE_READ_TIMEOUT_SECONDS == 30.0
     assert settings_mod.SQLITE_ACTION_TIMEOUT_SECONDS == 30.0
     assert settings_mod.SQLITE_WRITE_TIMEOUT_SECONDS == 120.0
     assert settings_mod.SQLITE_BUSY_TIMEOUT_MS == 120000
