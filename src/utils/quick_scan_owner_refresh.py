@@ -838,7 +838,7 @@ class OwnerRefreshSession:
                     or row.get("cache_clock") != "successful_scan"
                     or datetime.fromisoformat(row["cache_started_at"].replace("Z", "+00:00"))
                     != observed
-                    or declared != valid_until
+                    or declared not in {valid_until, valid_until.replace(microsecond=0)}
                     or execution.get("search_status") != "executed"
                     or not isinstance(execution.get("search_receipt_id"), str)
                     or not execution["search_receipt_id"].strip()
