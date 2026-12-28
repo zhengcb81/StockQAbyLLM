@@ -617,10 +617,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#stockwiki" class="md-nav__link">
+  <a href="#_2" class="md-nav__link">
     <span class="md-ellipsis">
       
-        后续（主力机 StockWiki 环境）
+        后续常态维护
       
     </span>
   </a>
@@ -650,23 +650,28 @@
 <h1 id="stockqabyllm-active-plan">StockQAbyLLM Active Plan<a class="headerlink" href="#stockqabyllm-active-plan" title="Permanent link">&para;</a></h1>
 <blockquote>
 <p>归档基线：<code>archive/pre-simplification-2026-12-23</code>（<code>04c9bf8</code>）
-状态：<strong>Wave 3–5 已全部完成并离线验收通过（2026-12-23）</strong></p>
+状态：<strong>Wave 3–5 架构瘦身、双平台 CI 收口与生产 SQLite 并发修复均已完成（2026-12-28）</strong></p>
 </blockquote>
 <h2 id="_1">已完成工作<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
 <ol>
 <li><strong>Wave 3 (<code>2b342c7</code>) — 基线归档、清仓降噪与退役死代码清理</strong></li>
 <li>归档 Tag <code>archive/pre-simplification-2026-12-23</code>；迁移 3 个纯 stdlib 测试辅助至 <code>tests/support/</code>。</li>
-<li>删除 <code>tools/</code>、<code>pilot_runs/</code>、<code>experiments/</code>、<code>.planning/</code>、历史 <code>docs/{implementation,plans,handoff}</code>、根目录遗留 HTML/JS/报告及 14 个零调用/退役模块（含 <code>shared_company</code>/<code>company_agent_lab</code>/<code>llm_research_client</code>）。</li>
+<li>删除 <code>tools/</code>、<code>pilot_runs/</code>、<code>experiments/</code>、<code>.planning/</code>、历史 <code>docs/{implementation,plans,handoff}</code>、根目录遗留 HTML/JS/报告及 14 个零调用/退役模块（含实盘 <code>shared_company</code>/<code>company_agent_lab</code>/<code>llm_research_client</code>）。</li>
 <li>建立最小三文件 PWF（<code>AGENTS.md</code>、<code>STATUS.md</code>、<code>docs/ACTIVE_PLAN.md</code>）。</li>
 <li><strong>Wave 4 (<code>06b2ee4</code>) — 打破 23 文件循环依赖与清理残留</strong></li>
 <li>提取 <code>src/storage/external_journal_read.py</code>，彻底消除 <code>src/storage/</code> ↔ <code>src/utils/</code> 的 23 文件循环依赖（Tarjan <strong>0 环</strong>），保持 <code>work.sqlite</code> schema、<code>$2/day</code> 预算与 6 个 IQS CLI 100% 兼容。</li>
 <li>清理 <code>quick_scan_component_api.py</code> 中退役的 <code>company_agent_public_api</code>。</li>
-<li><strong>Wave 5 — 三仓离线联验与 PWF 收口</strong></li>
-<li>与 <code>invest-quick-scan</code>、<code>investment-dashboard</code> 完成离线跨仓冒烟与测试验证，所有四条硬底线与接口兼容均保持绿灯。</li>
+<li><strong>Wave 5 &amp; CI 收口 (<code>08317d7..aa2b2d4</code>, 2026-12-24 ~ 2026-12-28)</strong></li>
+<li>完成 <code>invest-quick-scan</code> + <code>StockQAbyLLM</code> + <code>investment-dashboard</code> + <code>StockWiki</code> 四仓联验（含本地 <code>StockWiki</code> 下的 <code>tests/composition/test_ready_checkpoint_freshness.py</code> 实测通过）。</li>
+<li>修复双平台 CI（Linux + Windows）、锁定全部依赖版本、落地 <code>scripts/ci_preflight.py</code> 与亚秒时间戳复用兼容。</li>
+<li><strong>生产并发锁与配置收口（2026-12-28）</strong></li>
+<li>提升 <code>sqlite_read_timeout_seconds</code> 至 <code>30.0s</code> 并为 <code>open_owned_read_connection</code> 显式加装 <code>PRAGMA busy_timeout</code>，配合运行期 SQLite WAL 模式消除后台扫描器 <code>SQLITE_BUSY</code> 并发冲突。</li>
+<li>对齐 4 档旗舰路由配置示例与文档（<code>MiniMax-M4 -&gt; glm-5.4 -&gt; mimo-v2.6-pro -&gt; deepseek-flash</code> + DeepSeek Search <code>$2/day</code> PAYG 硬顶），清理 <code>anti_trick_gate_spec</code> 残余引用并锁定 <code>docs.yml</code> / <code>release.yml</code> 依赖。</li>
 </ol>
-<h2 id="stockwiki">后续（主力机 <code>StockWiki</code> 环境）<a class="headerlink" href="#stockwiki" title="Permanent link">&para;</a></h2>
+<h2 id="_2">后续常态维护<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h2>
 <ul>
-<li>在具备本地 <code>StockWiki</code> 的主力机上补跑 <code>tests/composition/</code>（本机因未检出 <code>StockWiki</code> 未纳入离线验收）。</li>
+<li>持续支撑 <code>invest-quick-scan</code> 后台定时扫描与 85 家精研队列复扫，保持四条硬底线与双平台 CI 常绿。</li>
+<li>若未来需要运行全量三组件 <code>tests/composition/</code> 套件，按测试夹具要求提供显式 <code>STOCKQA_THREE_COMPONENT_ROOT</code> 隔离环境即可。</li>
 </ul>
 
 
