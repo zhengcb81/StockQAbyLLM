@@ -461,3 +461,90 @@ def test_successful_scan_reference_retains_old_information_date_and_actual_selec
         ]
         == "2020-01-01"
     )
+
+
+def test_binding_v5_allows_same_route_retry_on_new_lease_after_settled_failure(tmp_path):
+    """Same-lease retries must still advance past a settled refusal, while a new lease may retry the preferred route."""
+    clock_now = [1_800_000_000.0]
+    policy = _policy()
+    selected = targets(policy, providers=("P1", "P2"))
+    binding = _binding(
+        protocol="stockqa.owner_refresh_binding/5.0.0",
+        subject_context_schema="stockqa.quick_scan_observation_context/2.0.0",
+        model=selected[0]["model"],
+        ordered_route_targets=selected,
+    )
+    store = QuickScanWorkStore(tmp_path / "work.sqlite", clock=lambda: clock_now[0])
+    store.configure_quick_scan_budget(policy)
+    spec = _spec(generation=2)
+    work = store.create_or_attach(
+        **spec, run_id="RUN", scan_id="SCAN", owner_refresh_binding=binding
+    )
+    wid = work["work_item_id"]
+    lease1 = store.claim(wid, lease_seconds=60.0)
+    assert lease1 is not None
+    r0 = selected[0]
+    att1 = store.prepare_attempt(
+        wid,
+        lease1,
+        route_id=r0["route_id"],
+        provider=r0["provider_config_ref"],
+        model_requested=r0["model"],
+        request_cache_key="REQ_" + "1" * 64,
+        prompt_sha256="a" * 64,
+    )
+    store.mark_send_intent(
+        wid,
+        lease1,
+        att1["attempt_id"],
+        budget_policy=policy,
+        budget_route={
+            "route_id": r0["route_id"],
+            "provider": r0["provider_config_ref"],
+            "model_requested": r0["model"],
+            "quota_group": r0["quota_group"],
+        },
+    )
+    store.record_attempt_outcome(
+        wid,
+        lease1,
+        att1["attempt_id"],
+        outcome="confirmed_failure",
+        http_status_code=429,
+        receipt_sha256="d" * 64,
+        failure_category="quota_exhausted",
+        provider_error_code="quota_exceeded",
+    )
+    store.reconcile_budget_attempt(
+        att1["attempt_id"],
+        resolved_outcome="confirmed_failure",
+        actual_cost=0.0,
+        cost_source_ref="test-settle",
+    )
+    # Within the SAME lease, retrying rank 0 is still rejected.
+    with pytest.raises(WorkConflictError, match="ordered_route_must_advance_after_settled_refusal"):
+        store.prepare_attempt(
+            wid,
+            lease1,
+            route_id=r0["route_id"],
+            provider=r0["provider_config_ref"],
+            model_requested=r0["model"],
+            request_cache_key="REQ_" + "2" * 64,
+            prompt_sha256="b" * 64,
+        )
+    # After lease expiry & reclaim, a BRAND-NEW lease may retry rank 0.
+    clock_now[0] += 3600.0
+    store.reconcile_stale_in_flight_attempts()
+    lease2 = store.claim(wid, lease_seconds=60.0)
+    assert lease2 is not None and lease2.lease_epoch > lease1.lease_epoch
+    att2 = store.prepare_attempt(
+        wid,
+        lease2,
+        route_id=r0["route_id"],
+        provider=r0["provider_config_ref"],
+        model_requested=r0["model"],
+        request_cache_key="REQ_" + "3" * 64,
+        prompt_sha256="c" * 64,
+    )
+    assert att2["ordinal"] == 2
+    assert att2["phase"] == "prepared"

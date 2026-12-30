@@ -136,12 +136,27 @@ class WorkAttemptRepository:
                     previous_rank = rank(
                         previous["route_id"], previous["provider"], previous["model_requested"]
                     )
-                    if previous["phase"] == "confirmed_failure" and (
-                        current_rank <= previous_rank
-                        or not attempt_failure_is_settled(connection, previous["attempt_id"])
+                    if previous["phase"] == "confirmed_failure":
+                        if not attempt_failure_is_settled(connection, previous["attempt_id"]):
+                            raise WorkConflictError(
+                                "ordered_route_must_advance_after_settled_refusal"
+                            )
+                        # Within the same lease, advance strictly forward past a settled
+                        # refusal. On a brand-new lease (e.g. a later tick after a settled
+                        # timeout/rate-limit or route-priority update), retrying from the
+                        # preferred approved route is permitted.
+                        if (
+                            previous["lease_epoch"] == lease.lease_epoch
+                            and current_rank <= previous_rank
+                        ):
+                            raise WorkConflictError(
+                                "ordered_route_must_advance_after_settled_refusal"
+                            )
+                    if (
+                        previous["phase"] == "abandoned_unsent"
+                        and previous["lease_epoch"] == lease.lease_epoch
+                        and current_rank < previous_rank
                     ):
-                        raise WorkConflictError("ordered_route_must_advance_after_settled_refusal")
-                    if previous["phase"] == "abandoned_unsent" and current_rank < previous_rank:
                         raise WorkConflictError("ordered_route_cannot_move_backwards")
             research_turn_index = None
             if research_session_id is None and research_intent_sha256 is not None:
