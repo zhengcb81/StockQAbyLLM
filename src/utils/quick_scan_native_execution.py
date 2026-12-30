@@ -467,7 +467,10 @@ def prepare_original_execution(
         and set(entries) == set(qids) - references.keys()
         and all(
             by_question[qid]["status"] not in {"pending", "leased"}
-            or store.list_attempts(by_question[qid]["work_item_id"])
+            or (
+                by_question[qid]["status"] == "leased"
+                and bool(store.list_attempts(by_question[qid]["work_item_id"]))
+            )
             for qid in entries
         )
     )

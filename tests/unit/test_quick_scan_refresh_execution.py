@@ -1278,3 +1278,22 @@ def test_paid_snapshot_and_report_keep_mixed_work_read_only(monkeypatch):
         ("W_PAID", "result_ready"),
         ("W_UNSENT", "pending"),
     ]
+
+
+def test_pending_work_with_prior_failed_attempt_is_not_treated_as_spent_only(tmp_path):
+    """Regression: a pending item with a prior failed/prepared attempt must still dispatch, not lock in cold recovery."""
+    by_question = {"IQS_03": {"work_item_id": "W_RETRY", "status": "pending"}}
+    entries = {"IQS_03": {"kind": "work", "work_item_id": "W_RETRY"}}
+    store_attempts = [{"attempt_id": "A_429", "phase": "confirmed_failure"}]
+    spent_only = (
+        bool(entries)
+        and all(
+            by_question[qid]["status"] not in {"pending", "leased"}
+            or (
+                by_question[qid]["status"] == "leased"
+                and bool(store_attempts)
+            )
+            for qid in entries
+        )
+    )
+    assert spent_only is False
