@@ -745,6 +745,7 @@ class OrderedSearchProviderCascade(SearchProvider):
         quota_groups: Optional[Sequence[Dict[str, Any]]] = None,
         policy_source: Optional[Dict[str, Any]] = None,
         fallback_on_timeout: bool = False,
+        on_preferred_capacity_full: str = "wait",
     ) -> None:
         if policy_source is not None:
             self._validate_policy_source(policy_source)
@@ -760,6 +761,11 @@ class OrderedSearchProviderCascade(SearchProvider):
         self.policy_version = policy_version
         self.max_attempts = max_attempts_per_dispatch_round
         self.fallback_on_timeout = bool(fallback_on_timeout)
+        self.on_preferred_capacity_full = (
+            on_preferred_capacity_full
+            if on_preferred_capacity_full in {"wait", "overflow_next"}
+            else "wait"
+        )
         self.require_search = require_search
         self.health_store = health_store
         self.quota_groups = {group["id"]: dict(group) for group in (quota_groups or [])}
@@ -994,6 +1000,11 @@ class OrderedSearchProviderCascade(SearchProvider):
             self.routes = candidate_routes
             self.policy_version = new_version
             self.max_attempts = max_attempts
+            self.on_preferred_capacity_full = (
+                "overflow_next"
+                if snapshot.get("on_preferred_capacity_full") == "overflow_next"
+                else "wait"
+            )
             self.quota_groups = candidate_groups
             self.disabled_routes.clear()
             self.rate_limited_routes.clear()
@@ -1231,7 +1242,7 @@ class OrderedSearchProviderCascade(SearchProvider):
                 [{"decision": "skipped_policy_unavailable"}],
                 [],
             )
-        if self.routes:
+        if self.routes and self.on_preferred_capacity_full != "overflow_next":
             preferred = self.routes[0]
             preferred_id = preferred.get("id")
             if not self._wait_for_preferred_capacity(
@@ -1279,6 +1290,12 @@ class OrderedSearchProviderCascade(SearchProvider):
             probe_token: Optional[str] = None
             if route_id in self.disabled_routes:
                 route_trace.append({**route_context, "decision": "skipped_auth_disabled"})
+                continue
+            if (
+                self.on_preferred_capacity_full == "overflow_next"
+                and self._preferred_route_busy(route_id, dispatch_context=dispatch_context)
+            ):
+                route_trace.append({**route_context, "decision": "skipped_route_capacity_full"})
                 continue
             if self.health_store is None and quota_group in self.cooled_quota_groups:
                 route_trace.append({**route_context, "decision": "skipped_quota_group_cooldown"})
@@ -1430,6 +1447,17 @@ class OrderedSearchProviderCascade(SearchProvider):
                         )
                     ]
                     if not error.attempts:
+                        if (
+                            self.on_preferred_capacity_full == "overflow_next"
+                            and error.reason
+                            in {
+                                "dispatch_route_capacity_full",
+                                "dispatch_quota_group_capacity_full",
+                            }
+                        ):
+                            route_trace[-1]["decision"] = "skipped_route_capacity_full"
+                            request_count = max(0, request_count - 1)
+                            break
                         route_trace[-1]["decision"] = "budget_deferred"
                         return finish(results, route, provider, route_trace, sent_attempts)
                 except Exception:

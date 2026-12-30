@@ -446,7 +446,7 @@ def run_owner_refresh_batch_transaction(
     with store.transaction() as connection:
         if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
             raise ValueError(schema_error)
-        store.validate_schema(connection, schema_version=SCHEMA_VERSION)
+        store.validate_schema(connection, schema_version=SCHEMA_VERSION, audit_records=False)
         return body(connection)
 
 

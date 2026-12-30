@@ -145,6 +145,13 @@ def same_external_request(original: dict, requested: dict) -> bool:
 
 
 def external_outcome_pending(record: dict) -> bool:
+    budget = record.get("budget")
+    if (
+        isinstance(budget, dict)
+        and budget.get("status") == "settled"
+        and budget.get("http_status_code") is None
+    ):
+        return False
     result = record["result"]
     return result is None or result["receipt"]["outcome"] == "unknown"
 
@@ -153,6 +160,8 @@ def assert_external_operation_reusable(record: dict, now: float) -> None:
     if external_outcome_pending(record):
         raise BudgetAdmissionError.for_rule("external_search_unresolved")
     result = record["result"]
+    if result is None:
+        raise BudgetAdmissionError.for_rule("external_search_failed")
     receipt = result["receipt"]
     if receipt["outcome"] != "response_available":
         raise BudgetAdmissionError.for_rule("external_search_failed")

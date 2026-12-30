@@ -1219,3 +1219,17 @@ def test_public_quick_scan_policy_validation_is_pure_and_keeps_legacy_compatibil
         ):
             with pytest.raises(ValueError):
                 validate(invalid)
+
+
+def test_quick_scan_policy_allows_overflow_next_capacity_mode(tmp_path):
+    policy = _quick_scan_policy()
+    policy["dispatch"]["on_preferred_capacity_full"] = "overflow_next"
+    path = tmp_path / "llm_apis.json"
+    path.write_text(json.dumps(_llm_config_content(policy)), encoding="utf-8")
+    loaded = LLMConfig(str(path)).get_quick_scan_model_policy()
+    assert loaded["on_preferred_capacity_full"] == "overflow_next"
+
+    invalid = _quick_scan_policy()
+    invalid["dispatch"]["on_preferred_capacity_full"] = "bogus"
+    with pytest.raises(ValueError, match="on_preferred_capacity_full"):
+        LLMConfig.validate_quick_scan_model_policy(invalid)

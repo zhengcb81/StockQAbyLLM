@@ -149,6 +149,8 @@ def _eligible_external_record(record: dict[str, Any], policy: SearchPolicy, now:
     result = record["result"]
     if external_outcome_pending(record):
         raise ExternalRetrievalBlocked("external_search_unresolved")
+    if result is None:
+        return False
     receipt = result["receipt"]
     ExternalSearchCostResolver(policy).verify_recorded_charge(record)
     if result["recorded_at"] > now:

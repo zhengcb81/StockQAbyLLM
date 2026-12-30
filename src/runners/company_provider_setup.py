@@ -223,6 +223,11 @@ def build_company_provider_plan(
             }
         ),
         **({"fallback_on_timeout": True} if policy.get("on_timeout") == "fallback_next" else {}),
+        **(
+            {"on_preferred_capacity_full": "overflow_next"}
+            if policy.get("on_preferred_capacity_full") == "overflow_next"
+            else {}
+        ),
     )
     return CompanyProviderPlan(
         provider=provider,

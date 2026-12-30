@@ -1859,6 +1859,36 @@ class TestPar11PreferredCapacityWait:
         decisions = {item["decision"] for item in q2.metadata["execution"]["route_trace"]}
         assert "budget_deferred" in decisions
 
+    def test_overflow_next_routes_to_secondary_when_preferred_slot_is_full(
+        self, tmp_path, monkeypatch
+    ):
+        routes = [
+            _route("route-a", "primary", "model-a"),
+            _route("route-b", "backup", "model-b"),
+        ]
+        primary = _provider("primary", "model-a", _search_result("scored", 9))
+        backup = _provider("backup", "model-b", _search_result("scored", 8))
+        cascade = OrderedSearchProviderCascade(
+            providers=[primary, backup],
+            routes=routes,
+            policy_version="policy-id@overflow-test",
+            max_attempts_per_dispatch_round=2,
+            require_search=False,
+            on_preferred_capacity_full="overflow_next",
+        )
+        monkeypatch.setattr(
+            cascade,
+            "_preferred_route_busy",
+            lambda route_id, dispatch_context=None: route_id == "route-a",
+        )
+        answer = cascade.search_question(Question("q-overflow"))[0]
+        assert answer.score == 8
+        primary.search_question.assert_not_called()
+        backup.search_question.assert_called_once()
+        trace = answer.metadata["execution"]["route_trace"]
+        assert trace[0]["decision"] == "skipped_route_capacity_full"
+        assert trace[1]["decision"] == "accepted_answer"
+
 
 def _http_ok_response(route_id):
     response = Mock()

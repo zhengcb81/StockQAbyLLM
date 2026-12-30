@@ -332,6 +332,8 @@ class LLMConfig:
         }
         if policy.get("fallback", {}).get("on_timeout") == "fallback_next":
             result["on_timeout"] = "fallback_next"
+        if policy["dispatch"].get("on_preferred_capacity_full") == "overflow_next":
+            result["on_preferred_capacity_full"] = "overflow_next"
         return result
 
     def save_quick_scan_model_policy(self, policy: Dict[str, Any]) -> Dict[str, Any]:
@@ -456,11 +458,11 @@ class LLMConfig:
             ):
                 raise ValueError("dispatch.required_capabilities必须是唯一非空字符串列表")
         if "on_preferred_capacity_full" in dispatch:
-            const(
-                dispatch["on_preferred_capacity_full"],
-                "wait",
-                "dispatch.on_preferred_capacity_full",
-            )
+            mode = dispatch["on_preferred_capacity_full"]
+            if not isinstance(mode, str) or mode not in {"wait", "overflow_next"}:
+                raise ValueError(
+                    "dispatch.on_preferred_capacity_full必须是wait或overflow_next"
+                )
         if "speculative_racing" in dispatch:
             const(dispatch["speculative_racing"], False, "dispatch.speculative_racing")
 

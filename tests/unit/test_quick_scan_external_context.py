@@ -4017,3 +4017,36 @@ def test_cross_lease_late_model_reply_is_charged_but_never_published_as_answer(
     assert reopened.claim(args["work_item_id"], lease_seconds=60) is None
     assert reopened.get_quick_scan_budget_status("q09-fixture") == cash
     assert search.request.call_count == sync.post.call_count == 1
+
+
+def test_settled_transport_failure_is_not_treated_as_unresolved():
+    from src.core.quick_scan_external_match import (
+        assert_external_operation_reusable,
+        external_outcome_pending,
+    )
+
+    settled_crash = {
+        "result": None,
+        "budget": {"status": "settled", "http_status_code": None},
+    }
+    assert external_outcome_pending(settled_crash) is False
+    with pytest.raises(BudgetAdmissionError, match="external_search_failed"):
+        assert_external_operation_reusable(settled_crash, 1_800_000_000.0)
+
+    settled_timeout = {
+        "result": {"receipt": {"outcome": "unknown", "http_status_code": None}},
+        "budget": {"status": "settled", "http_status_code": None},
+    }
+    assert external_outcome_pending(settled_timeout) is False
+
+    settled_http500 = {
+        "result": {"receipt": {"outcome": "unknown", "http_status_code": 500}},
+        "budget": {"status": "settled", "http_status_code": 500},
+    }
+    assert external_outcome_pending(settled_http500) is True
+
+    active_uncertain = {
+        "result": {"receipt": {"outcome": "unknown", "http_status_code": None}},
+        "budget": {"status": "outcome_uncertain", "http_status_code": None},
+    }
+    assert external_outcome_pending(active_uncertain) is True
