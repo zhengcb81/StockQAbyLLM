@@ -845,3 +845,85 @@ def test_reconcile_stale_reclaims_expired_work_leases_and_orphaned_uncertain(tmp
     assert store.get_item(w_leased)["lease_token"] is None
     assert store.get_item(w_unc)["status"] == "pending"
     assert store.get_item(w_unc)["uncertain_attempt_id"] is None
+
+    # Reclaimed unsent prepared attempt must be closed to abandoned_unsent so
+    # re-claiming and preparing a fresh attempt succeeds without WorkConflictError.
+    assert store.list_attempts(w_leased)[-1]["phase"] == "abandoned_unsent"
+    new_lease = store.claim(w_leased, lease_seconds=60.0)
+    assert new_lease is not None
+    re_att = store.prepare_attempt(
+        w_leased,
+        new_lease,
+        route_id="route-a1",
+        provider="provider-a1",
+        model_requested="fixture-a",
+        request_cache_key="REQ_" + hashlib.sha256(b"reclaimed_prepared_retry").hexdigest(),
+        prompt_sha256="a" * 64,
+    )
+    assert re_att["ordinal"] == 2
+    assert re_att["phase"] == "prepared"
+
+
+def test_reconcile_stale_closes_crashed_send_intent_attempt_for_redispatch(tmp_path):
+    """Crashed mid-flight send_intent attempts (leased or already reclaimed pending) close to confirmed_failure."""
+    clock_now = [1_800_000_000.0]
+    store = QuickScanWorkStore(tmp_path / "stale_send_intent.sqlite", clock=lambda: clock_now[0])
+    policy = _policy(max_cost=100, max_cost_per_attempt=0.05)
+    store.configure_quick_scan_budget(policy)
+
+    # Case 1: Worker crashed mid-HTTP while work_item is still leased and attempt is send_intent.
+    w_crashed, lease1, att1 = _new_work(store, "crashed_send_intent")
+    store.mark_send_intent(
+        w_crashed,
+        lease1,
+        att1["attempt_id"],
+        budget_policy=policy,
+        budget_route={
+            "route_id": "route-a1",
+            "provider": "provider-a1",
+            "model_requested": "fixture-a",
+            "quota_group": "A",
+        },
+    )
+    # Case 2: Historical work_item already reclaimed to pending with settled budget confirmed_failure
+    #         but attempt left behind in send_intent.
+    w_hist, lease2, att2 = _new_work(store, "historical_send_intent")
+    store.mark_send_intent(
+        w_hist,
+        lease2,
+        att2["attempt_id"],
+        budget_policy=policy,
+        budget_route={
+            "route_id": "route-b1",
+            "provider": "provider-b1",
+            "model_requested": "fixture-b1",
+            "quota_group": "B",
+        },
+    )
+    store.reconcile_budget_attempt(
+        att2["attempt_id"],
+        resolved_outcome="confirmed_failure",
+        actual_cost=0.0,
+        cost_source_ref="prior-stale-settle",
+    )
+
+    clock_now[0] += 7200.0
+    reconciled = store.reconcile_stale_in_flight_attempts()
+    assert [r["budget_attempt_id"] for r in reconciled] == [att1["attempt_id"]]
+
+    for wid, key_seed in ((w_crashed, b"retry_crashed"), (w_hist, b"retry_hist")):
+        assert store.get_item(wid)["status"] == "pending"
+        assert store.list_attempts(wid)[-1]["phase"] == "confirmed_failure"
+        fresh_lease = store.claim(wid, lease_seconds=60.0)
+        assert fresh_lease is not None
+        fresh_att = store.prepare_attempt(
+            wid,
+            fresh_lease,
+            route_id="route-a1",
+            provider="provider-a1",
+            model_requested="fixture-a",
+            request_cache_key="REQ_" + hashlib.sha256(key_seed).hexdigest(),
+            prompt_sha256="b" * 64,
+        )
+        assert fresh_att["ordinal"] == 2
+        assert fresh_att["phase"] == "prepared"

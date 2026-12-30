@@ -485,18 +485,18 @@ class BudgetLedgerRepository:
                 )
                 work_item_reset = False
                 if work_attempt_id is not None:
+                    connection.execute(
+                        "UPDATE attempt SET phase='confirmed_failure',"
+                        "completed_at=COALESCE(completed_at,?) "
+                        "WHERE attempt_id=? AND phase IN ('uncertain','send_intent')",
+                        (now, work_attempt_id),
+                    )
                     linked = connection.execute(
                         "SELECT w.work_item_id, w.lease_epoch FROM work_item w "
                         "WHERE w.status='uncertain' AND w.uncertain_attempt_id=?",
                         (work_attempt_id,),
                     ).fetchone()
                     if linked is not None:
-                        connection.execute(
-                            "UPDATE attempt SET phase='confirmed_failure',"
-                            "completed_at=COALESCE(completed_at,?) "
-                            "WHERE attempt_id=? AND phase IN ('uncertain','send_intent')",
-                            (now, work_attempt_id),
-                        )
                         connection.execute(
                             "UPDATE work_item SET status='pending',uncertain_attempt_id=NULL,"
                             "lease_token=NULL,lease_expires_at=NULL,updated_at=? "
@@ -567,6 +567,50 @@ class BudgetLedgerRepository:
                             old="leased",
                             new="pending",
                         )
+
+                # Close orphaned attempts left on already-pending work items so re-dispatch
+                # does not trip WorkConflictError("previous attempt is unresolved"):
+                # 1) Unsent prepared attempts (never reached send_intent or budget ledger).
+                connection.execute(
+                    "UPDATE attempt SET phase='abandoned_unsent',"
+                    "completed_at=COALESCE(completed_at,?) "
+                    "WHERE phase='prepared' AND send_intent_at IS NULL "
+                    "AND work_item_id IN (SELECT work_item_id FROM work_item WHERE status='pending') "
+                    "AND attempt_id NOT IN ("
+                    "SELECT work_attempt_id FROM quick_scan_budget_attempt "
+                    "WHERE work_attempt_id IS NOT NULL"
+                    ")",
+                    (now,),
+                )
+                # 2) Send-intent / uncertain attempts whose budget row is already settled as
+                # confirmed_failure with no recorded provider response.
+                has_attempt_resp = (
+                    connection.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' "
+                        "AND name='quick_scan_attempt_response'"
+                    ).fetchone()
+                    is not None
+                )
+                resp_exclusion = (
+                    "AND attempt_id NOT IN (SELECT attempt_id FROM quick_scan_attempt_response) "
+                    if has_attempt_resp
+                    else ""
+                )
+                connection.execute(
+                    "UPDATE attempt SET phase='confirmed_failure',"
+                    "completed_at=COALESCE(completed_at,?) "
+                    "WHERE phase IN ('send_intent','uncertain') "
+                    "AND work_item_id IN (SELECT work_item_id FROM work_item WHERE status='pending') "
+                    "AND attempt_id IN ("
+                    "SELECT b.work_attempt_id FROM quick_scan_budget_attempt b "
+                    "JOIN quick_scan_budget_terminal t ON t.budget_attempt_id = b.budget_attempt_id "
+                    "WHERE b.work_attempt_id IS NOT NULL AND b.status='settled' "
+                    "AND b.in_flight=0 AND b.http_status_code IS NULL "
+                    "AND t.terminal_outcome='confirmed_failure'"
+                    ") "
+                    + resp_exclusion,
+                    (now,),
+                )
 
                 orphaned_uncertain = connection.execute(
                     "SELECT w.work_item_id, w.lease_epoch, w.uncertain_attempt_id "

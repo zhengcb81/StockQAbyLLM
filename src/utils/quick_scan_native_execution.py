@@ -471,6 +471,13 @@ def prepare_original_execution(
                 by_question[qid]["status"] == "leased"
                 and bool(store.list_attempts(by_question[qid]["work_item_id"]))
             )
+            or (
+                by_question[qid]["status"] == "pending"
+                and any(
+                    attempt["phase"] not in {"confirmed_failure", "abandoned_unsent"}
+                    for attempt in store.list_attempts(by_question[qid]["work_item_id"])
+                )
+            )
             for qid in entries
         )
     )
