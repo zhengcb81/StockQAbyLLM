@@ -4050,3 +4050,100 @@ def test_settled_transport_failure_is_not_treated_as_unresolved():
         "budget": {"status": "outcome_uncertain", "http_status_code": None},
     }
     assert external_outcome_pending(active_uncertain) is True
+
+
+def test_deepseek_consume_paces_outside_lock_under_advancing_clock_and_fails_on_frozen_clock(
+    tmp_path, monkeypatch
+):
+    from src.utils import quick_scan_external_journal as journal_mod
+
+    clock = [1_800_000_000.0]
+    store = _store(tmp_path, clock)
+    item1 = _created(store, question_id="IQS_05")
+    item2 = _created(store, question_id="IQS_06")
+    lease1 = store.claim(item1["work_item_id"], lease_seconds=60)
+    lease2 = store.claim(item2["work_item_id"], lease_seconds=60)
+    policy = _journal_budget()
+    policy["dispatch"]["max_in_flight_total"] = 4
+    policy["quota_groups"] = [{"id": "deepseek_tools_search", "max_in_flight": 3}]
+    policy["routes"] = [
+        {
+            "id": "deepseek-search-primary",
+            "quota_group": "deepseek_tools_search",
+            "provider_config_ref": "deepseek_search",
+            "model": "external_retrieval_v1",
+            "max_in_flight": 3,
+        }
+    ]
+    plan1 = _journal_plan()
+    plan2 = {**_journal_plan(), "question_ids": ["IQS_06"], "query_id": "moat", "query": "Moat"}
+
+    op1 = _begin_search(
+        store,
+        item1,
+        lease1,
+        policy=policy,
+        plan=plan1,
+        route_id="deepseek-search-primary",
+        provider="deepseek_search",
+        quota_group="deepseek_tools_search",
+        endpoint="https://api.deepseek.com/v1/tools/search",
+    )
+    assert store.get_external_search(op1["operation_id"])["dispatch"] is not None
+
+    # Advancing clock: second concurrent call within 0.05s paces cleanly and succeeds.
+    clock[0] += 0.05
+    slept: list[float] = []
+
+    def _advancing_sleep(sec: float) -> None:
+        slept.append(sec)
+        clock[0] += sec
+
+    monkeypatch.setattr(journal_mod.time, "sleep", _advancing_sleep)
+    op2 = _begin_search(
+        store,
+        item2,
+        lease2,
+        policy=policy,
+        plan=plan2,
+        route_id="deepseek-search-primary",
+        provider="deepseek_search",
+        quota_group="deepseek_tools_search",
+        endpoint="https://api.deepseek.com/v1/tools/search",
+    )
+    assert len(slept) == 1 and 0.14 <= slept[0] <= 0.25
+    assert store.get_external_search(op2["operation_id"])["dispatch"] is not None
+
+    # Frozen clock: never spins; raises deepseek_account_rate_wait immediately.
+    item3 = _created(store, question_id="IQS_07")
+    lease3 = store.claim(item3["work_item_id"], lease_seconds=60)
+    plan3 = {**_journal_plan(), "question_ids": ["IQS_07"], "query_id": "capex", "query": "Capex"}
+    op3 = _begin_search(
+        store,
+        item3,
+        lease3,
+        consume=False,
+        policy=policy,
+        plan=plan3,
+        route_id="deepseek-search-primary",
+        provider="deepseek_search",
+        quota_group="deepseek_tools_search",
+        endpoint="https://api.deepseek.com/v1/tools/search",
+    )
+    monkeypatch.setattr(journal_mod.time, "sleep", lambda _s: None)
+    with pytest.raises(BudgetAdmissionError, match="deepseek_account_rate_wait"):
+        store.consume_external_search(
+            op3["operation_id"], budget_attempt_id=op3["budget_attempt_id"]
+        )
+
+    # Reconcile releases that unsent pre-dispatch reservation at $0 after 60s.
+    clock[0] += 61.0
+    reconciled = store.reconcile_stale_in_flight_attempts(
+        policy_id="external-fixture-budget",
+        stale_in_flight_seconds=1800.0,
+    )
+    assert len(reconciled) == 1
+    assert reconciled[0]["budget_attempt_id"] == op3["budget_attempt_id"]
+    assert reconciled[0]["actual_cost_micros"] == 0
+    assert "unsent_external_abandoned" in reconciled[0]["cost_source_ref"]
+    assert store.get_external_search(op3["operation_id"])["budget"]["in_flight"] == 0

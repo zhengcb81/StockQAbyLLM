@@ -416,7 +416,8 @@ class BudgetLedgerRepository:
                 row[0]
                 for row in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='table' "
-                    "AND name IN ('quick_scan_uncertain_seal','quick_scan_quota_proof')"
+                    "AND name IN ('quick_scan_uncertain_seal','quick_scan_quota_proof',"
+                    "'quick_scan_external_operation','quick_scan_external_dispatch')"
                 ).fetchall()
             }
             exclusions = [
@@ -432,6 +433,61 @@ class BudgetLedgerRepository:
                 )
             uncertain_cutoff = now - float(stale_uncertain_seconds)
             in_flight_cutoff = now - float(stale_in_flight_seconds)
+            unsent_external_cutoff = now - min(60.0, float(stale_in_flight_seconds))
+            reconciled: list[dict] = []
+            # Release pre-dispatch external search reservations that aborted before
+            # writing quick_scan_external_dispatch (guaranteed zero HTTP sent, $0 cost).
+            if {"quick_scan_external_operation", "quick_scan_external_dispatch"} <= tables:
+                unsent_rows = connection.execute(
+                    "SELECT b.budget_attempt_id, b.policy_id, b.route_id, b.quota_group, "
+                    "b.reserved_cost_micros, b.created_at "
+                    "FROM quick_scan_budget_attempt b "
+                    "JOIN quick_scan_external_operation o ON o.budget_attempt_id = b.budget_attempt_id "
+                    "LEFT JOIN quick_scan_external_dispatch d ON d.operation_id = o.operation_id "
+                    "WHERE b.in_flight=1 AND b.status='in_flight' "
+                    "AND d.operation_id IS NULL "
+                    "AND (? IS NULL OR b.policy_id=?) "
+                    f"AND {' AND '.join(exclusions)} "  # nosec B608 - constant native predicates only
+                    "AND b.created_at <= ? "
+                    "ORDER BY b.created_at ASC",
+                    (policy_id, policy_id, unsent_external_cutoff),
+                ).fetchall()
+                for row in unsent_rows:
+                    attempt_id = row["budget_attempt_id"]
+                    age_seconds = max(0.0, now - float(row["created_at"]))
+                    source_ref = _safe_text(
+                        f"{prefix}:unsent_external_abandoned:age_{int(age_seconds)}s",
+                        "cost_source_ref",
+                        maximum=300,
+                    )
+                    changed = connection.execute(
+                        "UPDATE quick_scan_budget_attempt SET status='settled',actual_cost_micros=0,"
+                        "request_counted=0,in_flight=0,cost_source_ref=?,"
+                        "completed_at=COALESCE(completed_at,?),reconciled_at=? "
+                        "WHERE budget_attempt_id=? AND status='in_flight' AND in_flight=1",
+                        (source_ref, now, now, attempt_id),
+                    )
+                    if changed.rowcount != 1:
+                        continue
+                    connection.execute(
+                        "INSERT INTO quick_scan_budget_terminal "
+                        "(budget_attempt_id,terminal_outcome,settled_at) VALUES (?,?,?)",
+                        (attempt_id, "confirmed_failure", now),
+                    )
+                    reconciled.append(
+                        {
+                            "budget_attempt_id": attempt_id,
+                            "policy_id": row["policy_id"],
+                            "route_id": row["route_id"],
+                            "quota_group": row["quota_group"],
+                            "prior_status": "in_flight",
+                            "released_reserved_micros": int(row["reserved_cost_micros"]),
+                            "actual_cost_micros": 0,
+                            "age_seconds": round(age_seconds, 1),
+                            "cost_source_ref": source_ref,
+                            "work_item_reset": False,
+                        }
+                    )
             rows = connection.execute(
                 "SELECT b.budget_attempt_id, b.work_attempt_id, b.policy_id, b.route_id, b.quota_group, b.status, "
                 "b.reserved_cost_micros, b.created_at, b.send_intent_at, b.completed_at "
@@ -445,7 +501,6 @@ class BudgetLedgerRepository:
                 ") ORDER BY b.created_at ASC",
                 (policy_id, policy_id, uncertain_cutoff, in_flight_cutoff),
             ).fetchall()
-            reconciled: list[dict] = []
             for row in rows:
                 attempt_id = row["budget_attempt_id"]
                 work_attempt_id = row["work_attempt_id"]

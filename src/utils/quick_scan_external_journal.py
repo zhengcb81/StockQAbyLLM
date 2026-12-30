@@ -7,6 +7,7 @@ answer attempt. All HTTP sends require a persisted one-use dispatch boundary.
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any, cast
 
 from src.config.quick_scan_external_values import (
@@ -329,29 +330,43 @@ def consume(
     repo: ExternalSearchPort | None = None,
 ) -> None:
     repo = _resolution(repo)
-    with repo.owner_transaction(store) as connection:
-        row = repo.operation_row(connection, operation_id)
-        if row is None:
-            raise KeyError("unknown external operation")
-        record = read_record(connection, row, repo=repo)
-        if (
-            record["budget_attempt_id"] != budget_attempt_id
-            or record["dispatch"] is not None
-            or record["budget"]["status"] != "in_flight"
-        ):
-            raise WorkConflictError("external send intent already consumed or mismatched")
-        store.assert_lease(
-            store.item_in_transaction(connection, row["work_item_id"]),
-            Lease(row["lease_token"], row["lease_epoch"]),
-            store.now(),
-        )
-        if record["context"]["route"]["provider"].startswith("deepseek_"):
-            # Account-level gate, independent of key/route aliases. Atomic with
-            # dispatch: every process using this existing owner shares it.
-            last = repo.latest_dispatch_sent_at(connection, record["context"]["route"]["provider"])
-            if last is not None and store.now() - last < 0.2:
-                raise BudgetAdmissionError.for_rule("deepseek_account_rate_wait")
-        repo.insert_dispatch(connection, operation_id, store.now())
+    for _ in range(10):
+        wait_seconds = 0.0
+        with repo.owner_transaction(store) as connection:
+            row = repo.operation_row(connection, operation_id)
+            if row is None:
+                raise KeyError("unknown external operation")
+            record = read_record(connection, row, repo=repo)
+            if (
+                record["budget_attempt_id"] != budget_attempt_id
+                or record["dispatch"] is not None
+                or record["budget"]["status"] != "in_flight"
+            ):
+                raise WorkConflictError("external send intent already consumed or mismatched")
+            store.assert_lease(
+                store.item_in_transaction(connection, row["work_item_id"]),
+                Lease(row["lease_token"], row["lease_epoch"]),
+                store.now(),
+            )
+            if record["context"]["route"]["provider"].startswith("deepseek_"):
+                # Account-level pacing gate, independent of key/route aliases. Atomic
+                # with dispatch: every process using this existing owner shares it, and
+                # concurrent callers pace cleanly outside the write lock instead of
+                # aborting the question and leaking an in-flight search slot.
+                now = store.now()
+                last = repo.latest_dispatch_sent_at(
+                    connection, record["context"]["route"]["provider"]
+                )
+                if last is not None and now - last < 0.2:
+                    wait_seconds = 0.2 - (now - last)
+            if wait_seconds <= 0.0:
+                repo.insert_dispatch(connection, operation_id, store.now())
+                return
+        before_sleep = store.now()
+        time.sleep(min(wait_seconds + 0.01, 0.25))
+        if store.now() <= before_sleep:
+            raise BudgetAdmissionError.for_rule("deepseek_account_rate_wait")
+    raise BudgetAdmissionError.for_rule("deepseek_account_rate_wait")
 
 
 def get(
