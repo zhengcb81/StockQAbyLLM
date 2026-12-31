@@ -601,6 +601,47 @@ class OwnerRefreshSession:
         self.validate_session()
         return self.client.register_subject_dispatch(cast(dict, self.current), request)
 
+    def _delivered_work_matches_current_plan(self, projected: dict) -> bool:
+        """Return True when a delivered work item belongs to the exact current plan scope/cutoff/model."""
+        wid = projected.get("work_item_id")
+        if not isinstance(wid, str) or not wid or self.store is None:
+            return True
+        saved = self.store.get_owner_refresh_binding(wid)
+        if not isinstance(saved, dict) or not isinstance(saved.get("binding"), dict):
+            return True
+        prev = saved["binding"]
+        for key in (
+            "subject_key",
+            "perimeter_sha256",
+            "identity_revision",
+            "manifest_raw_sha256",
+            "information_cutoff",
+        ):
+            if prev.get(key) != self.plan.get(key):
+                return False
+        ordered = getattr(self, "ordered_route_targets", None)
+        if ordered:
+            allowed_models = {
+                (t.get("provider"), t.get("model")) for t in ordered if isinstance(t, dict)
+            }
+            prev_targets = prev.get("ordered_route_targets")
+            if isinstance(prev_targets, list) and prev_targets:
+                prev_models = {
+                    (t.get("provider"), t.get("model"))
+                    for t in prev_targets
+                    if isinstance(t, dict)
+                }
+                if prev_models.isdisjoint(allowed_models):
+                    return False
+            elif (prev.get("provider"), prev.get("model")) not in allowed_models:
+                return False
+        elif (prev.get("provider"), prev.get("model")) != (
+            self.plan.get("provider"),
+            self.plan.get("model"),
+        ):
+            return False
+        return True
+
     def binding(self, qid: str, *, owner_control: dict | None = None) -> dict | None:
         if getattr(self, "recovery_only", False):
             raise OwnerRefreshRejected("paid_recovery_cannot_dispatch")
@@ -630,6 +671,7 @@ class OwnerRefreshSession:
             and owner_control is None
             and row.get("freshness_status") == "absent"
             and projected["status"] == "delivered"
+            and self._delivered_work_matches_current_plan(projected)
         ):
             raise OwnerRefreshRejected("owner_refresh_ack_observation_missing")
         scope = self.scope_bindings[qid]

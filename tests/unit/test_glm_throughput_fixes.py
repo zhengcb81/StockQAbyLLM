@@ -227,3 +227,80 @@ def test_external_search_waits_briefly_when_capacity_temporarily_full():
     )
     assert result["operation_id"] == "SEARCH_OK"
     assert calls["n"] == 3
+
+
+def test_delivered_work_from_prior_cutoff_or_model_does_not_block_new_generation():
+    from src.utils.quick_scan_owner_refresh import OwnerRefreshRejected, OwnerRefreshSession
+
+    class _StubStore:
+        def __init__(self, binding_doc):
+            self._binding = binding_doc
+
+        def get_owner_refresh_binding(self, work_item_id):
+            return {"binding": self._binding}
+
+    base_plan = {
+        "subject_key": "ASJ_1@1",
+        "perimeter_sha256": "a" * 64,
+        "decision_id": "route_" + "b" * 64,
+        "anchor_version": 2,
+        "manifest_raw_sha256": "c" * 64,
+        "provider": "glm",
+        "model": "glm-5.4",
+        "information_cutoff": "2026-12-31",
+        "identity_revision": 2,
+        "fields": [
+            {
+                "field_id": "IQS_01",
+                "decision": "dispatch_new_work",
+                "freshness_status": "absent",
+                "generation": 2,
+                "request_identity_key": "RID_" + "d" * 64,
+            }
+        ],
+    }
+    scopes = {"IQS_01": {"scope": "entity", "scope_id": "ENT_1"}}
+    projection = {"IQS_01": {"work_item_id": "WORK_OLD", "status": "delivered", "generation": 1}}
+
+    # Prior cutoff + retired model -> allowed to dispatch new generation!
+    old_binding = {
+        "subject_key": "ASJ_1@1",
+        "perimeter_sha256": "a" * 64,
+        "identity_revision": 2,
+        "manifest_raw_sha256": "c" * 64,
+        "information_cutoff": "2026-12-17",
+        "provider": "minimax",
+        "model": "MiniMax-M3.1-Flash",
+    }
+    session_upgrade = OwnerRefreshSession(
+        None,  # type: ignore[arg-type]
+        {},
+        base_plan,
+        scopes,
+        projection,
+        {"entity_id": "ENT_1", "identity_revision": 2},
+        _StubStore(old_binding),  # type: ignore[arg-type]
+    )
+    bound = session_upgrade.binding("IQS_01")
+    assert bound is not None
+    assert bound["target_generation"] == 2
+    assert bound["model"] == "glm-5.4"
+
+    # Exact same cutoff + model + manifest -> STILL raises owner_refresh_ack_observation_missing!
+    same_binding = {
+        **old_binding,
+        "information_cutoff": "2026-12-31",
+        "provider": "glm",
+        "model": "glm-5.4",
+    }
+    session_missing = OwnerRefreshSession(
+        None,  # type: ignore[arg-type]
+        {},
+        base_plan,
+        scopes,
+        projection,
+        {"entity_id": "ENT_1", "identity_revision": 2},
+        _StubStore(same_binding),  # type: ignore[arg-type]
+    )
+    with pytest.raises(OwnerRefreshRejected, match="owner_refresh_ack_observation_missing"):
+        session_missing.binding("IQS_01")
