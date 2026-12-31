@@ -666,6 +666,47 @@ class BudgetLedgerRepository:
                     + resp_exclusion,
                     (now,),
                 )
+                # 3) Orphaned response_available attempts on already-pending work items
+                # where checkpoint saving never persisted (e.g. preflight rejection or
+                # mid-checkpoint crash followed by lease expiry) and no delivery or
+                # in-flight budget reservation exists. Leaving phase='response_available'
+                # permanently bricks future re-dispatch with WorkConflictError.
+                existing_tables = {
+                    row[0]
+                    for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' "
+                        "AND name IN ('answer_checkpoint','quick_scan_result_delivery',"
+                        "'quick_scan_question_pack_member')"
+                    ).fetchall()
+                }
+                orphan_guards = []
+                if "answer_checkpoint" in existing_tables:
+                    orphan_guards.append(
+                        "AND work_item_id NOT IN (SELECT work_item_id FROM answer_checkpoint)"
+                    )
+                if "quick_scan_result_delivery" in existing_tables:
+                    orphan_guards.append(
+                        "AND work_item_id NOT IN "
+                        "(SELECT work_item_id FROM quick_scan_result_delivery)"
+                    )
+                if "quick_scan_question_pack_member" in existing_tables:
+                    orphan_guards.append(
+                        "AND attempt_id NOT IN "
+                        "(SELECT attempt_id FROM quick_scan_question_pack_member)"
+                    )
+                connection.execute(
+                    "UPDATE attempt SET phase='confirmed_failure',"
+                    "failure_category=COALESCE(failure_category,'checkpoint_rejected_or_lost'),"
+                    "completed_at=COALESCE(completed_at,?) "
+                    "WHERE phase='response_available' "
+                    "AND work_item_id IN (SELECT work_item_id FROM work_item WHERE status='pending') "
+                    "AND attempt_id NOT IN ("
+                    "SELECT work_attempt_id FROM quick_scan_budget_attempt "
+                    "WHERE work_attempt_id IS NOT NULL AND in_flight=1"
+                    ") "
+                    + " ".join(orphan_guards),
+                    (now,),
+                )
 
                 orphaned_uncertain = connection.execute(
                     "SELECT w.work_item_id, w.lease_epoch, w.uncertain_attempt_id "

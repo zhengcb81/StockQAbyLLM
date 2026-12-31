@@ -141,6 +141,9 @@ class OwnerRefreshClient:
         ).is_file():
             raise OwnerRefreshRejected("owner_refresh_cli_unavailable")
         self._process_env = process_env
+        self._subject_dispatch_session = quick_scan_subject_owner.SubjectDispatchSession(
+            self.config, process_env=self._process_env
+        )
 
     def subprocess_env(self) -> dict[str, str]:
         return route_subprocess_env(self.config["stockwiki_code_root"], self._process_env)
@@ -151,9 +154,7 @@ class OwnerRefreshClient:
         )
 
     def register_subject_dispatch(self, current: dict, request: dict) -> dict:
-        return quick_scan_subject_owner.register(
-            self.config, current, request, process_env=self._process_env
-        )
+        return self._subject_dispatch_session.register(current, request)
 
     def _call(self, operation: str, extra: list[str]) -> dict:
         c = self.config

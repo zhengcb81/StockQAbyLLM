@@ -52,6 +52,7 @@ from src.config.settings import (
 )
 from src.core.exceptions import ProcessingError, ProjectFileNotFoundError
 from src.core.models import (
+    QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS,
     REUSABLE_ANSWER_STATUSES,
     Question,
     execution_receipt_for_checkpoint,
@@ -1585,7 +1586,11 @@ def _preflight_checkpoint(
             raise ValueError("scored answer requires an integer score from 1 to 10")
     elif score is not None:
         raise ValueError("non-scored answer must have a null score")
-    validate_transport_text(answer_payload["description"], "answer description", maximum=5000)
+    validate_transport_text(
+        answer_payload["description"],
+        "answer description",
+        maximum=QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS,
+    )
     if not isinstance(receipt, dict):
         raise ValueError("execution receipt is required")
     sanitized = sanitize_transport_receipt(receipt)

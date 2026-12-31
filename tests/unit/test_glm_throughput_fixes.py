@@ -1,0 +1,145 @@
+"""Regression tests for GLM throughput fixes: >5000-char preflight, zombie recovery, ConsoleReporter OSError."""
+
+from __future__ import annotations
+
+import builtins
+from pathlib import Path
+
+import pytest
+
+from src.core.models import QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS
+from src.runners.llm_runner import _preflight_checkpoint
+from src.utils.console_reporter import ConsoleReporter
+from src.utils.quick_scan_work_store import QuickScanWorkStore
+
+
+def _valid_receipt() -> dict:
+    return {
+        "provider": "glm",
+        "actual_model": "glm-5.4",
+        "requested_model": "glm-5.4",
+        "response_id": "resp-123",
+        "attempt_id": "att-123",
+        "search_status": "unverified",
+        "response_status": "completed",
+        "http_status_code": 200,
+        "completed_at": "2026-12-31T08:44:01Z",
+        "source_urls": [],
+    }
+
+
+def _valid_search_projection() -> dict:
+    return {
+        "search_status": "executed",
+        "search_receipt_id": "ext-search-1",
+        "source_urls": ["https://example.com/filing"],
+    }
+
+
+def test_preflight_checkpoint_accepts_long_description_above_5000():
+    long_desc = "深度分析" * 2000  # 8,000 chars (> old 5,000 cap, well within 1MB)
+    payload = {
+        "entity_id": "ENT_528eb488-0aed-4811-b96c-b879a99ddd96",
+        "question_id": "DUPONT_01",
+        "status": "scored",
+        "score": 6,
+        "description": long_desc,
+    }
+    _preflight_checkpoint(
+        payload,
+        _valid_receipt(),
+        search_projection=_valid_search_projection(),
+    )
+
+
+def test_preflight_checkpoint_still_rejects_above_1mb():
+    too_long = "x" * (QUICK_SCAN_ANSWER_DESCRIPTION_MAX_CHARS + 1)
+    payload = {
+        "entity_id": "ENT_528eb488-0aed-4811-b96c-b879a99ddd96",
+        "question_id": "DUPONT_01",
+        "status": "scored",
+        "score": 6,
+        "description": too_long,
+    }
+    with pytest.raises(ValueError, match="answer description"):
+        _preflight_checkpoint(
+            payload,
+            _valid_receipt(),
+            search_projection=_valid_search_projection(),
+        )
+
+
+def test_console_reporter_ignores_oserror_on_closed_stdout(monkeypatch):
+    def _boom(*args, **kwargs):
+        raise OSError(22, "Invalid argument")
+
+    monkeypatch.setattr(builtins, "print", _boom)
+    reporter = ConsoleReporter()
+    reporter.start_batch(5, "starting")
+    reporter.update_progress(1, 5, "Q1")
+    reporter.log_message("msg", "info")
+    reporter.finish_batch("done")
+
+
+def test_reconcile_recovers_orphaned_response_available_attempt_on_pending_work(tmp_path: Path):
+    now = [1_800_000_000.0]
+    store = QuickScanWorkStore(tmp_path / "work.sqlite", clock=lambda: now[0])
+    item = store.create_or_attach(
+        entity_id="ENT_528eb488-0aed-4811-b96c-b879a99ddd96",
+        question_id="IQS_21",
+        generation=1,
+        scope="entity",
+        scope_id="ENT_528eb488-0aed-4811-b96c-b879a99ddd96",
+        identity_revision=1,
+        source_binding_version=1,
+        identity_state="verified",
+        source_binding_ref="BIND_" + "0" * 32,
+        source_binding_refs=["BIND_" + "0" * 32],
+        identity_snapshot_sha256="a" * 64,
+        question_fingerprint="b" * 64,
+        routing_fingerprint="c" * 64,
+        run_id="run-1",
+        scan_id="scan-1",
+    )
+    lease = store.claim(item["work_item_id"], lease_seconds=60.0)
+    assert lease is not None
+    prepared = store.prepare_attempt(
+        item["work_item_id"],
+        lease,
+        route_id="glm-54-secondary",
+        provider="glm",
+        model_requested="glm-5.4",
+        request_cache_key="REQ_" + "d" * 64,
+        prompt_sha256="e" * 64,
+    )
+    store.mark_send_intent(item["work_item_id"], lease, prepared["attempt_id"])
+    store.record_attempt_outcome(
+        item["work_item_id"],
+        lease,
+        prepared["attempt_id"],
+        outcome="response_available",
+        http_status_code=200,
+        receipt_sha256="f" * 64,
+    )
+    # Simulate checkpoint preflight failure followed by lease expiry & reconcile.
+    now[0] += 120.0
+    store.reconcile_stale_in_flight_attempts()
+
+    attempts = store.list_attempts(item["work_item_id"])
+    assert len(attempts) == 1
+    assert attempts[0]["phase"] == "confirmed_failure"
+    assert attempts[0]["failure_category"] == "checkpoint_rejected_or_lost"
+
+    # Re-claiming and preparing a fresh attempt must now succeed cleanly (no WorkConflictError).
+    lease2 = store.claim(item["work_item_id"], lease_seconds=60.0)
+    assert lease2 is not None
+    prepared2 = store.prepare_attempt(
+        item["work_item_id"],
+        lease2,
+        route_id="glm-54-secondary",
+        provider="glm",
+        model_requested="glm-5.4",
+        request_cache_key="REQ_" + "1" * 64,
+        prompt_sha256="2" * 64,
+    )
+    assert prepared2["ordinal"] == 2
