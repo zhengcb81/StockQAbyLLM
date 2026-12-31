@@ -143,3 +143,13 @@ def test_reconcile_recovers_orphaned_response_available_attempt_on_pending_work(
         prompt_sha256="2" * 64,
     )
     assert prepared2["ordinal"] == 2
+
+
+def test_subject_dispatch_session_survives_deepcopy():
+    import copy
+
+    from src.utils.quick_scan_subject_owner import SubjectDispatchSession
+
+    session = SubjectDispatchSession({"stockwiki_code_root": "C:/tmp"})
+    copied = copy.deepcopy(session)
+    assert copied is session

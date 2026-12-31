@@ -155,6 +155,10 @@ class SubjectDispatchSession:
         self._disabled = False
         _LIVE_SESSIONS.add(self)
 
+    def __deepcopy__(self, memo: dict[int, Any]) -> SubjectDispatchSession:
+        memo[id(self)] = self
+        return self
+
     def _start_locked(self) -> None:
         if self._proc is not None and self._proc.poll() is None:
             return
