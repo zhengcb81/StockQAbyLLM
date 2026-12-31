@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import time
 from typing import Any
 
 from src.config.quick_scan_search_policy import SearchPolicy, execution_query_plans
@@ -129,6 +130,40 @@ def build_shared_external_budget_policy(
     )
     budget_policy_projection(shared)  # Validate through the original Q09 owner.
     return shared
+
+
+_CAPACITY_FULL_REASONS = frozenset(
+    {
+        "dispatch_global_capacity_full",
+        "dispatch_quota_group_capacity_full",
+        "dispatch_route_capacity_full",
+    }
+)
+_EXTERNAL_CAPACITY_WAIT_SECONDS = 15.0
+_EXTERNAL_CAPACITY_POLL_SECONDS = 0.25
+
+
+def _begin_external_search_with_capacity_wait(
+    store: QuickScanWorkStore,
+    work_item_id: str,
+    lease: Lease,
+    request: dict[str, Any],
+    *,
+    max_wait_seconds: float = _EXTERNAL_CAPACITY_WAIT_SECONDS,
+    poll_seconds: float = _EXTERNAL_CAPACITY_POLL_SECONDS,
+) -> dict[str, Any]:
+    """Wait briefly when external search concurrency slots are momentarily full."""
+    deadline = time.monotonic() + max(0.0, float(max_wait_seconds))
+    while True:
+        try:
+            return store.begin_external_search(work_item_id, lease, **request)
+        except BudgetAdmissionError as error:
+            if error.reason not in _CAPACITY_FULL_REASONS:
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(poll_seconds, remaining))
 
 
 def _canonical(value: Any) -> str:
@@ -395,7 +430,9 @@ def retrieve_external_question_context(
                 ):
                     last_reason = "mcp_control_unusable"
                     continue
-                operation = store.begin_external_search(work_item_id, lease, **request)
+                operation = _begin_external_search_with_capacity_wait(
+                    store, work_item_id, lease, request
+                )
                 if operation["send_required"]:
                     attempt_id = operation["budget_attempt_id"]
                     permit = QuickScanSendAttempt(

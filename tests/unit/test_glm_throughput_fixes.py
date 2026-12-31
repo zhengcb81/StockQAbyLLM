@@ -200,3 +200,30 @@ def test_subject_dispatch_session_survives_deepcopy():
     session = SubjectDispatchSession({"stockwiki_code_root": "C:/tmp"})
     copied = copy.deepcopy(session)
     assert copied is session
+
+
+def test_external_search_waits_briefly_when_capacity_temporarily_full():
+    from src.utils.quick_scan_external_context import (
+        _begin_external_search_with_capacity_wait,
+    )
+    from src.utils.quick_scan_work_store import BudgetAdmissionError
+
+    calls = {"n": 0}
+
+    class _FakeStore:
+        def begin_external_search(self, work_item_id, lease, **request):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise BudgetAdmissionError.for_rule("dispatch_route_capacity_full")
+            return {"operation_id": "SEARCH_OK", "send_required": False}
+
+    result = _begin_external_search_with_capacity_wait(
+        _FakeStore(),  # type: ignore[arg-type]
+        "WORK_1",
+        None,  # type: ignore[arg-type]
+        {},
+        max_wait_seconds=2.0,
+        poll_seconds=0.01,
+    )
+    assert result["operation_id"] == "SEARCH_OK"
+    assert calls["n"] == 3
