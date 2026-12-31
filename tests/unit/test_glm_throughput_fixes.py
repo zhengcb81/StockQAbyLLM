@@ -101,6 +101,45 @@ def test_reconcile_recovers_orphaned_response_available_attempt_on_pending_work(
         run_id="run-1",
         scan_id="scan-1",
     )
+    policy = {
+        "configured": True,
+        "policy_id": "glm-fixture",
+        "policy_version": "glm-fixture@v1",
+        "budget": {
+            "currency": "USD",
+            "max_cost": 10,
+            "max_requests": 20,
+            "max_cost_per_attempt": 1,
+        },
+        "cost_policy": {
+            "pricing_basis": "verified_rate_card",
+            "pricing_ref": "fixture-price-v1",
+            "reserve_before_dispatch": True,
+            "unknown_actual_cost_action": "retain_reservation_and_pause",
+        },
+        "dispatch": {"max_in_flight_total": 4},
+        "quota_groups": [{"id": "glm-coding", "max_in_flight": 4}],
+        "routes": [
+            {
+                "id": "glm-54-secondary",
+                "provider_config_ref": "glm",
+                "model": "glm-5.4",
+                "quota_group": "glm-coding",
+                "max_in_flight": 4,
+                "eligible": True,
+                "unavailable_reason": None,
+            }
+        ],
+    }
+    budget_route = {
+        "route_id": "glm-54-secondary",
+        "provider": "glm",
+        "model_requested": "glm-5.4",
+        "quota_group": "glm-coding",
+    }
+    from src.utils.quick_scan_work_transport import configure_budget_binding
+
+    configure_budget_binding(store, policy)
     lease = store.claim(item["work_item_id"], lease_seconds=60.0)
     assert lease is not None
     prepared = store.prepare_attempt(
@@ -112,7 +151,13 @@ def test_reconcile_recovers_orphaned_response_available_attempt_on_pending_work(
         request_cache_key="REQ_" + "d" * 64,
         prompt_sha256="e" * 64,
     )
-    store.mark_send_intent(item["work_item_id"], lease, prepared["attempt_id"])
+    store.mark_send_intent(
+        item["work_item_id"],
+        lease,
+        prepared["attempt_id"],
+        budget_policy=policy,
+        budget_route=budget_route,
+    )
     store.record_attempt_outcome(
         item["work_item_id"],
         lease,
@@ -120,6 +165,8 @@ def test_reconcile_recovers_orphaned_response_available_attempt_on_pending_work(
         outcome="response_available",
         http_status_code=200,
         receipt_sha256="f" * 64,
+        actual_cost=0,
+        cost_source_ref="rate:glm-coding-zero",
     )
     # Simulate checkpoint preflight failure followed by lease expiry & reconcile.
     now[0] += 120.0
@@ -130,7 +177,7 @@ def test_reconcile_recovers_orphaned_response_available_attempt_on_pending_work(
     assert attempts[0]["phase"] == "confirmed_failure"
     assert attempts[0]["failure_category"] == "checkpoint_rejected_or_lost"
 
-    # Re-claiming and preparing a fresh attempt must now succeed cleanly (no WorkConflictError).
+    # Re-claiming and preparing a fresh attempt must now succeed cleanly (no BudgetAdmissionError / WorkConflictError).
     lease2 = store.claim(item["work_item_id"], lease_seconds=60.0)
     assert lease2 is not None
     prepared2 = store.prepare_attempt(

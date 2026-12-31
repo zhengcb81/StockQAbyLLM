@@ -585,7 +585,7 @@ def attempt_failure_is_settled(
 ) -> bool:
     """Check the original single or pack charge, including pre-budget work."""
     row = connection.execute(
-        "SELECT b.status,t.terminal_outcome FROM quick_scan_budget_attempt b "
+        "SELECT b.status,b.in_flight,t.terminal_outcome FROM quick_scan_budget_attempt b "
         "LEFT JOIN quick_scan_budget_terminal t USING(budget_attempt_id) "
         "LEFT JOIN quick_scan_question_pack_send s USING(budget_attempt_id) "
         "LEFT JOIN quick_scan_question_pack_member m ON m.pack_id=s.pack_id "
@@ -594,7 +594,24 @@ def attempt_failure_is_settled(
     ).fetchone()
     if row is None:
         return allow_unmetered
-    return bool(row["status"] == "settled" and row["terminal_outcome"] == "confirmed_failure")
+    if row["status"] == "settled" and row["terminal_outcome"] == "confirmed_failure":
+        return True
+    if (
+        row["status"] == "settled"
+        and row["in_flight"] == 0
+        and row["terminal_outcome"] == "completed"
+    ):
+        att = connection.execute(
+            "SELECT phase,failure_category FROM attempt WHERE attempt_id=?",
+            (attempt_id,),
+        ).fetchone()
+        if (
+            att is not None
+            and att["phase"] == "confirmed_failure"
+            and att["failure_category"] == "checkpoint_rejected_or_lost"
+        ):
+            return True
+    return False
 
 
 def company_request_count(connection, work_ids):
